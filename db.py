@@ -149,6 +149,20 @@ def get_categories(chat_id):
     return list(row[0]) if row and row[0] else []
 
 
+def normalize_language_code(lang: Optional[str]) -> str:
+    """Normalizes any language code or alias to canonical 'english', 'hindi', or 'hinglish'."""
+    if not lang:
+        return "hinglish"
+    c = str(lang).strip().lower()
+    if c in ("english", "en", "eng", "en-us", "en-gb"):
+        return "english"
+    if c in ("hindi", "hi", "hin"):
+        return "hindi"
+    if c in ("hinglish", "hi-en", "en-hi"):
+        return "hinglish"
+    return c
+
+
 _USER_LANG_CACHE: dict = {}
 
 def get_user_language(chat_id):
@@ -165,7 +179,7 @@ def get_user_language(chat_id):
                 {"c": chat_id},
             ).first()
             if row and row[0]:
-                lang = str(row[0]).strip().lower()
+                lang = normalize_language_code(row[0])
                 _USER_LANG_CACHE[chat_id] = {"ts": now_ts, "lang": lang}
                 return lang
     except Exception as exc:
@@ -175,7 +189,8 @@ def get_user_language(chat_id):
 
 def set_user_language(chat_id, lang: str):
     chat_id = canonical_chat_id(chat_id)
-    clean_lang = str(lang).strip().lower()
+    ensure_user(chat_id)
+    clean_lang = normalize_language_code(lang)
     import time as _t
     _USER_LANG_CACHE[chat_id] = {"ts": _t.time(), "lang": clean_lang}
     try:
@@ -190,7 +205,8 @@ def set_user_language(chat_id, lang: str):
 
 def set_user_preference(chat_id, reply_language: str, tone: str = "concise"):
     chat_id = canonical_chat_id(chat_id)
-    clean_lang = str(reply_language or "english").strip().lower()
+    ensure_user(chat_id)
+    clean_lang = normalize_language_code(reply_language or "english")
     clean_tone = str(tone or "concise").strip().lower()
     import time as _t
     _USER_LANG_CACHE[chat_id] = {"ts": _t.time(), "lang": clean_lang}
@@ -217,13 +233,13 @@ def get_user_preference(chat_id):
                 {"c": chat_id},
             ).first()
             if row:
-                lang = (str(row[0]).strip() if row[0] else "")
+                lang = normalize_language_code(row[0]) if row[0] else "hinglish"
                 tone = (str(row[1]).strip() if row[1] else "concise")
                 _USER_LANG_CACHE[chat_id] = {"ts": now_ts, "lang": lang}
                 return {"reply_language": lang, "tone": tone}
     except Exception as exc:
         print("get_user_preference error:", exc)
-    return {"reply_language": "english", "tone": "concise"}
+    return {"reply_language": "hinglish", "tone": "concise"}
 
 
 _MEMORY_ITEMS_RECURRENCE_INITIALIZED = False
@@ -4243,7 +4259,7 @@ def _init_mentions_and_dispatches_tables():
 
 RESERVED_USERNAMES = frozenset({
     "admin", "administrator", "root", "system", "support", "help",
-    "bot", "peculiar", "official", "api", "guest", "anonymous"
+    "bot", "saptic", "peculiar", "official", "api", "guest", "anonymous"
 })
 
 
@@ -4296,7 +4312,7 @@ def claim_username(chat_id: int, username: str) -> tuple[bool, str]:
 
 def set_user_phone_number(chat_id: int, phone_number: str) -> tuple[bool, str]:
     """
-    Links or updates a user's verified phone number in the Peculiar AI network.
+    Links or updates a user's verified phone number in the SapticAI network.
     Enforces Strict 1:1 Identity Mapping (One phone number can only belong to one active account at a time).
     Detects collisions and supports replacing/updating the caller's existing number.
     """
@@ -4319,7 +4335,7 @@ def set_user_phone_number(chat_id: int, phone_number: str) -> tuple[bool, str]:
         ).first()
 
         if existing_other:
-            return False, f"Phone number {clean_p} is already linked to another Peculiar AI account. Please unlink it from that account first."
+            return False, f"Phone number {clean_p} is already linked to another SapticAI account. Please unlink it from that account first."
 
         # 2. Check caller's current phone number
         current_row = conn.execute(
@@ -4337,12 +4353,12 @@ def set_user_phone_number(chat_id: int, phone_number: str) -> tuple[bool, str]:
 
     if old_p and re.sub(r"\D", "", old_p)[-10:] != canonical_10:
         return True, f"Your linked phone number has been updated from {old_p} to {final_phone}."
-    return True, f"Phone number {final_phone} has been successfully linked to your Peculiar AI account."
+    return True, f"Phone number {final_phone} has been successfully linked to your SapticAI account."
 
 
 def unlink_user_phone_number(chat_id: int) -> tuple[bool, str]:
     """
-    Unlinks and clears the caller's phone number from their Peculiar AI account.
+    Unlinks and clears the caller's phone number from their SapticAI account.
     """
     _init_mentions_and_dispatches_tables()
     cid = canonical_chat_id(chat_id)
@@ -4354,7 +4370,7 @@ def unlink_user_phone_number(chat_id: int) -> tuple[bool, str]:
             {"c": cid}
         ).first()
         if not row or not row[0]:
-            return False, "No phone number is currently linked to your Peculiar AI account."
+            return False, "No phone number is currently linked to your SapticAI account."
         old_p = row[0]
         conn.execute(
             text("UPDATE users SET phone_number = NULL WHERE telegram_chat_id = :c"),
@@ -4460,7 +4476,7 @@ def get_in_app_notifications(user_id_or_chat_id: int, limit: int = 50, unread_on
                     atts = []
             result.append({
                 "id": r[0],
-                "sender_name": r[1] or "Peculiar AI",
+                "sender_name": r[1] or "SapticAI",
                 "title": r[2],
                 "body": r[3],
                 "attachments": atts or [],

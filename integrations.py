@@ -1,5 +1,5 @@
 """
-PeculiarAI — Third-Party Integrations Engine (Notion & GitHub)
+SapticAI — Third-Party Integrations Engine (Notion & GitHub)
 Handles token validation, workspace searching, and executing actions like:
 - Creating notes, meeting summaries, and task pages in Notion.
 - Querying issues, creating issues, and checking pull requests in GitHub.
@@ -402,7 +402,7 @@ async def create_notion_page(
     Creates a new page or appends a new section in the user's Notion workspace.
     - If user asks for separate/new page ('alg se', 'alag se', 'new', 'separate'), creates a new top-level page.
     - If user explicitly names an existing page, appends directly to that page.
-    - If not specified, checks ONLY for a dedicated bot scratchpad ('PeculiarAI Notes'), else creates a new page.
+    - If not specified, checks ONLY for a dedicated bot scratchpad ('SapticAI Notes'), else creates a new page.
     - Full structured blocks without block truncation limits (batches > 100 blocks).
     Returns (success, message, page_url).
     """
@@ -416,7 +416,7 @@ async def create_notion_page(
         "Content-Type": "application/json"
     }
 
-    clean_title = title.strip() or "PeculiarAI Note"
+    clean_title = title.strip() or "SapticAI Note"
     parsed_blocks = parse_content_to_notion_blocks(content, default_formatting=formatting)
 
     async with httpx.AsyncClient(timeout=20.0) as client:
@@ -446,7 +446,7 @@ async def create_notion_page(
                     target_existing_page = r
                     break
 
-        # If user did NOT specify where, check ONLY for a dedicated PeculiarAI scratchpad page
+        # If user did NOT specify where, check ONLY for a dedicated SapticAI scratchpad page
         # NEVER hijack user's personal pages (like DSA NOTES)!
         if not target_existing_page and not target_section:
             for r in page_results:
@@ -454,7 +454,7 @@ async def create_notion_page(
                     continue
                 title_arr = r.get("properties", {}).get("title", {}).get("title", []) or r.get("properties", {}).get("Name", {}).get("title", [])
                 p_title = "".join([t.get("plain_text", "") for t in title_arr]).strip()
-                if any(w in p_title.lower() for w in ("peculiarai notes", "peculiar notes", "scratchpad")):
+                if any(w in p_title.lower() for w in ("sapticai notes", "saptic notes", "peculiarai notes", "peculiar notes", "scratchpad")):
                     target_existing_page = r
                     break
 
@@ -667,7 +667,7 @@ async def append_to_notion_page(
                         continue
                     title_arr = r.get("properties", {}).get("title", {}).get("title", []) or r.get("properties", {}).get("Name", {}).get("title", [])
                     p_title = "".join([t.get("plain_text", "") for t in title_arr]).strip()
-                    if any(w in p_title.lower() for w in ("peculiarai notes", "peculiar notes", "scratchpad")):
+                    if any(w in p_title.lower() for w in ("sapticai notes", "saptic notes", "peculiarai notes", "peculiar notes", "scratchpad")):
                         target_id = r.get("id")
                         target_title = p_title
                         target_url = r.get("url")
@@ -686,7 +686,7 @@ async def append_to_notion_page(
         p_url = target_url or f"https://notion.so/{clean_pid}"
         existing_title = target_title or "Notes"
 
-        include_heading = bool(section_title and section_title.strip() and section_title.strip().lower() != existing_title.lower() and section_title.strip().lower() not in ("notes", "note", "code block", "peculiarai note"))
+        include_heading = bool(section_title and section_title.strip() and section_title.strip().lower() != existing_title.lower() and section_title.strip().lower() not in ("notes", "note", "code block", "sapticai note", "peculiarai note"))
         all_append_blocks = []
         if include_heading:
             all_append_blocks.extend([
@@ -1018,7 +1018,7 @@ async def validate_github_token(token: Any) -> Tuple[bool, Optional[str]]:
                 "https://api.github.com/user",
                 headers={
                     "Authorization": f"Bearer {clean_token}",
-                    "User-Agent": "PeculiarAI",
+                    "User-Agent": "SapticAI",
                     "Accept": "application/vnd.github.v3+json"
                 }
             )
@@ -1036,7 +1036,7 @@ async def list_github_issues(token: Optional[Any] = None, repo: Optional[str] = 
     clean_token = _normalize_github_token(token)
 
     headers = {
-        "User-Agent": "PeculiarAI",
+        "User-Agent": "SapticAI",
         "Accept": "application/vnd.github.v3+json"
     }
     if clean_token:
@@ -1069,7 +1069,7 @@ async def list_github_repos(token: Optional[Any] = None, username: Optional[str]
     """
     clean_token = _normalize_github_token(token)
     headers = {
-        "User-Agent": "PeculiarAI",
+        "User-Agent": "SapticAI",
         "Accept": "application/vnd.github.v3+json"
     }
     if clean_token:
@@ -1125,7 +1125,7 @@ async def get_github_file(
     clean_token = _normalize_github_token(token)
 
     headers = {
-        "User-Agent": "PeculiarAI",
+        "User-Agent": "SapticAI",
         "Accept": "application/vnd.github.v3+json"
     }
     if clean_token:
@@ -1249,7 +1249,7 @@ async def update_github_file(
     repo: str = "",
     file_path: str = "README.md",
     content: str = "",
-    commit_message: str = "Update file via PeculiarAI",
+    commit_message: str = "Update file via SapticAI",
     username: Optional[str] = None
 ) -> Tuple[bool, str, Optional[str]]:
     """
@@ -1264,7 +1264,7 @@ async def update_github_file(
 
     headers = {
         "Authorization": f"Bearer {clean_token}",
-        "User-Agent": "PeculiarAI",
+        "User-Agent": "SapticAI",
         "Accept": "application/vnd.github.v3+json"
     }
 
@@ -1297,7 +1297,7 @@ async def update_github_file(
         # 3. Base64 encode content
         encoded_content = base64.b64encode(content.encode("utf-8")).decode("utf-8")
         payload = {
-            "message": commit_message or "Update file via PeculiarAI",
+            "message": commit_message or "Update file via SapticAI",
             "content": encoded_content
         }
         if sha:

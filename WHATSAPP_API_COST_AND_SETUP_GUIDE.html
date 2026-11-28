@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>WhatsApp Business API — 10-User Cost Analysis & Setup Blueprint</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 18mm 16mm;
+  }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    line-height: 1.55;
+    font-size: 12.5px;
+    padding: 0;
+    margin: 0;
+  }
+  .doc-title {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #0f172a;
+    font-size: 22px;
+    font-weight: 700;
+    border-bottom: 2.5px solid #0f172a;
+    padding-bottom: 6px;
+    margin-top: 0;
+  }
+  h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #0f172a;
+    font-size: 15px;
+    font-weight: 700;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin-top: 20px;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #1e293b;
+    font-size: 13.5px;
+    font-weight: 600;
+    margin-top: 14px;
+    page-break-after: avoid;
+  }
+  p {
+    margin: 5px 0;
+  }
+  li {
+    margin: 3px 0;
+  }
+  code {
+    font-family: 'Consolas', 'Courier New', monospace;
+    background: #f1f5f9;
+    padding: 2px 4px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+  }
+  pre {
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 10px;
+    border-radius: 6px;
+    font-size: 10.5px;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  pre code {
+    background: transparent;
+    color: inherit;
+    border: none;
+    padding: 0;
+  }
+  .table-container {
+    margin: 10px 0;
+    width: 100%;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    text-align: left;
+    padding: 7px 9px;
+    border: 1px solid #0f172a;
+  }
+  td {
+    padding: 5px 9px;
+    border: 1px solid #cbd5e1;
+  }
+  tr:nth-child(even) {
+    background: #f8fafc;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 14px 0;
+  }
+  .header-badge {
+    display: inline-block;
+    background: #059669;
+    color: #ffffff;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 9.5px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+</style>
+</head>
+<body>
+  <div class="header-badge">WHATSAPP API • BUDGET & IMPLEMENTATION SPEC</div>
+  <h1 class='doc-title'>WhatsApp Business API — 10-User Cost Analysis & Official Setup Blueprint</h1>
+<p><strong>Project:</strong> SapticAI (Executive AI Companion & Receptionist)</p>
+<p><strong>Architecture:</strong> Dual-Bot Setup (Main SapticAI Bot + Dedicated OTP Bot)</p>
+<p><strong>Target Audience:</strong> Management, Finance, and Technical Leadership</p>
+<p><strong>Classification:</strong> Operational Budget & Implementation Guide</p>
+<br/>
+<hr/>
+<br/>
+<h2>1. Executive Summary: What WhatsApp Charges & Why</h2>
+<br/>
+<p>Unlike traditional SMS where businesses pay per individual message (e.g. ₹0.25 per SMS), the <strong>Meta WhatsApp Business API operates on a 24-Hour Conversation Window Model</strong>.</p>
+<br/>
+<li><strong>A conversation is a 24-hour session</strong> starting from the moment a message is delivered.</li>
+<li>Within that 24-hour window, multiple messages between the business and user in that category are covered under <strong>a single conversation fee</strong>.</li>
+<li>Meta divides all WhatsApp traffic into <strong>4 strict categories</strong>:</li>
+<li><strong>Authentication (OTP)</strong>: One-time passwords and verification codes.</li>
+<li><strong>Utility (Transactional)</strong>: Morning briefings, reminders, calendar alerts, and status updates.</li>
+<li><strong>Service (Customer-Initiated AI Chat)</strong>: When a user sends a message or voice note to the bot first.</li>
+<li><strong>Marketing (Promotional)</strong>: Advertising and re-engagement campaigns.</li>
+<br/>
+<hr/>
+<br/>
+<h2>2. Concrete 10-User Daily & Monthly Message Matrix</h2>
+<br/>
+<p>Assuming <strong>10 active executive users</strong> using SapticAI daily for task management, voice notes, calendar scheduling, reminders, and login verification:</p>
+<br/>
+<div class='table-container'><table>
+<thead><tr><th>Category</th><th>Bot Assigned</th><th>Daily Message Volume (Per User)</th><th>Daily Total (10 Users)</th><th>Monthly Message Volume (30 Days)</th><th>Billable 24-Hr Conversations</th><th>Cost per Conversation (India)</th><th>Monthly Total Cost (INR)</th></tr></thead><tbody>
+<tr><td><strong>Authentication (OTP)</strong></td><td><strong>Bot 2 (Verify Bot)</strong></td><td>~0.2 msgs (1-2 per week)</td><td>2 OTPs / day</td><td>~60 OTPs / month</td><td>60 conversations</td><td>~₹0.12</td><td><strong>₹7.20</strong></td></tr>
+<tr><td><strong>Utility (Briefings & Reminders)</strong></td><td><strong>Bot 1 (Main AI)</strong></td><td>~4.0 msgs / day (1 Morning Briefing + 2 Reminders + 1 Evening Wrap-up)</td><td>40 msgs / day</td><td>~1,200 msgs / month</td><td>300 conversations (10 users × 30 days)</td><td>~₹0.12</td><td><strong>₹36.00</strong></td></tr>
+<tr><td><strong>Service (User AI Dialog & Voice Notes)</strong></td><td><strong>Bot 1 (Main AI)</strong></td><td>~10.0 msgs / day (Voice notes, queries, expense receipts, AI replies)</td><td>100 msgs / day</td><td>~3,000 msgs / month</td><td>300 conversations (10 users × 30 days)</td><td><strong>FREE</strong> (First 1,000 free/mo)</td><td><strong>₹0.00</strong></td></tr>
+<tr><td><strong>Marketing (Promotions / Offers)</strong></td><td><strong>Bot 1 (Main AI)</strong></td><td>0 msgs / day</td><td>0 msgs / day</td><td>0 msgs / month</td><td>0 conversations</td><td>~₹0.78</td><td><strong>₹0.00</strong></td></tr>
+<tr><td><strong>GRAND TOTAL (10 USERS)</strong></td><td></td><td><strong>~14.2 msgs / user / day</strong></td><td><strong>142 msgs / day</strong></td><td><strong>~4,260 msgs / month</strong></td><td><strong>660 conversations</strong></td><td></td><td><strong>~₹43.20 / month ($0.52 USD)</strong></td></tr>
+</tbody></table></div>
+<br/>
+<hr/>
+<br/>
+<h2>3. Deep-Dive: Exactly What Messages Are Sent (A to Z)</h2>
+<br/>
+<h3>Category 1: Authentication (Bot 2 — Saptic Verify)</h3>
+<li><strong>Trigger</strong>: User opens web companion app or mobile app and requests login verification.</li>
+<li><strong>Message Content</strong>:</li>
+<p><code>Your SapticAI login verification code is: 489201. Valid for 10 minutes. For security, never share this code.</code></p>
+<p><code>Button: [Copy Code]</code></p>
+<li><strong>Daily Volume</strong>: ~2 OTPs across 10 users (~60 per month).</li>
+<li><strong>Monthly Cost</strong>: 60 × ₹0.12 = <strong>₹7.20 / month</strong>.</li>
+<br/>
+<h3>Category 2: Utility (Bot 1 — Outbound Proactive Notifications)</h3>
+<li><strong>Morning Executive Briefing (08:00 AM IST)</strong>:</li>
+<p><code>Good morning, Alex. Today's Orbit: 3 meetings scheduled. 10:00 AM Tokyo Summit Prep with Marcus. Weather: 24°C, AQI 42. High-priority tasks: 2 pending.</code></p>
+<li><strong>Timed Reminders & Commitments</strong>:</li>
+<p><code>🔔 Reminder: Review Haneda VIP Landing Protocol (Flight JL005) at 02:00 PM.</code></p>
+<li><strong>Calendar Booking Confirmation</strong>:</li>
+<p><code>✓ Scheduled: Bilateral Architecture Review pushed to Google Calendar for tomorrow 10:00 AM JST.</code></p>
+<li><strong>Evening Wrap-up (09:00 PM IST)</strong>:</li>
+<p><code>Evening Orbit Complete: 4 of 5 focus items executed. 1 item snoozed to tomorrow.</code></p>
+<li><strong>Why it costs only ₹36/month</strong>: Because all utility messages sent to a user within 24 hours are bundled into a single ₹0.12 conversation fee. 10 users × 30 days = 300 conversations × ₹0.12 = <strong>₹36.00 / month</strong>.</li>
+<br/>
+<h3>Category 3: Service (Bot 1 — 24-Hour Free AI Conversation Window)</h3>
+<li><strong>Trigger</strong>: User initiates interaction by sending a text message or voice note.</li>
+<li><strong>Examples</strong>:</li>
+<li>User sends voice note: <em>"Note this down: Schedule bilateral review with Marcus on Friday."</em></li>
+<li>SapticAI AI Response: <em>"Decomposed 1 action item and 1 reminder. Saved to active orbit."</em></li>
+<li>User asks: <em>"What are my unread tasks?"</em></li>
+<li>SapticAI replies with structured checklist.</li>
+<li><strong>Cost Rule</strong>: Meta provides <strong>1,000 Service conversations per month 100% FREE</strong> per WhatsApp Business Account (WABA).</li>
+<li>For 10 users, total monthly service conversations = 300. Since 300 is well below the 1,000 free threshold, <strong>the entire AI conversational cost is ₹0.00</strong>.</li>
+<br/>
+<hr/>
+<br/>
+<h2>4. Why We Need 2 Separate WhatsApp Numbers (Architecture Rationale)</h2>
+<br/>
+<pre><code class=''>
+                       ┌────────────────────────────────────────────────┐
+                       │          SAPTIC AI WHATSAPP INFRASTRUCTURE     │
+                       └───────────────────────┬────────────────────────┘
+                                               │
+             ┌─────────────────────────────────┴─────────────────────────────────┐
+             │                                                                   │
+  ┌──────────▼──────────┐                                             ┌──────────▼──────────┐
+  │   BOT 1: MAIN BOT   │                                             │   BOT 2: OTP BOT    │
+  │  (SapticAI Copilot) │                                             │   (Saptic Verify)   │
+  └──────────┬──────────┘                                             └──────────┬──────────┘
+             │                                                                   │
+    ┌────────┴────────┐                                                          │
+    ▼                 ▼                                                          ▼
+ [SERVICE]        [UTILITY]                                              [AUTHENTICATION]
+User AI Chat    • Morning Briefing                                       • 6-Digit Login Passcode
+Voice Notes     • Reminders &amp; Nudges                                     • "Copy Code" Action
+Brain Dump      • Calendar Push Sync                                     • High Priority Delivery
+(1,000 Free/Mo) (~₹0.12 / 24-hr)                                         (~₹0.12 / 24-hr)
+</code></pre>
+<br/>
+<li><strong>Reputation & Delivery Rate</strong>: Authentication (OTP) numbers must maintain a green/high-quality rating with Meta. Separating the conversational bot from the OTP bot guarantees instantaneous OTP delivery without risk of rate limits.</li>
+<li><strong>Cost Isolation</strong>: Clear accounting between security/login traffic and productivity/assistant traffic.</li>
+<br/>
+<hr/>
+<br/>
+<h2>5. Prerequisites & Requirements for WhatsApp Business API</h2>
+<br/>
+<p>Before applying for the WhatsApp Business API, prepare the following items:</p>
+<br/>
+<h3>A. Business Legal Documents (For Meta Verification)</h3>
+<li><strong>Registered Business Name & Address Proof</strong>:</li>
+<li>GST Certificate (India) OR Certificate of Incorporation / Partnership Deed.</li>
+<li>MSME / Udyam Registration Certificate.</li>
+<li><strong>Address & Utility Verification</strong>:</li>
+<li>Recent Business Bank Statement OR Electricity/Telephone bill in the company's legal name.</li>
+<li><strong>Official Business Website</strong>:</li>
+<li>Must be live with HTTPS (e.g., <code>https://sapticai.com</code> or company domain).</li>
+<li>Must display legal business name, contact email, and privacy policy in the footer.</li>
+<br/>
+<h3>B. Dedicated Phone Numbers (2 Clean Numbers)</h3>
+<li><strong>Requirement</strong>: Must be able to receive an SMS or phone call for initial verification.</li>
+<li><strong>Critical Rule</strong>: The phone numbers <strong>must NOT currently be registered on WhatsApp</strong> (neither personal WhatsApp nor WhatsApp Business App). If currently registered, the WhatsApp account must be deleted first.</li>
+<li>Number 1: Dedicated to <strong>Main SapticAI Assistant</strong>.</li>
+<li>Number 2: Dedicated to <strong>Saptic Verify (OTP Bot)</strong>.</li>
+<br/>
+<h3>C. Meta Business Manager Account & Billing</h3>
+<li>Access to <strong>Meta Business Manager</strong> (<code>business.facebook.com</code>) as an Admin.</li>
+<li>Credit Card / International Debit Card (Visa/Mastercard) attached to Meta for pay-as-you-go billing.</li>
+<br/>
+<hr/>
+<br/>
+<h2>6. Step-by-Step Procedure to Obtain & Launch the API</h2>
+<br/>
+<pre><code class='mermaid'>
+sequenceDiagram
+    participant Dev as Engineering Team
+    participant Meta as Meta Business Manager
+    participant WABA as WhatsApp Business API
+    participant Backend as SapticAI Server (FastAPI)
+
+    Dev-&gt;&gt;Meta: 1. Create Business App &amp; Add WhatsApp Product
+    Dev-&gt;&gt;Meta: 2. Submit Legal Documents (GST / Incorporation)
+    Meta--&gt;&gt;Dev: 3. Business Verification Approved (Tier 1 Unlocked)
+    Dev-&gt;&gt;WABA: 4. Add 2 Dedicated Phone Numbers (OTP &amp; Main)
+    WABA--&gt;&gt;Dev: 5. Verify Phone via SMS/Voice Code
+    Dev-&gt;&gt;WABA: 6. Submit Message Templates (OTP &amp; Briefing)
+    WABA--&gt;&gt;Dev: 7. Templates Approved (Instant / &lt;1 Hour)
+    Dev-&gt;&gt;Backend: 8. Configure Webhook &amp; Permanent System User Token
+    Backend--&gt;&gt;WABA: 9. Live Bidirectional Message Processing Active
+</code></pre>
+<br/>
+<h3>Step 1: Create Meta Developer App</h3>
+<li>Go to <code>developers.facebook.com</code> and log in with your Meta/Facebook account.</li>
+<li>Click <strong>My Apps</strong> > <strong>Create App</strong>.</li>
+<li>Select <strong>Other</strong> > <strong>Business</strong> as the app type.</li>
+<li>Name the app <code>SapticAI Engine</code> and link your Meta Business Account.</li>
+<br/>
+<h3>Step 2: Add WhatsApp to the App</h3>
+<li>On the App Dashboard, find <strong>WhatsApp</strong> and click <strong>Set Up</strong>.</li>
+<li>Meta will automatically provision a <strong>WhatsApp Business Account (WABA)</strong>.</li>
+<br/>
+<h3>Step 3: Complete Meta Business Verification</h3>
+<li>Navigate to <strong>Business Settings</strong> (<code>business.facebook.com/settings</code>) > <strong>Security Center</strong>.</li>
+<li>Click <strong>Start Verification</strong> under Business Verification.</li>
+<li>Enter legal business name, address, phone number, and official website.</li>
+<li>Upload your <strong>GST Certificate</strong> and <strong>Bank Statement</strong>.</li>
+<li>Verification typically takes <strong>24 to 72 hours</strong>. Once approved, your daily messaging limit increases from 250 to 1,000+ unique recipients.</li>
+<br/>
+<h3>Step 4: Add & Register the 2 Dedicated Phone Numbers</h3>
+<li>In WhatsApp Manager > <strong>Account Tools</strong> > <strong>Phone Numbers</strong>, click <strong>Add Phone Number</strong>.</li>
+<li>Add Number 1 (<code>SapticAI Assistant</code>) and choose display name <code>SapticAI</code>.</li>
+<li>Verify via 6-digit SMS code.</li>
+<li>Add Number 2 (<code>Saptic Verify</code>) and choose display name <code>Saptic Verify</code>.</li>
+<li>Verify via 6-digit SMS code.</li>
+<br/>
+<h3>Step 5: Submit Message Templates for Pre-Approval</h3>
+<li>In WhatsApp Manager > <strong>Message Templates</strong> > <strong>Create Template</strong>:</li>
+<li><strong>Template 1 (Authentication)</strong>: Name: <code>saptic_login_otp</code>, Category: <code>Authentication</code>, Button: <code>Copy Code</code>.</li>
+<li><strong>Template 2 (Utility - Morning Briefing)</strong>: Name: <code>saptic_morning_briefing</code>, Category: <code>Utility</code>.</li>
+<li><strong>Template 3 (Utility - Timed Reminder)</strong>: Name: <code>saptic_task_reminder</code>, Category: <code>Utility</code>.</li>
+<li>Approval is automated and typically takes <strong>5 minutes to 1 hour</strong>.</li>
+<br/>
+<h3>Step 6: Generate Permanent System User Access Token</h3>
+<li>In Business Settings > <strong>Users</strong> > <strong>System Users</strong>, click <strong>Add</strong>.</li>
+<li>Name: <code>SapticAI Server Daemon</code>, Role: <code>Admin</code>.</li>
+<li>Click <strong>Generate New Token</strong>, select <code>sapticai-engine</code> app, and grant permissions:</li>
+<li><code>whatsapp_business_messaging</code></li>
+<li><code>whatsapp_business_management</code></li>
+<li>Copy the permanent token into your server <code>.env</code>:</li>
+<p><code>WHATSAPP_API_TOKEN=EAA...</code></p>
+<p><code>WHATSAPP_PHONE_NUMBER_ID=...</code></p>
+<br/>
+<h3>Step 7: Configure Webhook on SapticAI Server</h3>
+<li>In Meta App Dashboard > <strong>WhatsApp</strong> > <strong>Configuration</strong>:</li>
+<li>Set Callback URL: <code>https://your-domain.com/api/v1/webhook/whatsapp</code></li>
+<li>Set Verify Token: (random secret matching <code>WHATSAPP_VERIFY_TOKEN</code> in <code>.env</code>).</li>
+<li>Subscribe to the <code>messages</code> event field.</li>
+<li>SapticAI is now fully live and autonomous!</li>
+<br/>
+<hr/>
+<br/>
+<h2>7. Direct Meta Cloud API vs Third-Party BSP Comparison</h2>
+<br/>
+<div class='table-container'><table>
+<thead><tr><th>Factor</th><th>Direct Meta Cloud API (Recommended)</th><th>Third-Party BSP (Wati / Gupshup / AiSensy)</th></tr></thead><tbody>
+<tr><td><strong>Setup Cost</strong></td><td><strong>₹0 (Completely Free)</strong></td><td>₹0 - ₹5,000 setup fee</td></tr>
+<tr><td><strong>Monthly Software Fee</strong></td><td><strong>₹0 / month</strong></td><td>₹1,500 - ₹3,500 / month platform charge</td></tr>
+<tr><td><strong>Per-Message Markup</strong></td><td><strong>Zero markup (Direct Meta rates)</strong></td><td>10% to 25% markup per message</td></tr>
+<tr><td><strong>Infrastructure</strong></td><td>Hosted directly by Meta globally</td><td>Hosted on third-party servers</td></tr>
+<tr><td><strong>Latency</strong></td><td><500ms direct delivery</td><td>1.5s - 4.0s (extra hops)</td></tr>
+<tr><td><strong>Verdict for SapticAI</strong></td><td><strong>Superior for technical teams & 100% cost-effective</strong></td><td>Only useful for non-technical retail marketing</td></tr>
+</tbody></table></div>
+<br/>
+</body>
+</html>

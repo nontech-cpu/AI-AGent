@@ -1,5 +1,5 @@
 /**
- * PeculiarAI — Authentication & Telegram OTP Controller
+ * SapticAI — Authentication & Telegram OTP Controller
  * Matches the updated multi-step verification flow and redirects to connect.html
  */
 
@@ -88,7 +88,9 @@ document.addEventListener('DOMContentLoaded', () => {
       // Reset stale session/email data if phone number changed or logging in as another user
       const previousPhone = localStorage.getItem(window.CONFIG?.STORAGE_KEYS?.PHONE_NUMBER);
       if (previousPhone && previousPhone !== fullPhoneNumber) {
+        localStorage.removeItem('saptic_linked_email');
         localStorage.removeItem('peculiar_linked_email');
+        localStorage.removeItem('saptic_pending_email');
         localStorage.removeItem('peculiar_pending_email');
         localStorage.removeItem(window.CONFIG?.STORAGE_KEYS?.IS_VERIFIED);
       }

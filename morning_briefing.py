@@ -1,5 +1,5 @@
 """
-PeculiarAI — Autonomous Proactive Morning Briefing Engine
+SapticAI — Autonomous Proactive Morning Briefing Engine
 Dispatches intelligent daily morning briefings to active Telegram users:
 1. Adaptive Wake-Up Timing:
    - Default: Standard 8:00 AM IST briefing.
@@ -233,8 +233,9 @@ async def build_morning_briefing_message(
     name = db.get_user_display_name(chat_id) or (user_info.get("first_name") or "").strip()
     greeting_name = f" {name}" if name else ""
     date_human = target_date.strftime("%A, %d %B %Y")
-    user_lang = db.get_user_language(chat_id)
-    is_eng = (user_lang == "english")
+    pref = db.get_user_preference(chat_id) or {}
+    raw_lang = (pref.get("reply_language") or db.get_user_language(chat_id) or "hinglish").strip().lower()
+    is_eng = raw_lang in ("english", "en", "eng", "en-us", "en-gb")
 
     lines = []
     trigger_kind = "standard_8am"
@@ -245,8 +246,12 @@ async def build_morning_briefing_message(
         ev_time_str = early_event["event_time"].strftime("%I:%M %p")
         if early_event.get("is_travel"):
             ev_icon = "✈️" if early_event.get("is_flight") else "🚆"
-            lines.append(f"🌅 **Good Morning{greeting_name}! Uth jaiye — aaj aapki early journey hai!** {ev_icon}\n")
-            lines.append(f"🚨 **Early Travel Alert:**")
+            if is_eng:
+                lines.append(f"🌅 **Good Morning{greeting_name}! Wake up — you have an early journey today!** {ev_icon}\n")
+                lines.append(f"🚨 **Early Travel Alert:**")
+            else:
+                lines.append(f"🌅 **Good Morning{greeting_name}! Uth jaiye — aaj aapki early journey hai!** {ev_icon}\n")
+                lines.append(f"🚨 **Early Travel Alert:**")
             t_data = early_event.get("ticket_data") or {}
             carrier = t_data.get("carrier") or early_event.get("title")
             route = t_data.get("route") or ""
@@ -269,13 +274,24 @@ async def build_morning_briefing_message(
             elif req_docs and isinstance(req_docs, str):
                 lines.append(f"• 📋 **Required Document:** {req_docs}")
             else:
-                lines.append("• 🪪 **Govt Photo ID / Aadhaar Card:** Aadhaar Card, Passport, ya Voter ID (Airport/Station entry ke liye zaroori).")
-                lines.append("• 🎟️ **Boarding Pass / E-Ticket:** Digital copy / Web check-in ready rakhein.")
-                lines.append("• 📱 **Essentials:** Phone charger, power bank & tickets.")
+                if is_eng:
+                    lines.append("• 🪪 **Govt Photo ID:** Aadhaar Card, Passport, or Voter ID (Required for Airport/Station entry).")
+                    lines.append("• 🎟️ **Boarding Pass / E-Ticket:** Keep digital copy / web check-in ready.")
+                    lines.append("• 📱 **Essentials:** Phone charger, power bank & tickets.")
+                else:
+                    lines.append("• 🪪 **Govt Photo ID / Aadhaar Card:** Aadhaar Card, Passport, ya Voter ID (Airport/Station entry ke liye zaroori).")
+                    lines.append("• 🎟️ **Boarding Pass / E-Ticket:** Digital copy / Web check-in ready rakhein.")
+                    lines.append("• 📱 **Essentials:** Phone charger, power bank & tickets.")
             if early_event.get("is_flight"):
-                lines.append("• ⏰ **Airport Timing:** Domestic flight ke liye departure se 2 ghante pehle airport pahunchna zaroori hai.")
+                if is_eng:
+                    lines.append("• ⏰ **Airport Timing:** Recommended to reach the airport 2 hours before departure for domestic flights.")
+                else:
+                    lines.append("• ⏰ **Airport Timing:** Domestic flight ke liye departure se 2 ghante pehle airport pahunchna zaroori hai.")
             elif early_event.get("is_travel"):
-                lines.append("• ⏰ **Station Timing:** Train departure se kam se kam 30–45 minute pehle station pahunchein.")
+                if is_eng:
+                    lines.append("• ⏰ **Station Timing:** Recommended to reach the station at least 30–45 minutes before train departure.")
+                else:
+                    lines.append("• ⏰ **Station Timing:** Train departure se kam se kam 30–45 minute pehle station pahunchein.")
 
             try:
                 travel_lists = db.get_smart_lists(chat_id, category="travel")
@@ -296,17 +312,10 @@ async def build_morning_briefing_message(
                 lines.append(f"🌅 **Good Morning{greeting_name}! Aaj aapka early schedule hai:**\n")
                 lines.append(f"⏰ **Early Appointment:** {early_event['title']} at **{ev_time_str} IST**\n")
     else:
-        now_hr = timeutil.now(IST).hour
-        if now_hr < 12:
-            if is_eng:
-                lines.append(f"🌅 **Good Morning{greeting_name}!** ☀️\nHere is your daily overview for today:\n")
-            else:
-                lines.append(f"🌅 **Good Morning{greeting_name}!** ☀️\nAaj ka din shuru ho chuka hai — yahan hai aapka daily overview:\n")
+        if is_eng:
+            lines.append(f"🌅 **Good Morning{greeting_name}!** ☀️\n**Daily Overview:** Here is your daily overview for today:\n")
         else:
-            if is_eng:
-                lines.append(f"☀️ **Daily Overview & Briefing (Good Afternoon{greeting_name})!**\nHere is your schedule & overview for today:\n")
-            else:
-                lines.append(f"☀️ **Daily Overview & Briefing (Good Afternoon{greeting_name})!**\nYeh raha aapka aaj ka schedule & overview:\n")
+            lines.append(f"🌅 **Good Morning{greeting_name}!** ☀️\n**Daily Overview:** Aaj ka din shuru ho chuka hai — yahan hai aapka daily overview:\n")
 
     # 2. WEATHER (ONLY if user's city is known in memory/facts, without asking)
     city = detect_user_city(chat_id)
@@ -434,7 +443,10 @@ async def build_morning_briefing_message(
         if upcoming_bdays:
             lines.append("\n🎂 **Upcoming Birthdays:**")
             for b in upcoming_bdays:
-                when_str = "Aaj" if b['days_remaining'] == 0 else ("Kal" if b['days_remaining'] == 1 else f"In {b['days_remaining']} days")
+                if is_eng:
+                    when_str = "Today" if b['days_remaining'] == 0 else ("Tomorrow" if b['days_remaining'] == 1 else f"In {b['days_remaining']} days")
+                else:
+                    when_str = "Aaj" if b['days_remaining'] == 0 else ("Kal" if b['days_remaining'] == 1 else f"In {b['days_remaining']} days")
                 lines.append(f"• **{b['name']}** ({b['relationship']}) — {when_str}!")
 
         expiring_subs = check_expiring_subscriptions(chat_id, days_ahead=3)

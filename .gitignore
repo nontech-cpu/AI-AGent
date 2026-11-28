@@ -14,3 +14,6 @@ test_card*.jpg
 scratch/
 static/uploads/
 uploads/
+audit_output/
+logs/
+.gravitas/

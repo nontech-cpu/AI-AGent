@@ -1,5 +1,5 @@
 /**
- * PeculiarAI - Chat Controller
+ * SapticAI - Chat Controller
  * Manages conversation state, message rendering, markdown formatting,
  * keyboard shortcuts, copy actions, and error handling for /web/chat.
  */
@@ -13,10 +13,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const emptyState = document.getElementById('empty-state');
 
   // Generate or retrieve persistent session ID for the user
-  let sessionId = localStorage.getItem('peculiar_session_id');
+  let sessionId = localStorage.getItem('saptic_session_id') || localStorage.getItem('peculiar_session_id');
   if (!sessionId) {
     sessionId = 'sess_' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
-    localStorage.setItem('peculiar_session_id', sessionId);
+    localStorage.setItem('saptic_session_id', sessionId);
   }
 
   // Load saved chat history
@@ -118,7 +118,7 @@ document.addEventListener('DOMContentLoaded', () => {
     bubble.innerHTML = `
       <div class="message-content">${formattedContent}</div>
       <div class="message-meta">
-        <span>${role === 'user' ? 'You' : 'PeculiarAI'} • ${timeStr}</span>
+        <span>${role === 'user' ? 'You' : 'SapticAI'} • ${timeStr}</span>
         ${role === 'assistant' ? `<button class="copy-btn btn-sm btn-secondary" title="Copy response">Copy</button>` : ''}
       </div>
     `;

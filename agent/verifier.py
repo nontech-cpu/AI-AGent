@@ -1,5 +1,5 @@
 """
-PeculiarAI Zero-Unsupported-Claims Grounding Verifier (Phase 5)
+SapticAI Zero-Unsupported-Claims Grounding Verifier (Phase 5)
 Guarantees that NO unverified or hallucinated claim reaches the user.
 Replaces brittle keyword-based rules with a structured LLM claim-checker
 {claims_action_done, which_action, claims_external_fact, sourced_by_tool}
@@ -31,7 +31,7 @@ READ_ONLY_TOOL_NAMES = {
     "get_meet_link", "get_commitments", "execute_python_code"
 }
 
-CLAIM_CHECKER_SYSTEM_PROMPT = """You are the Grounding & Truth Claim-Checker for PeculiarAI personal assistant.
+CLAIM_CHECKER_SYSTEM_PROMPT = """You are the Grounding & Truth Claim-Checker for SapticAI personal assistant.
 Your job is to audit the Draft Reply against the Evidence (Tool Results, Memory Context, User Query).
 
 You must output a single JSON object with these EXACT keys:
@@ -334,7 +334,7 @@ def deterministic_verify(
             clean_draft = re.sub(r'https?://[^\s]+', '', draft_reply)
             clean_draft = re.sub(r'[`*\[\]()]', '', clean_draft)  # Keep _ and - intact
             stop_words = {
-                "peculiarai", "github", "repositories", "repo", "public", "private", "account",
+                "sapticai", "peculiarai", "github", "repositories", "repo", "public", "private", "account",
                 "profile", "repos", "readme", "readmemd", "issues", "issue", "branch", "main",
                 "master", "status", "commit", "url", "code", "total", "here", "found", "following",
                 "list", "name", "all", "updated", "recent", "active", "kisi", "aap", "hai", "karein",

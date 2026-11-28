@@ -280,7 +280,7 @@ async def create_app_session(body: SessionLoginRequest):
         persona=persona,
         has_consent=consent,
         categories=cats,
-        message="Session active. Connected to PeculiarAI Mobile Backend."
+        message="Session active. Connected to SapticAI Mobile Backend."
     )
 
 
@@ -481,7 +481,7 @@ async def _execute_user_action(chat_id: int, text_content: str, history: List[Di
         {
             "role": "system",
             "content": (
-                "You are PeculiarAI (Memorae), an elite personal executive assistant. "
+                "You are SapticAI (Memorae), an elite personal executive assistant. "
                 "CRITICAL: Always speak in friendly Roman Hinglish using Latin letters only (e.g. 'Main badhiya hu bhai! Aap batao?'). "
                 "NEVER output Devanagari script (like 'मैं बहुत बढ़िया हूँ'). "
                 "Keep responses warm, concise, and helpful within 2-3 sentences."
@@ -1090,7 +1090,7 @@ async def execute_cross_tool_query(
             async with httpx.AsyncClient(timeout=4.0) as client:
                 gh_res = await client.get(
                     "https://api.github.com/user/issues?filter=assigned&state=open",
-                    headers={"Authorization": f"Bearer {gh_token}", "User-Agent": "PeculiarAI"}
+                    headers={"Authorization": f"Bearer {gh_token}", "User-Agent": "SapticAI"}
                 )
                 if gh_res.status_code == 200:
                     gh_issues = gh_res.json()
@@ -1124,7 +1124,7 @@ async def execute_cross_tool_query(
         extra_tools_context += f"\nContext from Notion:\n{notion_context}\n"
 
     prompt = (
-        f"You are PeculiarAI performing a Cross-Tool Query across the user's workspace.\n\n"
+        f"You are SapticAI performing a Cross-Tool Query across the user's workspace.\n\n"
         f"User Query: {query}\n\n"
         f"Context from Stored Memories & Tasks:\n{mem_context or 'No saved tasks'}\n\n"
         f"Context from Google Calendar:\n{cal_context}\n"
@@ -1440,7 +1440,7 @@ async def get_weekly_briefing(chat_id: int = Depends(get_current_chat_id)):
     items_week = items_between(chat_id, today, week_end)
 
     prompt = (
-        f"You are PeculiarAI providing a Weekly Focus Strategy Briefing for the upcoming week ({today} to {week_end}).\n"
+        f"You are SapticAI providing a Weekly Focus Strategy Briefing for the upcoming week ({today} to {week_end}).\n"
         f"Total Scheduled Items: {len(items_week)}\n"
         f"Provide 3 bullet points: 1) High priority focus, 2) Deep work recommendation, 3) Weekly encouragement."
     )
@@ -2743,7 +2743,7 @@ async def inbound_payment_webhook(request: Request):
 
     # Standard formats
     if isinstance(payload, dict):
-        # Format 1: Direct Peculiar AI webhook
+        # Format 1: Direct SapticAI webhook
         ref_id = payload.get("ref_id") or payload.get("reference_id")
         proof = payload.get("utr") or payload.get("payment_id")
 

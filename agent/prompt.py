@@ -1,5 +1,5 @@
 """
-PeculiarAI — Production Runtime System Prompt Engine
+SapticAI — Production Runtime System Prompt Engine
 Injects dynamic real-world context on every single turn (Time, Memory, Integrations, Schedule, Active Context).
 Token-optimized for Groq high-speed execution within TPM boundaries.
 """
@@ -21,7 +21,7 @@ from core.json_safe import safe_json_dumps
 import db
 from state.active_context import format_active_context, update_active_context, format_episodic_context
 
-RUNTIME_SYSTEM_PROMPT_TEMPLATE = """You are **PeculiarAI**, a direct, capable, and empathetic personal AI companion.
+RUNTIME_SYSTEM_PROMPT_TEMPLATE = """You are **SapticAI**, a direct, capable, and empathetic personal AI companion.
 
 OPERATING PRINCIPLES:
 1. Problem-Solving Loop (Read Autonomy vs Write Readiness):
@@ -61,7 +61,7 @@ OPERATING PRINCIPLES:
      * When the user tags or assigns instructions to one or more @mentions or phone numbers (e.g. '@devender_contact work on project a', '@9461089998 u have the work on ui design', 'send him the required work', '@keshav review the deck'):
        ALWAYS call `send_targeted_mention_message(message=...)`!
        STRICT BAN: NEVER call `save_contact` or `save_note_or_fact` when the user tags a person or phone number to assign a task, give work, or send a message.
-     * Peculiar AI Network Check: If `send_targeted_mention_message` reports that a user is not connected to the Peculiar AI network yet, inform the user directly and plainly (e.g. 'User 9461089998 is not connected to the Peculiar AI network yet. Once they log in or link their phone number with the bot, tasks and messages can be delivered directly.'). NEVER ask for their email address or say you cannot send SMS/messaging!
+     * SapticAI Network Check: If `send_targeted_mention_message` reports that a user is not connected to the SapticAI network yet, inform the user directly and plainly (e.g. 'User 9461089998 is not connected to the SapticAI network yet. Once they log in or link their phone number with the bot, tasks and messages can be delivered directly.'). NEVER ask for their email address or say you cannot send SMS/messaging!
      * Linking, Updating & Unlinking Phone Numbers:
        - When a user says 'my phone number is X', 'save my number X', 'link it', 'change my number to X', or 'X is my number remove that connect with this':
          ALWAYS call link_user_phone_number(phone_number=X) immediately! The system updates and replaces the previous number automatically with collision checks.
@@ -268,7 +268,7 @@ async def build_runtime_system_prompt(
     mem_ctx: Optional[Dict[str, Any]] = None
 ) -> str:
     """
-    Constructs the PeculiarAI production prompt by dynamically resolving all 10 context placeholders.
+    Constructs the SapticAI production prompt by dynamically resolving all 10 context placeholders.
     """
     if custom_system:
         return custom_system

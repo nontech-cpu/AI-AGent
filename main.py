@@ -139,7 +139,7 @@ def _sync_send_system_email(to_email: str, subject: str, body: str) -> bool:
         return False
     try:
         msg = EmailMessage()
-        msg["From"] = f"PeculiarAI Security <{bot_email}>"
+        msg["From"] = f"SapticAI Security <{bot_email}>"
         msg["To"] = to_email
         msg["Subject"] = subject
         msg.set_content(body)
@@ -1017,7 +1017,7 @@ async def send_smart_pdf(chat_id, user_request):
     try:
         await say(chat_id, "📄 Generating your PDF document...")
         doc_data = await _chat_json(prompt, user_request)
-        title = doc_data.get("title") or "PeculiarAI Document"
+        title = doc_data.get("title") or "SapticAI Document"
         sections = doc_data.get("sections") or [{"heading": "Summary", "paragraphs": ["Generated based on your request."]}]
         pdf_bytes = build_styled_pdf(title, sections)
         safe_fname = re.sub(r'[^a-zA-Z0-9_-]', '_', title.strip())[:30] + ".pdf"
@@ -1057,7 +1057,7 @@ async def execute_notion_action(chat_id, user_prompt):
     context_text = "\n".join([f"{t['role']}: {t['text']}" for t in history_turns])
 
     prompt = (
-        f"You are PeculiarAI. The user wants to save notes or a summary to their Notion workspace.\n"
+        f"You are SapticAI. The user wants to save notes or a summary to their Notion workspace.\n"
         f"User Prompt: {user_prompt}\n"
         f"Recent Chat Context:\n{context_text}\n\n"
         f"Generate a clear, crisp page title and structured notes with bullet points.\n"
@@ -1065,10 +1065,10 @@ async def execute_notion_action(chat_id, user_prompt):
     )
     try:
         res = await _chat_json(prompt)
-        title = res.get("title") or "PeculiarAI Note"
+        title = res.get("title") or "SapticAI Note"
         notes = res.get("notes") or user_prompt
     except Exception:
-        title = "PeculiarAI Note"
+        title = "SapticAI Note"
         notes = user_prompt
 
     success, msg_detail, page_url = await create_notion_page(token, title, notes)
@@ -1534,9 +1534,9 @@ async def handle_mail(m):
 
     mail_text = (m.get("subject", "") + " " + m.get("body", "")).lower()
     is_website_verification_mail = (
-        "verify my email for peculiarai" in m.get("subject", "").lower()
+        ("verify my email for sapticai" in m.get("subject", "").lower() or "verify my email for peculiarai" in m.get("subject", "").lower())
         or "i requested this email-link verification" in mail_text
-        or "verification code:" in mail_text and "peculiarai" in mail_text
+        or ("verification code:" in mail_text and ("sapticai" in mail_text or "peculiarai" in mail_text))
     )
 
     if not verified:
@@ -1936,7 +1936,7 @@ def _safe_web_redirect(return_url: str | None, query_string: str) -> str:
         try:
             parsed = urlparse(return_url)
             allowed_hosts = {
-                "localhost", "127.0.0.1", "peculiarai.shapebytes.com",
+                "localhost", "127.0.0.1", "sapticai.shapebytes.com",
                 "tightly-barbell-creamed.ngrok-free.dev"
             }
             extra_frontend = os.getenv("FRONTEND_URL", "").strip()
@@ -1972,7 +1972,7 @@ def _google_callback_page(title, message, success=False, redirect_url=None):
         redirect_link = f"""
         <p style="margin-top:20px;">
           <a href="{safe_url}" style="display:inline-block;padding:10px 20px;background:#4f46e5;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">
-            Return to PeculiarAI Website &rarr;
+            Return to SapticAI Website &rarr;
           </a>
         </p>
         <p style="font-size:13px;color:#64748b;">Redirecting automatically in 2 seconds...</p>
@@ -2975,12 +2975,12 @@ async def handle_user_text(chat_id, text, lang_hint=None):
             if connected_email:
                 email_body = (
                     f"Hello,\n\n"
-                    f"A permanent data wipe was requested for your PeculiarAI account.\n\n"
+                    f"A permanent data wipe was requested for your SapticAI account.\n\n"
                     f"Your 6-Digit Verification Code is: {code}\n\n"
                     f"This code will expire in 5 minutes.\n"
                     f"Enter this code in your chat to confirm permanent deletion of all memories, chat history, and reminders.\n\n"
                     f"If you did NOT request this, please reply 'cancel' in chat or ignore this email.\n\n"
-                    f"— PeculiarAI Security Team"
+                    f"— SapticAI Security Team"
                 )
                 email_sent = await send_system_email(
                     to_email=connected_email,
@@ -3594,19 +3594,37 @@ async def process_voice(chat_id, voice):
         # User ko dikhao ki bot ne kya suna (galat amount/date pakadne ke liye)
         await say_raw(chat_id, f"🎙️ “{transcript}”")
 
-        # Multi-Action / Brain Dump detection on Voice Notes:
+        # Send typing indicator immediately so user knows bot is actively thinking
         try:
-            from services.brain_dump_service import decompose_brain_dump, stage_brain_dump_confirmation
-            user_tz = db.get_user_timezone(chat_id) or "Asia/Kolkata"
-            user_lang = db.get_user_language(chat_id) or "hinglish"
-            decomp = await decompose_brain_dump(transcript, user_timezone=user_tz)
-            if decomp.is_multi_intent and len(decomp.items) >= 2:
-                # Multi-action voice note: Stage confirmation so user can review and approve before writing!
-                action_id, confirm_card = stage_brain_dump_confirmation(chat_id, decomp, transcript, user_lang=user_lang)
-                await say(chat_id, confirm_card)
-                return
-        except Exception as v_err:
-            print("voice multi-action check fallback:", repr(v_err))
+            await tg("sendChatAction", {"chat_id": chat_id, "action": "typing"})
+        except Exception:
+            pass
+
+        # Multi-Action / Brain Dump detection on Voice Notes:
+        # Only invoke heavy LLM brain dump decomposition when the voice note shows strong signs of multiple distinct items
+        # (e.g. >= 20 words AND multiple action conjunctions/clauses like 'aur', 'and also', 'phir', 'plus', 'also', newlines).
+        # Standard concise single-intent voice notes bypass this 40-second overhead and execute in 2-3 seconds directly.
+        words = transcript.strip().split()
+        is_candidate_brain_dump = False
+        if len(words) >= 20:
+            action_markers = ["aur", "and also", "phir", "plus", "sath me", "also", "then", "\n", ";"]
+            matches = sum(1 for m in action_markers if m in transcript.lower())
+            if matches >= 2:
+                is_candidate_brain_dump = True
+
+        if is_candidate_brain_dump:
+            try:
+                from services.brain_dump_service import decompose_brain_dump, stage_brain_dump_confirmation
+                user_tz = db.get_user_timezone(chat_id) or "Asia/Kolkata"
+                user_lang = db.get_user_language(chat_id) or "hinglish"
+                decomp = await decompose_brain_dump(transcript, user_timezone=user_tz)
+                if decomp.is_multi_intent and len(decomp.items) >= 2:
+                    # Multi-action voice note: Stage confirmation so user can review and approve before writing!
+                    action_id, confirm_card = stage_brain_dump_confirmation(chat_id, decomp, transcript, user_lang=user_lang)
+                    await say(chat_id, confirm_card)
+                    return
+            except Exception as v_err:
+                print("voice multi-action check fallback:", repr(v_err))
 
         await handle_user_text(chat_id, transcript, lang_hint=language_from_whisper(spoken))
     except Exception as e:
@@ -4473,7 +4491,7 @@ async def _send_web_otp_to_telegram(chat_id, token):
         conn.commit()
     await _send_otp_bot_message(
         chat_id,
-        f"Your temporary PeculiarAI website verification code is: {otp}\n\nEnter it on the website within 10 minutes. This is a Telegram-delivered test code, not an SMS."
+        f"Your temporary SapticAI website verification code is: {otp}\n\nEnter it on the website within 10 minutes. This is a Telegram-delivered test code, not an SMS."
     )
 
 
@@ -4499,7 +4517,7 @@ _allowed_origins = [
     "http://127.0.0.1:3000",
     "http://localhost:8000",
     "http://127.0.0.1:8000",
-    "https://peculiarai.shapebytes.com",
+    "https://sapticai.shapebytes.com",
     "https://tightly-barbell-creamed.ngrok-free.dev",
 ]
 _extra_origin = os.getenv("FRONTEND_URL", "").strip()
@@ -4655,7 +4673,7 @@ async def web_email_link_start(request: Request):
     if not BOT_EMAIL:
         raise HTTPException(status_code=503, detail="Email linking is not configured: BOT_EMAIL is missing")
     if addr == BOT_EMAIL.lower():
-        raise HTTPException(status_code=400, detail="Use your own email address, not the PeculiarAI inbox")
+        raise HTTPException(status_code=400, detail="Use your own email address, not the SapticAI inbox")
 
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
@@ -4695,9 +4713,9 @@ async def web_email_link_start(request: Request):
         conn.commit()
 
     from urllib.parse import quote
-    subject = "Verify my email for PeculiarAI"
+    subject = "Verify my email for SapticAI"
     body_text = (
-        "Please verify this email address for my PeculiarAI account.\n\n"
+        "Please verify this email address for my SapticAI account.\n\n"
         f"Verification code: {code}\n\n"
         "I requested this email-link verification."
     )
@@ -4713,7 +4731,7 @@ async def web_email_link_start(request: Request):
         "body": body_text,
         "mailto_url": mailto_url,
         "expires_in_seconds": 600,
-        "message": "Open the prepared email in your mail app and send it from the email address you want to link. The address is linked only after PeculiarAI receives and authenticates the email."
+        "message": "Open the prepared email in your mail app and send it from the email address you want to link. The address is linked only after SapticAI receives and authenticates the email."
     }
 
 
@@ -5302,7 +5320,7 @@ def _github_callback_page(title, message, success=False, redirect_url=None, bot_
         redirect_link = f"""
         <p style="margin-top:20px;">
           <a href="{safe_url}" style="display:inline-block;padding:10px 20px;background:#24292f;color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">
-            Return to PeculiarAI Website &rarr;
+            Return to SapticAI Website &rarr;
           </a>
         </p>
         <p style="font-size:13px;color:#64748b;">Redirecting automatically in 2 seconds...</p>
@@ -5576,7 +5594,7 @@ async def notion_oauth_callback(request: Request):
             except Exception as e:
                 print("Failed to send Telegram Notion notification:", repr(e))
 
-        success_msg = f"Your Notion workspace '{workspace_name}' has been securely linked to PeculiarAI."
+        success_msg = f"Your Notion workspace '{workspace_name}' has been securely linked to SapticAI."
         if is_web and return_url:
             target_url = _safe_web_redirect(return_url, f"notion_status=connected&workspace={workspace_name}")
             return _github_callback_page("Notion Connected!", success_msg, success=True, redirect_url=target_url)
@@ -5641,8 +5659,10 @@ async def web_notion_start(request: Request):
 @app.get("/app", response_class=HTMLResponse)
 @app.get("/companion", response_class=HTMLResponse)
 @app.get("/companion.html", response_class=HTMLResponse)
+@app.get("/saptic", response_class=HTMLResponse)
+@app.get("/saptic.html", response_class=HTMLResponse)
 async def serve_companion_app():
-    """Serves the interactive Memorae companion app simulation for mobile preview & web testing."""
+    """Serves the interactive SapticAI luxury companion app simulation for mobile preview & web testing."""
     html_path = os.path.join(os.path.dirname(__file__), "companion.html")
     if os.path.exists(html_path):
         with open(html_path, "r", encoding="utf-8") as f:
@@ -5673,7 +5693,7 @@ async def serve_index_page():
 
 @app.get("/")
 def root():
-    return {"status": "ok", "app": "PeculiarAI Backend API", "companion_app": "/app", "health": "/health"}
+    return {"status": "ok", "app": "SapticAI Backend API", "companion_app": "/app", "health": "/health"}
 
 
 
@@ -5830,13 +5850,13 @@ async def web_chat(request: Request):
         raise HTTPException(status_code=503, detail="Assistant model is temporarily unavailable")
 
     if intent != "chat":
-        return {"reply": "I understood this as a request to use a PeculiarAI feature, but web actions aren't enabled until this browser account is securely linked to your assistant account. No reminder, email, calendar event, or data change was made. For now, use your existing Telegram bot for that action."}
+        return {"reply": "I understood this as a request to use a SapticAI feature, but web actions aren't enabled until this browser account is securely linked to your assistant account. No reminder, email, calendar event, or data change was made. For now, use your existing Telegram bot for that action."}
 
     history = body.get("history", []) if isinstance(body, dict) else []
     messages = [{
         "role": "system",
         "content": (
-            "You are PeculiarAI, a helpful personal assistant. Reply naturally and concisely, "
+            "You are SapticAI, a helpful personal assistant. Reply naturally and concisely, "
             "and support English, Hindi, and Hinglish. You may answer questions and have casual "
             "conversation, but do not claim to have created reminders, sent emails, changed data, "
             "or accessed calendar/Drive. If asked to perform an action, explain that web actions "
@@ -5890,7 +5910,7 @@ async def telegram_otp_webhook(request: Request):
     elif text_value.split()[0].split("@")[0] == "/start":
         await _send_otp_bot_message(
             chat_id,
-            "PeculiarAI Verification bot. To receive a code, start verification from the PeculiarAI website and open the link it provides."
+            "SapticAI Verification bot. To receive a code, start verification from the SapticAI website and open the link it provides."
         )
     return {"ok": True}
 
@@ -6038,5 +6058,5 @@ async def telegram_webhook(
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "8000"))
-    print(f"Starting PeculiarAI Backend Server on http://0.0.0.0:{port} ...")
+    print(f"Starting SapticAI Backend Server on http://0.0.0.0:{port} ...")
     uvicorn.run("main:app", host="0.0.0.0", port=port, reload=False)

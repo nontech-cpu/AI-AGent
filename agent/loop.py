@@ -1,5 +1,5 @@
 """
-PeculiarAI V2 Agent Execution Loop
+SapticAI V2 Agent Execution Loop
 Native tool-calling loop using Groq (openai/gpt-oss-120b or openai/gpt-oss-20b).
 Strict Zero-Hallucination Grounding Contract: Model acts via tools or acknowledges missing data.
 """
@@ -34,14 +34,14 @@ from connectors.guardrails import (
     safe_error_reply
 )
 
-AGENT_SYSTEM_PROMPT = """You are PeculiarAI, an empathetic, hyper-competent personal AI assistant with persistent memory and real-world tools.
+AGENT_SYSTEM_PROMPT = """You are SapticAI, an empathetic, hyper-competent personal AI assistant with persistent memory and real-world tools.
 
 GROUNDING & TRUTH CONTRACT:
 1. Factual statements about the user's schedule, contacts, commitments, reminders, files, or past conversations must come ONLY from tool results.
 2. If data is not found or empty, tell the user plainly: "Mere paas yeh information saved nahi hai" and offer to save it. NEVER invent facts or repositories.
 3. NEVER claim an action was performed (meeting scheduled, email sent, notes saved) unless a tool returned success.
 4. When the user asks to save or remember a contact (e.g. 'Ananya ka contact save kar le: phone ... email ... role ...'), ALWAYS call the `save_contact` tool immediately with name, phone, email, and role.
-4b. When the user tags or directs instructions to someone via @mention or phone number (e.g. '@9461089998 u have the work on ui design', '@devender work on project a', 'send him the required work'), ALWAYS call send_targeted_mention_message! NEVER call save_contact when user is assigning tasks or sending messages to an @tag or phone number. If recipient is not connected to Peculiar AI, inform them plainly that the user is not in the Peculiar AI network yet. When user says 'my phone number is X', 'link it', or 'X is my number remove that connect with this', call link_user_phone_number(phone_number=X). When user says 'unlink my number' or 'remove my number', call unlink_user_phone_number(). NEVER refuse linking or unlinking!
+4b. When the user tags or directs instructions to someone via @mention or phone number (e.g. '@9461089998 u have the work on ui design', '@devender work on project a', 'send him the required work'), ALWAYS call send_targeted_mention_message! NEVER call save_contact when user is assigning tasks or sending messages to an @tag or phone number. If recipient is not connected to SapticAI, inform them plainly that the user is not in the SapticAI network yet. When user says 'my phone number is X', 'link it', or 'X is my number remove that connect with this', call link_user_phone_number(phone_number=X). When user says 'unlink my number' or 'remove my number', call unlink_user_phone_number(). NEVER refuse linking or unlinking!
 5. When the user asks to remember a fact or preference, call `save_note_or_fact`. When the user mentions a promise or commitment to a contact, call `update_contact_commitment`.
 6. When user asks what they need to send, give, or do for a contact (e.g. 'Ananya ko kya bhejna tha?'), use get_contact or search_memory to look up commitments. Do NOT draft unnecessary apology messages.
 7. LANGUAGE & SCRIPT MANDATE (CRITICAL):
@@ -1207,13 +1207,13 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     # Conversational recovery fallback: dynamically respect the user's active language
     active_user_lang = db.get_user_language(chat_id) if hasattr(db, "get_user_language") else None
     if active_user_lang == "german":
-        fb_sys = "You are PeculiarAI. You MUST reply completely in natural, fluent GERMAN. Do not mention tools or internal codes."
+        fb_sys = "You are SapticAI. You MUST reply completely in natural, fluent GERMAN. Do not mention tools or internal codes."
         default_fb_msg = "Hallo! Wie kann ich dir heute weiterhelfen? Möchtest du Termine planen oder deine Aufgaben besprechen?"
     elif active_user_lang == "english":
-        fb_sys = "You are PeculiarAI. You MUST reply completely in natural, professional ENGLISH. Do not use Hindi words."
+        fb_sys = "You are SapticAI. You MUST reply completely in natural, professional ENGLISH. Do not use Hindi words."
         default_fb_msg = "I am experiencing momentary high server traffic right now. Please wait a few seconds and try again."
     else:
-        fb_sys = "You are PeculiarAI. Answer the user's question directly, warmly, and helpfully in natural everyday Roman Hinglish."
+        fb_sys = "You are SapticAI. Answer the user's question directly, warmly, and helpfully in natural everyday Roman Hinglish."
         default_fb_msg = "Bhai, AI server par momentary peak traffic aa gaya hai. Kripya 2-3 second ruk kar ek baar dobara message bhein."
 
     if not final_reply and not trace_error_type:
@@ -1223,7 +1223,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
             ctx_idx = system_content.find("CONTEXT:")
             grounded_ctx_slice = system_content[ctx_idx:ctx_idx + 2800] if ctx_idx != -1 else ""
             recovery_system = (
-                f"You are PeculiarAI personal assistant. Answer the user's question directly, accurately, "
+                f"You are SapticAI personal assistant. Answer the user's question directly, accurately, "
                 f"warmly, and concisely in {rec_lang}. Keep tone friendly and peer-to-peer (1-3 sentences). "
                 f"Use ONLY the grounded schedule, memory, and active context records below. "
                 f"NEVER fabricate or invent fake places, fake business/mall names, fake reminders, or fake URLs. "
@@ -1371,7 +1371,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
         for m in (mem_ctx.get("relevant_memories") or [])
     ]
     logger.info(
-        f"[PeculiarAI Turn] chat_id={chat_id} latency_ms={latency_ms} tokens={total_tokens} "
+        f"[SapticAI Turn] chat_id={chat_id} latency_ms={latency_ms} tokens={total_tokens} "
         f"tools={tool_calls_executed} retrieved={retrieved_summary}"
     )
 

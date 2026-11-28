@@ -106,6 +106,7 @@ async def test_execute_brain_dump_item_resilience_and_fallbacks(setup_test_user)
     - Idea is saved into notes/vault.
     """
     chat_id = setup_test_user
+    timeutil.set_frozen_clock(datetime(2026, 11, 24, 9, 0, tzinfo=IST))
 
     # 1. Calendar item (Google not connected -> local fallback)
     cal_item = DecomposedItem(

@@ -1,6 +1,6 @@
 import re
 """
-PeculiarAI — Proactive Heartbeat Daemon
+SapticAI — Proactive Heartbeat Daemon
 Autonomously monitors schedule, reminders, weather anomalies, and evening wrap-up.
 Sends proactive executive pings to Telegram & Web Companion without waiting for user to speak.
 """
@@ -135,10 +135,11 @@ async def check_evening_wrapup(now_ist: datetime):
                 msg_parts = []
                 user_lang = "hinglish"
                 try:
-                    user_lang = db.get_user_language(cid)
+                    pref = db.get_user_preference(cid) or {}
+                    user_lang = (pref.get("reply_language") or db.get_user_language(cid) or "hinglish").strip().lower()
                 except Exception:
                     pass
-                is_eng = (user_lang == "english")
+                is_eng = user_lang in ("english", "en", "eng", "en-us", "en-gb")
                 if pending_items:
                     preview = ", ".join(pending_items[:3])
                     if is_eng:

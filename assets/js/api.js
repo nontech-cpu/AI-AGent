@@ -1,9 +1,9 @@
 /**
- * PeculiarAI - Centralized API Client
+ * SapticAI - Centralized API Client
  * Wraps all Fetch requests to the verified FastAPI backend endpoints.
  * Handles timeouts, network failure, error formatting, and headers.
  */
-class PeculiarAPI {
+class SapticAPI {
   constructor(baseUrl = window.CONFIG?.API_BASE_URL || '') {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
   }
@@ -12,14 +12,14 @@ class PeculiarAPI {
    * Get or initialize a unique persistent device ID for this client/browser
    */
   getDeviceId() {
-    let deviceId = localStorage.getItem('peculiar_device_id');
+    let deviceId = localStorage.getItem('saptic_device_id') || localStorage.getItem('peculiar_device_id');
     if (!deviceId) {
       if (typeof crypto !== 'undefined' && crypto.randomUUID) {
         deviceId = 'dev_' + crypto.randomUUID();
       } else {
         deviceId = 'dev_' + Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
       }
-      localStorage.setItem('peculiar_device_id', deviceId);
+      localStorage.setItem('saptic_device_id', deviceId);
     }
     return deviceId;
   }
@@ -365,4 +365,4 @@ class PeculiarAPI {
 }
 
 // Instantiate global API client
-window.api = new PeculiarAPI();
+window.api = new SapticAPI();

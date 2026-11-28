@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 st.set_page_config(
-    page_title="PeculiarAI — Your personal AI",
+    page_title="SapticAI — Your personal AI",
     page_icon="✦",
     layout="wide",
     initial_sidebar_state="collapsed",
@@ -231,29 +231,29 @@ process_google_callback()
 # ---------- Public privacy policy page ----------
 # Open this page using: https://YOUR-PUBLIC-URL/?page=privacy
 if st.query_params.get("page", "") == "privacy":
-    st.title("PeculiarAI Privacy Policy")
+    st.title("SapticAI Privacy Policy")
     st.caption("Effective date: 17 October 2026 · Private beta")
     st.markdown("""
-This Privacy Policy explains how PeculiarAI handles information when you use its website and connected services. PeculiarAI is currently in a private beta, and some integrations are still previews.
+This Privacy Policy explains how SapticAI handles information when you use its website and connected services. SapticAI is currently in a private beta, and some integrations are still previews.
 
 ### Information we may collect
 - **Account and profile information:** If you choose Google sign-in, the app requests your Google profile name/email information to identify the account in the sign-in flow.
-- **Phone number and verification information:** If you use website verification, the phone number you enter, a verification token, a hashed one-time code, verification status, and Telegram chat identifier may be processed by the verification service. A temporary verification code is delivered through the separate PeculiarAI Telegram verification bot; this is not SMS verification.
+- **Phone number and verification information:** If you use website verification, the phone number you enter, a verification token, a hashed one-time code, verification status, and Telegram chat identifier may be processed by the verification service. A temporary verification code is delivered through the separate SapticAI Telegram verification bot; this is not SMS verification.
 - **Email address:** If you use the optional email-link flow, the email address you enter is used to prepare a verification email draft. You must review and send that email yourself.
-- **Google permissions:** The current preview requests Google profile/email, Gmail compose, and Google Calendar events permissions. The current website integration is a preview and does not yet securely link Google tokens to your PeculiarAI assistant account. Do not rely on this preview for production email or calendar actions.
-- **Messages and technical information:** Information you send to PeculiarAI through messaging or chat features may be processed to generate replies. Basic technical information, such as request and error details, may be processed to operate and troubleshoot the service.
+- **Google permissions:** The current preview requests Google profile/email, Gmail compose, and Google Calendar events permissions. The current website integration is a preview and does not yet securely link Google tokens to your SapticAI assistant account. Do not rely on this preview for production email or calendar actions.
+- **Messages and technical information:** Information you send to SapticAI through messaging or chat features may be processed to generate replies. Basic technical information, such as request and error details, may be processed to operate and troubleshoot the service.
 
 ### How information is used
 Information is used to provide sign-in and verification, prepare user-requested email drafts, respond to requests, maintain service security, and troubleshoot the beta. We do not claim that every integration is production-ready.
 
 ### Google user data
-If you authorize Google access, Google processes that authorization under Google's own privacy terms. PeculiarAI requests only the scopes displayed on the Google consent screen. The current website sign-in is a preview; Google tokens are not intentionally persisted by the Streamlit page or written to its logs, and are not yet securely linked to an assistant account. Avoid authorizing an account with sensitive data while testing this preview.
+If you authorize Google access, Google processes that authorization under Google's own privacy terms. SapticAI requests only the scopes displayed on the Google consent screen. The current website sign-in is a preview; Google tokens are not intentionally persisted by the Streamlit page or written to its logs, and are not yet securely linked to an assistant account. Avoid authorizing an account with sensitive data while testing this preview.
 
 ### Sharing and service providers
 Information may be processed by service providers needed to run the features you choose, such as Google, Telegram, hosting/tunneling infrastructure, and AI model/API providers used to generate replies. Their handling of information is governed by their own terms and privacy policies. We do not sell personal information.
 
 ### Retention and security
-Verification records are stored by the verification backend for the operation of the temporary verification flow. Temporary codes are intended to expire after 10 minutes. No online service can guarantee absolute security; do not send passwords, payment-card details, or other secrets to PeculiarAI.
+Verification records are stored by the verification backend for the operation of the temporary verification flow. Temporary codes are intended to expire after 10 minutes. No online service can guarantee absolute security; do not send passwords, payment-card details, or other secrets to SapticAI.
 
 ### Your choices
 You can choose not to use optional Google, email-link, or verification features. You can stop using the beta at any time. For a request to access or delete information associated with your use, contact the PeculiarAI project administrator through the contact channel provided to you.
@@ -277,7 +277,7 @@ For privacy questions or data requests, contact the PeculiarAI project administr
 # ---------- Public terms of service page ----------
 # Open this page using: https://YOUR-PUBLIC-URL/?page=terms
 if st.query_params.get("page", "") == "terms":
-    st.title("PeculiarAI Terms of Service")
+    st.title("SapticAI Terms of Service")
     st.caption("Effective date: 17 October 2026 · Private beta")
     st.markdown("""
 These Terms of Service ("Terms") apply to your access to and use of the PeculiarAI website, assistant, and related integrations (the "Service"). The Service is currently a private beta and may change over time. By using the Service, you agree to these Terms. If you do not agree, do not use it.
@@ -295,7 +295,7 @@ You agree to use the Service lawfully and responsibly. Do not misuse the Service
 You are responsible for the accuracy of information you provide and for keeping your accounts and messaging apps secure. Some verification flows are experimental. In particular, receiving a code through Telegram does not by itself prove ownership of the phone number entered on the website. Do not treat preview verification as a production-grade identity or security check.
 
 ### 5. Google and other third-party services
-If you connect Google or use Telegram, hosting providers, AI model providers, or other external services, those services may be governed by their own terms and privacy policies. You control whether to grant permissions through third-party authorization screens. The current Google integration is a preview and is not yet securely linked to a PeculiarAI assistant account; do not rely on it for production email or calendar actions. PeculiarAI cannot control third-party services or their availability.
+If you connect Google or use Telegram, hosting providers, AI model providers, or other external services, those services may be governed by their own terms and privacy policies. You control whether to grant permissions through third-party authorization screens. The current Google integration is a preview and is not yet securely linked to a SapticAI assistant account; do not rely on it for production email or calendar actions. PeculiarAI cannot control third-party services or their availability.
 
 ### 6. Your content and permissions
 You are responsible for having the rights and permissions needed to submit information or content to the Service. You permit PeculiarAI and the service providers required to operate the features you use to process that content for providing, maintaining, securing, and troubleshooting the Service, subject to the Privacy Policy and applicable law.
@@ -452,7 +452,7 @@ elif st.session_state.page in ("connect", "workspace"):
         unsafe_allow_html=True,
     )
     st.markdown(
-        '<div class="subcopy">Choose how you want to connect. To talk to PeculiarAI, '
+        '<div class="subcopy">Choose how you want to connect. To talk to SapticAI, '
         'open WhatsApp below and send the pre-filled first message. Your conversation '
         'will continue in the messaging app, not on this website.</div>',
         unsafe_allow_html=True,
@@ -500,7 +500,7 @@ elif st.session_state.page in ("connect", "workspace"):
         if TELEGRAM_BOT_USERNAME:
             tg_url = f"https://t.me/{TELEGRAM_BOT_USERNAME}?start=website_chat"
             st.link_button("Start the chat on Telegram ↗", tg_url, use_container_width=True)
-            st.caption("This opens your existing PeculiarAI Telegram bot. Tap Start if Telegram asks; the conversation continues in Telegram, not on this website.")
+            st.caption("This opens your existing SapticAI Telegram bot. Tap Start if Telegram asks; the conversation continues in Telegram, not on this website.")
         else:
             st.button("Start the chat on Telegram", disabled=True, use_container_width=True)
             st.warning("Add TELEGRAM_BOT_USERNAME to .env (without the @ is fine).")
@@ -509,7 +509,7 @@ elif st.session_state.page in ("connect", "workspace"):
     st.markdown('<div class="eyebrow">EMAIL INTEGRATION</div><div class="hero-title" style="font-size:2.2rem">Link your <span class="gradient-text">email.</span></div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="subcopy">Link the email address you use for tickets, bills, bookings and meeting messages. '
-        'We will prepare a verification email to the existing PeculiarAI inbox; you only need to press Send.</div>',
+        'We will prepare a verification email to the existing SapticAI inbox; you only need to press Send.</div>',
         unsafe_allow_html=True,
     )
     def render_email_link_section():
@@ -617,7 +617,7 @@ elif st.session_state.page in ("connect", "workspace"):
     st.write("")
     st.markdown(
         '<div class="small-note">The website is only the connection page. '
-        'PeculiarAI conversations happen in your messaging app.</div>',
+        'SapticAI conversations happen in your messaging app.</div>',
         unsafe_allow_html=True,
     )
     if st.button("← Back to welcome"):
@@ -628,4 +628,4 @@ elif st.session_state.page in ("connect", "workspace"):
 st.markdown("<hr>", unsafe_allow_html=True)
 status = "Connected" if health_status() else "Backend not reachable"
 color = "#86efac" if status == "Connected" else "#fbbf24"
-st.markdown(f'<div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><span class="small-note">✦ PeculiarAI · Private beta · You remain in control · <a href="?page=privacy" target="_self">Privacy Policy</a> · <a href="?page=terms" target="_self">Terms of Service</a></span><span class="small-note"><span style="color:{color}">●</span> FastAPI: {status}</span></div>', unsafe_allow_html=True)
+st.markdown(f'<div style="display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap"><span class="small-note">✦ SapticAI · Private beta · You remain in control · <a href="?page=privacy" target="_self">Privacy Policy</a> · <a href="?page=terms" target="_self">Terms of Service</a></span><span class="small-note"><span style="color:{color}">●</span> FastAPI: {status}</span></div>', unsafe_allow_html=True)

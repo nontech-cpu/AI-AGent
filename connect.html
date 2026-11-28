@@ -4,8 +4,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>One last step. Start the chat. — PeculiarAI</title>
-  <meta name="description" content="Connect Google, Telegram, and link your email to start using PeculiarAI.">
+  <title>One last step. Start the chat. — SapticAI</title>
+  <meta name="description" content="Connect Google, Telegram, and link your email to start using SapticAI.">
   <meta name="theme-color" content="#6366f1">
   <link rel="stylesheet" href="assets/css/styles.css">
 </head>
@@ -15,9 +15,9 @@
   <!-- Top Navigation -->
   <header class="navbar">
     <div class="container nav-inner">
-      <a href="index.html" class="brand-link" aria-label="PeculiarAI Home">
+      <a href="index.html" class="brand-link" aria-label="SapticAI Home">
         <span class="brand-icon">✦</span>
-        <span>PeculiarAI</span>
+        <span>SapticAI</span>
       </a>
 
       <div class="nav-tagline">
@@ -42,7 +42,7 @@
             <span class="text-gradient-teal">Start the chat.</span>
           </h1>
           <p class="auth-subtitle">
-            Choose how you want to connect. To talk to PeculiarAI, open WhatsApp below and send the pre-filled first
+            Choose how you want to connect. To talk to SapticAI, open WhatsApp below and send the pre-filled first
             message. Your conversation will continue in the messaging app, not on this website.
           </p>
         </div>
@@ -119,7 +119,7 @@
               <div class="connect-card-icon">💬</div>
               <h2 class="connect-card-title">Telegram</h2>
               <p class="connect-card-desc">
-                Start your conversation with PeculiarAI in WhatsApp. A pre-filled message will open for you to send.
+                Start your conversation with SapticAI in WhatsApp. A pre-filled message will open for you to send.
               </p>
             </div>
 
@@ -129,7 +129,7 @@
                 Start the chat on Telegram ↗
               </a>
               <div class="connect-card-note">
-                This opens your existing PeculiarAI Telegram bot. Tap Start if Telegram asks; the conversation continues
+                This opens your existing SapticAI Telegram bot. Tap Start if Telegram asks; the conversation continues
                 in Telegram, not on this website.
               </div>
             </div>
@@ -257,7 +257,7 @@
           <h2 class="email-heading">Link your email.</h2>
           <p class="email-subtitle" id="email-instructions">
             Link the email address you use for tickets, bills, bookings and meeting messages. We will prepare a
-            verification email to the existing PeculiarAI inbox; you only need to press Send.
+            verification email to the existing SapticAI inbox; you only need to press Send.
           </p>
 
           <div class="email-card">
@@ -285,7 +285,7 @@
                 Linked address: <strong id="linked-email-display" style="color: var(--primary);"></strong>
               </p>
               <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
-                You can now forward or CC relevant bills, bookings, and tickets to PeculiarAI.
+                You can now forward or CC relevant bills, bookings, and tickets to SapticAI.
               </p>
               <button type="button" id="change-email-btn" class="btn btn-secondary"
                 style="font-size: 13px; padding: 6px 14px;">
@@ -298,7 +298,7 @@
         <!-- Footnote & Back Button -->
         <div style="margin-bottom: 24px;">
           <p class="auth-note">
-            The website is only the connection page. PeculiarAI conversations happen in your messaging app.
+            The website is only the connection page. SapticAI conversations happen in your messaging app.
           </p>
           <a href="index.html" class="btn btn-back">← Back to welcome</a>
         </div>
@@ -509,7 +509,7 @@
       showGoogleAlert(message || 'Please sign in with Google on this device to authorize access.', 'info');
     }
 
-    const storageKey = window.CONFIG?.STORAGE_KEYS?.VERIFICATION_ID || 'peculiar_verification_id';
+    const storageKey = window.CONFIG?.STORAGE_KEYS?.VERIFICATION_ID || 'saptic_verification_id';
 
     // Handle Google connect initiation
     async function initiateGoogleConnect(e) {
@@ -558,7 +558,7 @@
       const verificationId = localStorage.getItem(storageKey);
       if (!verificationId) return;
 
-      if (!confirm('Are you sure you want to disconnect Google from your PeculiarAI assistant?')) {
+      if (!confirm('Are you sure you want to disconnect Google from your SapticAI assistant?')) {
         return;
       }
 
@@ -581,8 +581,8 @@
           // Ignore failure, still reset UI
         }
       }
-      localStorage.removeItem('peculiar_linked_email');
-      localStorage.removeItem('peculiar_pending_email');
+      localStorage.removeItem('saptic_linked_email');
+      localStorage.removeItem('saptic_pending_email');
       resetEmailForm();
     });
 
@@ -638,15 +638,15 @@
       try {
         const emailStatus = await window.api.getEmailLinkStatus(verificationId);
         if (emailStatus && emailStatus.linked && emailStatus.email) {
-          localStorage.setItem('peculiar_linked_email', emailStatus.email);
+          localStorage.setItem('saptic_linked_email', emailStatus.email);
           showLinkedSuccess(emailStatus.email);
         } else {
-          localStorage.removeItem('peculiar_linked_email');
+          localStorage.removeItem('saptic_linked_email');
           resetEmailForm();
         }
       } catch (e) {
         console.warn('Could not retrieve email status from backend:', e.message);
-        localStorage.removeItem('peculiar_linked_email');
+        localStorage.removeItem('saptic_linked_email');
         resetEmailForm();
       }
 
@@ -722,16 +722,16 @@
 
         // If backend reports email is already linked for this user
         if (data.already_linked) {
-          localStorage.setItem('peculiar_linked_email', data.email || email);
+          localStorage.setItem('saptic_linked_email', data.email || email);
           showLinkedSuccess(data.email || email);
           return;
         }
 
-        localStorage.setItem('peculiar_pending_email', email);
+        localStorage.setItem('saptic_pending_email', email);
 
         // Backend response fields
         const recipient = data.recipient || data.to || data.support_email || data.email_to || '';
-        const subject = data.subject || 'PeculiarAI Email Link Verification';
+        const subject = data.subject || 'SapticAI Email Link Verification';
         const body = data.body || data.text || data.message || '';
 
         const gmailUrl = data.gmail_url || (
@@ -788,8 +788,8 @@
             if (isVerified) {
               stopPolling();
               window.removeEventListener('focus', onFocusCheck);
-              localStorage.removeItem('peculiar_pending_email');
-              localStorage.setItem('peculiar_linked_email', status.email || email);
+              localStorage.removeItem('saptic_pending_email');
+              localStorage.setItem('saptic_linked_email', status.email || email);
               showLinkedSuccess(status.email || email);
               return true;
             }

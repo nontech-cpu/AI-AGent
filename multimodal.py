@@ -80,7 +80,7 @@ async def analyze_image_with_groq(image_bytes: bytes, caption: str = "") -> str:
     b64_image = base64.b64encode(image_bytes).decode("utf-8")
 
     prompt = (
-        "You are PeculiarAI, a highly capable multimodal personal assistant. "
+        "You are SapticAI, a highly capable multimodal personal assistant. "
         "Analyze this image carefully and extract all actionable details.\n\n"
         "Guidelines:\n"
         "- If it is a Bill / Invoice / Receipt: extract the biller/company name, total amount, due date, "
@@ -298,7 +298,7 @@ async def summarize_document_content(file_name: str, text: str, user_caption: st
         return f"📄 Received '{file_name}' ({len(text)} characters)."
 
     system = (
-        "You are PeculiarAI, a highly intelligent personal assistant on Telegram. "
+        "You are SapticAI, a highly intelligent personal assistant on Telegram. "
         "The user uploaded a document or report. "
         "Summarize this document clearly and usefully: "
         "- Give a crisp 1-line overview of the topic. "
@@ -353,7 +353,7 @@ async def answer_document_query(file_name: str, text: str, user_query: str, chat
         return "I have the document, but the AI reasoning service is temporarily unavailable."
 
     system = (
-        "You are PeculiarAI, an expert personal assistant on Telegram. "
+        "You are SapticAI, an expert personal assistant on Telegram. "
         f"The user is asking a question about a document they previously sent: '{file_name}'. "
         "Read the document content below carefully and answer the user's question accurately, "
         "thoroughly, and directly. "

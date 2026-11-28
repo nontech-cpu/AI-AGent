@@ -1,5 +1,5 @@
 """
-PeculiarAI Agent Tools & Execution Registry (Phase 1)
+SapticAI Agent Tools & Execution Registry (Phase 1)
 All tools validated with Pydantic models. All tool execution functions are async.
 Write actions implement the Two-Phase Confirmation Gate (return needs_confirmation).
 """
@@ -420,7 +420,7 @@ class UpdateGitHubFileArgs(BaseModel):
     repo: Optional[str] = Field(None, description="Repository in 'owner/repo' or 'repo' format (defaults to active repo from context).")
     path: Optional[str] = Field("README.md", description="File path to create or update (e.g. 'README.md').")
     content: Optional[str] = Field(None, description="The complete text content to write and commit into the file.")
-    commit_message: Optional[str] = Field("Update file via PeculiarAI", description="Git commit message.")
+    commit_message: Optional[str] = Field("Update file via SapticAI", description="Git commit message.")
     message: Optional[str] = Field(None, description="Alternative field for commit message.")
     username: Optional[str] = Field(None, description="Optional GitHub username.")
 
@@ -1215,7 +1215,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "link_user_phone_number",
-            "description": "Explicitly link or update/change the caller's phone number in the Peculiar AI network (e.g. when user says 'my phone number is 9461089998', 'mera number ye hai', or '9461089998 is my number remove that connect with this'). Enables receiving targeted directives and notifications from other users.",
+            "description": "Explicitly link or update/change the caller's phone number in the SapticAI network (e.g. when user says 'my phone number is 9461089998', 'mera number ye hai', or '9461089998 is my number remove that connect with this'). Enables receiving targeted directives and notifications from other users.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1229,7 +1229,7 @@ TOOL_DEFINITIONS = [
         "type": "function",
         "function": {
             "name": "unlink_user_phone_number",
-            "description": "Unlink or disconnect the caller's phone number from their Peculiar AI account (e.g. when user says 'unlink my number', 'remove my phone number', 'mera number hata do').",
+            "description": "Unlink or disconnect the caller's phone number from their SapticAI account (e.g. when user says 'unlink my number', 'remove my phone number', 'mera number hata do').",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -3306,7 +3306,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                         summary=f"🔔 {clean_title}",
                         start_time=ev_start_dt.isoformat(),
                         end_time=ev_end_dt.isoformat(),
-                        description=f"Auto-synced reminder from PeculiarAI ({dur_mins} mins, recurrence={recurrence})",
+                        description=f"Auto-synced reminder from SapticAI ({dur_mins} mins, recurrence={recurrence})",
                         recurrence=g_rec,
                     )
                     if cal_res and isinstance(cal_res, dict) and cal_res.get("id"):
@@ -4850,7 +4850,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 async with httpx.AsyncClient(timeout=10.0) as client:
                     gh_res = await client.get(
                         f"https://api.github.com/users/{clean_user}",
-                        headers={"User-Agent": "PeculiarAI", "Accept": "application/vnd.github.v3+json"}
+                        headers={"User-Agent": "SapticAI", "Accept": "application/vnd.github.v3+json"}
                     )
                     if gh_res.status_code == 200:
                         u_info = gh_res.json()
@@ -5230,7 +5230,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             req_repo = args.repo
             req_path = args.path or "README.md"
             req_content = args.content
-            commit_msg = args.commit_message or args.message or "Update file via PeculiarAI"
+            commit_msg = args.commit_message or args.message or "Update file via SapticAI"
             req_username = args.username
 
             if not req_repo:
@@ -5273,7 +5273,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 req_repo = "php-project"
 
             if not req_content:
-                req_content = "# Project\nUpdated README via PeculiarAI"
+                req_content = "# Project\nUpdated README via SapticAI"
 
             token_row = db.get_user_integration(chat_id, "github")
             token = token_row if isinstance(token_row, str) else (token_row.get("api_key") if isinstance(token_row, dict) else None)
@@ -5373,7 +5373,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 for sh in sheets:
                     sections.append({"heading": sh["name"], "table": [sh["headers"]] + sh["rows"]})
             if not sections:
-                sections = [{"heading": args.title, "paragraphs": ["Generated by PeculiarAI."]}]
+                sections = [{"heading": args.title, "paragraphs": ["Generated by SapticAI."]}]
             pdf_bytes = build_styled_pdf(args.title, sections)
             fname = sanitize_filename(args.filename or args.title, default_name="document", ext=".pdf")
             return await dispatch_generated_file(

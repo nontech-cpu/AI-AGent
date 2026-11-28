@@ -1,9 +1,9 @@
 /**
- * PeculiarAI - Global Configuration
+ * SapticAI - Global Configuration
  * 
  * Configure the API base URL here. 
  * In development, points to the local or ngrok testing backend.
- * In production, change to your production backend URL (e.g., https://api.peculiarai.shapebytes.com).
+ * In production, change to your production backend URL (e.g., https://api.sapticai.shapebytes.com).
  */
 const CONFIG = {
   // Configurable Backend Base URL (supports local dev, override, and production backend)
@@ -19,18 +19,19 @@ const CONFIG = {
       return 'http://127.0.0.1:8000';
     }
     // When deployed on Netlify or public domain, use your live Render backend URL
-    return 'https://peculiar-ai-backend.onrender.com';
+    // (If service is renamed in Render dashboard to saptic-ai-backend, set window.__SAPTIC_API_BASE_URL__)
+    return window.__SAPTIC_API_BASE_URL__ || 'https://peculiar-ai-backend.onrender.com';
   })(),
 
   // App Metadata
-  APP_NAME: 'PeculiarAI',
+  APP_NAME: 'SapticAI',
   APP_TAGLINE: 'Your Intelligent Multi-Channel AI Assistant',
-  PRODUCTION_DOMAIN: 'https://peculiarai.shapebytes.com',
+  PRODUCTION_DOMAIN: 'https://sapticai.shapebytes.com',
   TELEGRAM_BOT_USERNAME: 'PeculiarAI_Verify_Bot', // Verification bot username
   TELEGRAM_VERIFY_BOT_URL: 'https://t.me/PeculiarAI_Verify_Bot',
   TELEGRAM_MAIN_BOT_USERNAME: 'PeculiarAIBOT',
   TELEGRAM_MAIN_BOT_URL: 'https://t.me/PeculiarAIBOT?start=website_chat',
-  SUPPORT_EMAIL: 'support@peculiarai.shapebytes.com',
+  SUPPORT_EMAIL: 'support@sapticai.shapebytes.com',
 
   // Google OAuth Verification Scope List (Accurately reflects current integrations)
   GOOGLE_SCOPES: [
@@ -66,11 +67,11 @@ const CONFIG = {
 
   // Storage Keys
   STORAGE_KEYS: {
-    VERIFICATION_ID: 'peculiar_verification_id',
-    PHONE_NUMBER: 'peculiar_user_phone',
-    IS_VERIFIED: 'peculiar_is_verified',
-    CHAT_HISTORY: 'peculiar_chat_history',
-    THEME: 'peculiar_theme'
+    VERIFICATION_ID: 'saptic_verification_id',
+    PHONE_NUMBER: 'saptic_user_phone',
+    IS_VERIFIED: 'saptic_is_verified',
+    CHAT_HISTORY: 'saptic_chat_history',
+    THEME: 'saptic_theme'
   },
 
   // Request timeout in milliseconds

@@ -1,11 +1,12 @@
 /**
- * PeculiarAI - Core Application Utilities
+ * SapticAI - Core Application Utilities
  * Navigation, Theme Toggle, Health Check, Session Management
  */
 
 document.addEventListener('DOMContentLoaded', () => {
   // 1. Initialize Theme (Dark by default, persists in localStorage)
-  const savedTheme = localStorage.getItem(window.CONFIG?.STORAGE_KEYS?.THEME || 'peculiar_theme') || 'dark';
+  const themeKey = window.CONFIG?.STORAGE_KEYS?.THEME || 'saptic_theme';
+  const savedTheme = localStorage.getItem(themeKey) || localStorage.getItem('peculiar_theme') || 'dark';
   document.documentElement.setAttribute('data-theme', savedTheme);
 
   const themeToggle = document.getElementById('theme-toggle');
@@ -14,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const current = document.documentElement.getAttribute('data-theme') || 'dark';
       const next = current === 'dark' ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem(window.CONFIG?.STORAGE_KEYS?.THEME || 'peculiar_theme', next);
+      localStorage.setItem(themeKey, next);
       updateThemeIcon(themeToggle, next);
     });
     updateThemeIcon(themeToggle, savedTheme);

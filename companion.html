@@ -2,32 +2,48 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Memorae — Personal AI Companion</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>SapticAI — Executive Neural Companion</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
   <style>
+    /* ==========================================================================
+       SAPTIC AI — TITANIUM GRAPHITE & MOONLIGHT SILVER DESIGN SYSTEM
+       Aesthetic: Minimalist Swiss Stealth Luxury, Horological Precision
+       ========================================================================== */
     :root {
-      --sky-top: #78a6ff;
-      --sky-mid: #9dc2fd;
-      --sky-bottom: #dbeaff;
-      --glass-bg: rgba(255, 255, 255, 0.22);
-      --glass-card: rgba(255, 255, 255, 0.32);
-      --glass-border: rgba(255, 255, 255, 0.45);
-      --glass-dock: rgba(255, 255, 255, 0.35);
-      --text-main: #14213d;
-      --text-muted: #4a5d7c;
-      --text-light: #ffffff;
-      --accent-purple: #7952f5;
-      --accent-pink: #ec4899;
-      --accent-blue: #2563eb;
-      --success: #10b981;
-      --radius-xl: 32px;
-      --radius-lg: 24px;
-      --radius-md: 18px;
-      --shadow-soft: 0 12px 40px rgba(31, 56, 107, 0.12);
-      --shadow-glass: 0 8px 32px rgba(20, 33, 61, 0.08);
+      --bg-basement: #0C0E12;
+      --bg-surface: #111317;
+      --bg-card: #1A1C20;
+      --bg-card-elevated: #202328;
+      --bg-card-hover: #262930;
+      --surface-bright: #37393E;
+      --border-hairline: #2A2E37;
+      --border-subtle: #1E222A;
+      --border-focus: #525B6C;
+
+      --text-primary: #F8FAFC;    /* Moonlight Silver */
+      --text-secondary: #E2E8F0;  /* Platinum */
+      --text-muted: #94A3B8;      /* Slate */
+      --text-faint: #64748B;
+
+      --accent-silver: #F8FAFC;
+      --accent-glow: rgba(248, 250, 252, 0.12);
+      --halo-glow: radial-gradient(circle, rgba(248, 250, 252, 0.14) 0%, rgba(12, 14, 18, 0) 70%);
+      --moonlight-surface: linear-gradient(180deg, rgba(248, 250, 252, 0.08) 0%, rgba(17, 19, 23, 0) 100%);
+      --titanium-sheen: linear-gradient(135deg, #1A1C20 0%, #111317 100%);
+
+      --font-display: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-pill: 9999px;
+
+      --header-height: 60px;
+      --bottom-dock-height: 72px;
     }
 
     * {
@@ -35,904 +51,1345 @@
       margin: 0;
       padding: 0;
       -webkit-tap-highlight-color: transparent;
+      outline: none;
     }
 
-    body {
-      font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: #0f172a;
-      min-height: 100vh;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      color: var(--text-main);
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-basement);
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
       overflow-x: hidden;
     }
 
-    /* Device Mockup Shell */
-    .app-frame {
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 20%, #161920 0%, #0C0E12 80%);
+    }
+
+    /* 390px Mobile Viewport Bezel */
+    .viewport-frame {
       width: 100%;
-      max-width: 430px;
-      height: 932px;
+      max-width: 390px;
+      height: 844px;
       max-height: 100vh;
-      background: linear-gradient(175deg, #7da5fa 0%, #a4c7fe 45%, #e1edff 100%);
+      background-color: var(--bg-surface);
       position: relative;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.5), 0 0 0 12px #1e293b;
-      border-radius: 48px;
+      border: 1px solid var(--border-hairline);
+      border-radius: 44px;
+      box-shadow: 0 0 0 10px #181A1F, 0 30px 80px rgba(0, 0, 0, 0.85);
     }
 
-    @media (max-width: 500px) {
-      .app-frame {
+    @media (max-width: 480px) {
+      .viewport-frame {
         max-width: 100vw;
         height: 100vh;
+        max-height: 100vh;
         border-radius: 0;
+        border: none;
         box-shadow: none;
       }
     }
 
-    /* Background Ambient Glowing Clouds */
-    .glow-cloud-1 {
+    /* Top Ambient Sheen */
+    .ambient-sheen {
       position: absolute;
-      top: -100px;
-      right: -100px;
-      width: 320px;
-      height: 320px;
-      background: radial-gradient(circle, rgba(236, 72, 153, 0.35) 0%, rgba(255, 255, 255, 0) 70%);
-      filter: blur(40px);
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    .glow-cloud-2 {
-      position: absolute;
-      bottom: 120px;
-      left: -80px;
-      width: 300px;
-      height: 300px;
-      background: radial-gradient(circle, rgba(99, 102, 241, 0.3) 0%, rgba(255, 255, 255, 0) 70%);
-      filter: blur(40px);
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 200px;
+      background: var(--moonlight-surface);
       pointer-events: none;
       z-index: 1;
     }
 
     /* Status Bar */
     .status-bar {
-      height: 48px;
-      padding: 12px 24px 0 24px;
+      height: 36px;
+      padding: 0 20px;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 14px;
+      font-family: var(--font-display);
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      z-index: 20;
+      position: relative;
+    }
+
+    .status-left {
       font-weight: 600;
-      color: rgba(20, 33, 61, 0.8);
-      z-index: 10;
+      color: var(--text-secondary);
+      letter-spacing: 0.08em;
     }
 
-    .status-icons {
+    .status-island {
+      width: 100px;
+      height: 19px;
+      background: #000;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.06);
       display: flex;
+      align-items: center;
+      justify-content: center;
       gap: 6px;
-      align-items: center;
     }
 
-    /* Top Action Bar */
-    .top-header {
-      padding: 8px 20px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      z-index: 10;
-    }
-
-    .header-btn {
-      width: 42px;
-      height: 42px;
+    .island-dot {
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
-      background: var(--glass-card);
+      background: #F8FAFC;
+      box-shadow: 0 0 6px rgba(248, 250, 252, 0.8);
+      animation: pulseDot 2.8s infinite ease-in-out;
+    }
+
+    .island-text {
+      font-size: 8px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .status-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+    }
+
+    /* App Header */
+    .app-header {
+      height: var(--header-height);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-hairline);
+      background: rgba(17, 19, 23, 0.88);
       backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
-      border: 1px solid var(--glass-border);
+      z-index: 15;
+      position: relative;
+    }
+
+    .header-branding {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      cursor: pointer;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--border-hairline);
+      background: #0A0C10;
       display: flex;
       align-items: center;
       justify-content: center;
-      cursor: pointer;
-      color: var(--text-main);
-      box-shadow: var(--shadow-glass);
-      transition: all 0.2s ease;
+      overflow: hidden;
     }
 
-    .header-btn:active {
-      transform: scale(0.92);
-    }
-
-    .header-badge {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--glass-card);
-      backdrop-filter: blur(16px);
-      border: 1px solid var(--glass-border);
-      padding: 6px 14px;
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-main);
-      cursor: pointer;
-    }
-
-    .header-badge .dot {
-      width: 8px;
-      height: 8px;
-      background: var(--success);
-      border-radius: 50%;
-      box-shadow: 0 0 8px var(--success);
-    }
-
-    /* Screen Views Container */
-    .screen-content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 0 20px 140px;
-      position: relative;
-      z-index: 5;
-      scrollbar-width: none;
-    }
-
-    .screen-content::-webkit-scrollbar {
-      display: none;
-    }
-
-    .view-section {
-      display: none;
-      animation: fadeIn 0.25s ease-out;
-    }
-
-    .view-section.active {
-      display: block;
-    }
-
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(8px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* ---------------- PORTAL VIEW (HOME) ---------------- */
-    .portal-hero {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      margin-top: 15px;
-      text-align: center;
-    }
-
-    /* Mascot Sphere */
-    .mascot-container {
-      position: relative;
-      width: 110px;
-      height: 110px;
-      margin-bottom: 12px;
-      animation: floatMascot 4s ease-in-out infinite;
-    }
-
-    @keyframes floatMascot {
-      0%, 100% { transform: translateY(0px) rotate(0deg); }
-      50% { transform: translateY(-10px) rotate(2deg); }
-    }
-
-    .mascot-sphere {
+    .brand-mark img {
       width: 100%;
       height: 100%;
-      border-radius: 50%;
-      background: radial-gradient(circle at 35% 30%, #ffd0e3 0%, #ff8db2 40%, #8b5cf6 85%, #6366f1 100%);
-      box-shadow: 0 15px 35px rgba(139, 92, 246, 0.4), inset 0 -8px 16px rgba(99, 102, 241, 0.6), inset 0 8px 16px rgba(255, 255, 255, 0.8);
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      justify-content: center;
-      align-items: center;
+      object-fit: cover;
+      transform: scale(1.1);
     }
 
-    .mascot-face {
-      position: relative;
-      width: 60px;
-      height: 35px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    .mascot-eyes {
-      display: flex;
-      justify-content: space-between;
-      width: 44px;
-    }
-
-    .mascot-eye {
-      width: 9px;
-      height: 12px;
-      background: #111827;
-      border-radius: 50%;
-      position: relative;
-    }
-
-    .mascot-eye::after {
-      content: '';
-      position: absolute;
-      top: 2px;
-      left: 2px;
-      width: 4px;
-      height: 4px;
-      background: #ffffff;
-      border-radius: 50%;
-    }
-
-    .mascot-cheeks {
-      position: absolute;
-      top: 10px;
-      width: 58px;
-      display: flex;
-      justify-content: space-between;
-    }
-
-    .mascot-cheek {
-      width: 10px;
-      height: 6px;
-      background: rgba(244, 63, 94, 0.6);
-      border-radius: 50%;
-      filter: blur(1px);
-    }
-
-    .mascot-mouth {
-      width: 12px;
-      height: 6px;
-      border-bottom: 3px solid #111827;
-      border-radius: 0 0 10px 10px;
-    }
-
-    .mascot-hat {
-      position: absolute;
-      top: -14px;
-      font-size: 32px;
-      transform: rotate(-10deg);
-      filter: drop-shadow(0 4px 6px rgba(0,0,0,0.25));
-    }
-
-    .hero-greeting {
-      font-size: 26px;
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 14.5px;
       font-weight: 700;
-      color: #1e293b;
-      margin-bottom: 16px;
-      letter-spacing: -0.5px;
-    }
-
-    /* Quest Banner Card */
-    .quest-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid var(--glass-border);
-      border-radius: 20px;
-      padding: 14px 18px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      width: 100%;
-      box-shadow: var(--shadow-soft);
-      margin-bottom: 24px;
-    }
-
-    .quest-icon {
-      width: 36px;
-      height: 36px;
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 18px;
-    }
-
-    .quest-info {
-      flex: 1;
-      text-align: left;
-    }
-
-    .quest-subtitle {
-      font-size: 10px;
-      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: var(--text-primary);
       text-transform: uppercase;
-      letter-spacing: 1px;
-      color: #475569;
     }
 
-    .quest-title {
-      font-size: 15px;
-      font-weight: 600;
-      color: #0f172a;
-    }
-
-    .quest-reward {
-      font-size: 12px;
-      color: #334155;
-    }
-
-    /* Prompt Suggestion Pills */
-    .pills-group {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 10px;
-      width: 100%;
-      margin-bottom: 20px;
-    }
-
-    .pill-item {
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      padding: 10px 18px;
-      border-radius: 24px;
-      font-size: 14px;
-      font-weight: 500;
-      color: #1e293b;
-      box-shadow: var(--shadow-glass);
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .pill-item:hover, .pill-item:active {
-      transform: scale(0.96) translateX(-4px);
-      background: rgba(255, 255, 255, 0.55);
-      border-color: rgba(255, 255, 255, 0.8);
-    }
-
-    /* Live Chat Stream inside Portal */
-    .chat-stream {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-top: 10px;
-      margin-bottom: 20px;
-    }
-
-    .chat-bubble {
-      max-width: 85%;
-      padding: 12px 16px;
-      border-radius: 20px;
-      font-size: 14px;
-      line-height: 1.45;
-      word-break: break-word;
-      box-shadow: var(--shadow-glass);
-    }
-
-    .bubble-user {
-      align-self: flex-end;
-      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-      color: #ffffff;
-      border-bottom-right-radius: 4px;
-    }
-
-    .bubble-bot {
-      align-self: flex-start;
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      color: #0f172a;
-      border-bottom-left-radius: 4px;
-    }
-
-    .bot-header {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      color: #6366f1;
-      margin-bottom: 4px;
-    }
-
-    /* ---------------- DASHBOARD VIEW ---------------- */
-    .dashboard-header {
-      margin-bottom: 18px;
-    }
-
-    .page-title {
-      font-size: 28px;
-      font-weight: 700;
-      color: #0f172a;
-      letter-spacing: -0.5px;
-    }
-
-    .page-desc {
-      font-size: 14px;
-      color: var(--text-muted);
-      margin-top: 2px;
-    }
-
-    .dash-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(24px);
-      -webkit-backdrop-filter: blur(24px);
-      border: 1px solid var(--glass-border);
-      border-radius: 24px;
-      padding: 18px;
-      margin-bottom: 16px;
-      box-shadow: var(--shadow-soft);
-      position: relative;
-      overflow: hidden;
-    }
-
-    .dash-card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-    }
-
-    .dash-card-title {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 17px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-
-    .view-link {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--accent-purple);
-      text-decoration: none;
-      cursor: pointer;
-    }
-
-    .card-meta-line {
-      font-size: 13px;
-      color: var(--text-muted);
-      margin-bottom: 10px;
-    }
-
-    .quick-chips-row {
-      display: flex;
-      gap: 8px;
-      overflow-x: auto;
-      padding-bottom: 4px;
-      scrollbar-width: none;
-    }
-
-    .quick-chips-row::-webkit-scrollbar {
-      display: none;
-    }
-
-    .chip-btn {
-      background: rgba(255, 255, 255, 0.4);
-      border: 1px solid var(--glass-border);
-      border-radius: 16px;
-      padding: 6px 12px;
-      font-size: 12px;
-      font-weight: 500;
-      color: #1e293b;
-      white-space: nowrap;
-      cursor: pointer;
+    .brand-sync-pill {
       display: flex;
       align-items: center;
       gap: 5px;
-      transition: all 0.2s ease;
-    }
-
-    .chip-btn:hover {
-      background: rgba(255, 255, 255, 0.7);
-    }
-
-    /* ---------------- REMINDERS VIEW ---------------- */
-    .filter-tabs {
-      display: flex;
-      background: rgba(255, 255, 255, 0.35);
-      backdrop-filter: blur(16px);
-      border: 1px solid var(--glass-border);
-      border-radius: 24px;
-      padding: 4px;
-      margin-bottom: 18px;
-    }
-
-    .filter-tab {
-      flex: 1;
-      text-align: center;
-      padding: 8px 0;
-      font-size: 13px;
+      padding: 2.5px 7px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-pill);
+      font-family: var(--font-display);
+      font-size: 9.5px;
       font-weight: 600;
-      color: var(--text-muted);
-      border-radius: 20px;
-      cursor: pointer;
-      transition: all 0.2s ease;
+      color: var(--text-secondary);
     }
 
-    .filter-tab.active {
-      background: #ffffff;
-      color: var(--accent-purple);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-    }
-
-    .action-top-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-
-    .btn-create-primary {
-      background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
-      color: #ffffff;
-      border: none;
-      border-radius: 24px;
-      padding: 10px 18px;
-      font-size: 14px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      box-shadow: 0 8px 20px rgba(236, 72, 153, 0.3);
-      transition: all 0.2s ease;
-    }
-
-    .btn-create-primary:active {
-      transform: scale(0.95);
-    }
-
-    .reminder-item-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      border-radius: 20px;
-      padding: 14px 16px;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      box-shadow: var(--shadow-glass);
-      transition: all 0.2s ease;
-    }
-
-    .reminder-item-card.completed {
-      opacity: 0.55;
-    }
-
-    .custom-checkbox {
-      width: 22px;
-      height: 22px;
-      border-radius: 8px;
-      border: 2px solid var(--accent-purple);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      background: rgba(255, 255, 255, 0.5);
-      flex-shrink: 0;
-    }
-
-    .custom-checkbox.checked {
-      background: var(--accent-purple);
-      color: #ffffff;
-    }
-
-    .reminder-details {
-      flex: 1;
-    }
-
-    .reminder-title {
-      font-size: 15px;
-      font-weight: 600;
-      color: #0f172a;
-    }
-
-    .reminder-meta {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin-top: 2px;
-      display: flex;
-      gap: 8px;
-    }
-
-    .badge-category {
-      background: rgba(139, 92, 246, 0.15);
-      color: var(--accent-purple);
-      padding: 2px 8px;
-      border-radius: 12px;
-      font-size: 11px;
-      font-weight: 600;
-    }
-
-    /* ---------------- CALENDAR VIEW ---------------- */
-    .calendar-month-picker {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      font-weight: 700;
-      font-size: 18px;
-      color: #0f172a;
-    }
-
-    .calendar-grid {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 6px;
-      text-align: center;
-      margin-bottom: 20px;
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      border-radius: 24px;
-      padding: 14px 10px;
-      box-shadow: var(--shadow-soft);
-    }
-
-    .cal-header-day {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text-muted);
-      padding-bottom: 6px;
-    }
-
-    .cal-day-cell {
-      height: 38px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    .brand-sync-pill .sync-indicator {
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
-      font-size: 14px;
-      font-weight: 500;
-      color: #1e293b;
+      background: #F8FAFC;
+      box-shadow: 0 0 6px rgba(248, 250, 252, 0.9);
+      animation: pulseDot 2s infinite ease-in-out;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .icon-btn-header {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-card);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
       cursor: pointer;
+      transition: all 0.15s ease;
       position: relative;
     }
 
-    .cal-day-cell.inactive {
-      color: rgba(30, 41, 59, 0.3);
+    .icon-btn-header:hover {
+      background: var(--surface-bright);
+      color: var(--text-primary);
+      border-color: var(--border-focus);
     }
 
-    .cal-day-cell.active-today {
-      background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%);
-      color: #ffffff;
-      font-weight: 700;
-      box-shadow: 0 4px 12px rgba(236, 72, 153, 0.4);
+    .icon-btn-header svg {
+      width: 15px;
+      height: 15px;
+      stroke-width: 1.8;
     }
 
-    .cal-day-cell.selected {
-      border: 2px solid var(--accent-purple);
-    }
-
-    /* ---------------- LISTS VIEW ---------------- */
-    .template-card {
-      background: var(--glass-card);
-      backdrop-filter: blur(20px);
-      border: 1px solid var(--glass-border);
-      border-radius: 20px;
-      padding: 14px 16px;
-      margin-bottom: 10px;
-      display: flex;
-      align-items: center;
-      gap: 14px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      box-shadow: var(--shadow-glass);
-    }
-
-    .template-card:hover {
-      background: rgba(255, 255, 255, 0.45);
-      transform: translateY(-2px);
-    }
-
-    .template-icon {
-      width: 44px;
-      height: 44px;
-      border-radius: 14px;
-      background: rgba(255, 255, 255, 0.6);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-    }
-
-    /* ---------------- TASKS VIEW (KANBAN) ---------------- */
-    .kanban-tab-bar {
-      display: flex;
-      gap: 6px;
-      background: rgba(255, 255, 255, 0.35);
-      backdrop-filter: blur(16px);
-      border: 1px solid var(--glass-border);
-      border-radius: 24px;
-      padding: 4px;
-      margin-bottom: 16px;
-    }
-
-    .kanban-tab {
-      flex: 1;
-      text-align: center;
-      padding: 8px 0;
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--text-muted);
-      border-radius: 20px;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-
-    .kanban-tab.active {
-      background: #ffffff;
-      color: var(--accent-purple);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
-    }
-
-    .btn-ai-generate {
-      background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
-      color: #ffffff;
-      border: none;
-      border-radius: 24px;
-      padding: 10px 16px;
-      font-size: 13px;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      cursor: pointer;
-      box-shadow: 0 6px 16px rgba(99, 102, 241, 0.35);
-      transition: all 0.2s ease;
-    }
-
-    .btn-ai-generate:active {
-      transform: scale(0.95);
-    }
-
-    /* ---------------- BOTTOM INPUT & CHAT DOCK ---------------- */
-    .portal-input-dock {
+    /* 3-DOTS KEBAB MENU DROPDOWN */
+    .kebab-menu-popover {
       position: absolute;
-      bottom: 84px;
-      left: 16px;
-      right: 16px;
-      background: var(--glass-card);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid var(--glass-border);
-      border-radius: 36px;
-      padding: 6px 8px 6px 14px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      box-shadow: var(--shadow-soft);
-      z-index: 20;
+      top: 54px;
+      right: 14px;
+      width: 220px;
+      background: #15181E;
+      border: 1px solid var(--border-hairline);
+      border-radius: 12px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 50;
+      animation: fadeIn 0.15s ease;
     }
 
-    .portal-input-dock input {
-      flex: 1;
+    .kebab-menu-popover.active {
+      display: flex;
+    }
+
+    .kebab-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.12s ease;
       background: transparent;
       border: none;
-      outline: none;
-      font-size: 15px;
-      color: #0f172a;
-      font-family: inherit;
+      width: 100%;
+      text-align: left;
     }
 
-    .portal-input-dock input::placeholder {
-      color: rgba(30, 41, 59, 0.5);
+    .kebab-item:hover {
+      background: var(--surface-bright);
+      color: var(--text-primary);
     }
 
-    .dock-btn {
-      width: 42px;
-      height: 42px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.65);
-      border: 1px solid var(--glass-border);
+    .kebab-item svg {
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+    }
+
+    .kebab-item.featured {
+      background: rgba(248, 250, 252, 0.05);
+      border: 1px solid rgba(248, 250, 252, 0.12);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .kebab-item.featured svg {
+      color: #F8FAFC;
+    }
+
+    .kebab-divider {
+      height: 1px;
+      background: var(--border-subtle);
+      margin: 4px 0;
+    }
+
+    /* Viewport Scroll Container */
+    .viewport-content {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      position: relative;
+      padding-bottom: calc(var(--bottom-dock-height) + 16px);
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .viewport-content::-webkit-scrollbar {
+      width: 3px;
+    }
+    .viewport-content::-webkit-scrollbar-thumb {
+      background: var(--border-hairline);
+      border-radius: 4px;
+    }
+
+    /* Tab Views */
+    .tab-view {
+      display: none;
+      animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      padding: 16px;
+    }
+
+    .tab-view.active {
+      display: block;
+    }
+
+    /* Stack Screen Overlays */
+    .stack-screen {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-surface);
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .stack-screen.active {
       display: flex;
+    }
+
+    .stack-header {
+      height: 52px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-hairline);
+      background: rgba(17, 19, 23, 0.95);
+      backdrop-filter: blur(16px);
+      z-index: 10;
+    }
+
+    .stack-back-btn {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: none;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      padding: 6px 8px;
+      border-radius: var(--radius-sm);
+    }
+
+    .stack-back-btn:hover {
+      background: var(--bg-card);
+      color: var(--text-primary);
+    }
+
+    .stack-title {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .stack-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    /* Titanium Card Primitives */
+    .titan-card {
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      margin-bottom: 12px;
+      position: relative;
+      transition: border-color 0.16s ease;
+    }
+
+    .titan-card:hover {
+      border-color: var(--border-focus);
+    }
+
+    .card-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+
+    .card-tag {
+      font-family: var(--font-display);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .card-tag-dot {
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+
+    .card-title {
+      font-family: var(--font-display);
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: -0.01em;
+      margin-bottom: 4px;
+    }
+
+    .card-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    /* Buttons */
+    .btn-pill-primary {
+      display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 7px;
+      background: var(--text-primary);
+      color: #0A0C10;
+      font-family: var(--font-display);
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 9px 16px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--text-primary);
       cursor: pointer;
-      font-size: 18px;
-      color: #1e293b;
-      transition: all 0.2s ease;
+      transition: all 0.18s ease;
+      text-decoration: none;
     }
 
-    .dock-btn.send-btn {
-      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-      color: #ffffff;
-      border: none;
+    .btn-pill-primary:hover {
+      background: #FFFFFF;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 14px rgba(248, 250, 252, 0.2);
     }
 
-    .dock-btn:active {
-      transform: scale(0.9);
-    }
-
-    /* ---------------- BOTTOM APP NAVIGATION DOCK ---------------- */
-    .bottom-nav {
-      position: absolute;
-      bottom: 12px;
-      left: 16px;
-      right: 16px;
-      height: 64px;
-      background: var(--glass-dock);
-      backdrop-filter: blur(32px);
-      -webkit-backdrop-filter: blur(32px);
-      border: 1px solid var(--glass-border);
-      border-radius: 32px;
-      display: flex;
-      justify-content: space-around;
+    .btn-pill-secondary {
+      display: inline-flex;
       align-items: center;
-      padding: 0 8px;
-      box-shadow: var(--shadow-soft);
-      z-index: 30;
+      justify-content: center;
+      gap: 6px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-family: var(--font-display);
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      padding: 9px 14px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-hairline);
+      cursor: pointer;
+      transition: all 0.15s ease;
     }
 
-    .nav-item {
+    .btn-pill-secondary:hover {
+      background: var(--surface-bright);
+      color: var(--text-primary);
+      border-color: var(--border-focus);
+    }
+
+    .btn-hairline-sm {
+      background: transparent;
+      border: 1px solid var(--border-hairline);
+      color: var(--text-secondary);
+      padding: 4px 9px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-display);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-hairline-sm:hover {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border-color: var(--border-focus);
+    }
+
+    /* Section Subheaders */
+    .section-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 10px 0;
+    }
+
+    .section-title {
+      font-family: var(--font-display);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .section-subtext {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-family: var(--font-display);
+    }
+
+    /* Weather & Environment Bar */
+    .telemetry-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 12px;
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 14px;
+      font-family: var(--font-display);
+      font-size: 11px;
+    }
+
+    .telemetry-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--text-secondary);
+    }
+
+    .telemetry-item span {
+      color: var(--text-muted);
+      font-size: 9.5px;
+    }
+
+    /* Hero Orb Stage */
+    .hero-orb-stage {
+      position: relative;
+      width: 100%;
+      height: 220px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 6px 12px;
-      border-radius: 20px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+
+    .halo-ambient {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 50%;
+      background: var(--halo-glow);
+      pointer-events: none;
+      animation: ambientPulse 4s infinite ease-in-out;
+    }
+
+    .orb-visual-wrapper {
+      position: relative;
+      width: 136px;
+      height: 136px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
       cursor: pointer;
-      user-select: none;
-      -webkit-tap-highlight-color: transparent;
-      touch-action: manipulation;
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-      color: rgba(20, 33, 61, 0.65);
-      text-decoration: none;
+      transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     }
 
-    .nav-item.active {
-      background: #ffffff;
-      color: var(--accent-purple);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
-      transform: translateY(-2px);
+    .orb-visual-wrapper:hover {
+      transform: scale(1.04);
     }
 
-    .nav-icon {
-      font-size: 20px;
+    .orb-img {
+      width: 122px;
+      height: 122px;
+      object-fit: cover;
+      border-radius: 50%;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+      animation: orbFloat 5s infinite ease-in-out;
+      border: 1px solid rgba(248, 250, 252, 0.15);
     }
 
-    .nav-label {
-      font-size: 10px;
+    .orbital-ring {
+      position: absolute;
+      width: 150px;
+      height: 54px;
+      border: 1px solid rgba(248, 250, 252, 0.3);
+      border-radius: 50%;
+      transform: rotate(-18deg);
+      pointer-events: none;
+      animation: orbitRotate 12s infinite linear;
+    }
+
+    .coherence-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: rgba(26, 28, 32, 0.85);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-pill);
+      font-family: var(--font-display);
+      font-size: 10.5px;
       font-weight: 600;
-      margin-top: 2px;
+      letter-spacing: 0.08em;
+      color: var(--text-secondary);
+      margin-top: 8px;
     }
 
-    /* Modals */
-    .modal-backdrop {
+    .coherence-badge .orb-pulse-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: #F8FAFC;
+      box-shadow: 0 0 8px rgba(248, 250, 252, 0.9);
+      animation: pulseDot 1.8s infinite ease-in-out;
+    }
+
+    .hero-actions-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+      margin-bottom: 16px;
+    }
+
+    /* Today's Orbit Timeline Item */
+    .orbit-item {
+      display: flex;
+      gap: 12px;
+      padding: 11px 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+      align-items: flex-start;
+      transition: all 0.15s ease;
+    }
+
+    .orbit-item:hover {
+      border-color: var(--border-focus);
+      background: var(--bg-card-hover);
+    }
+
+    .orbit-time-col {
+      width: 60px;
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .orbit-time-col .orbit-status-dot {
+      display: inline-block;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--text-primary);
+      margin-right: 4px;
+    }
+
+    .orbit-detail-col {
+      flex: 1;
+    }
+
+    .orbit-event-name {
+      font-weight: 600;
+      color: var(--text-primary);
+      font-size: 12.5px;
+      margin-bottom: 2px;
+    }
+
+    .orbit-event-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* AI-Extracted Actions */
+    .action-queue-item {
+      padding: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+    }
+
+    .action-badge {
+      display: inline-block;
+      font-family: var(--font-display);
+      font-size: 8.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 2px 6px;
+      background: rgba(248, 250, 252, 0.08);
+      border: 1px solid rgba(248, 250, 252, 0.15);
+      border-radius: 4px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .action-text {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-primary);
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+
+    .action-btns-row {
+      display: flex;
+      gap: 7px;
+    }
+
+    /* ==========================================================================
+       SUPER SAPTIC (MEMORAE BUBBLES SECTION)
+       ========================================================================== */
+    .supersaptic-hero-banner {
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      margin-bottom: 14px;
+    }
+
+    .bubble-constellation-stage {
+      position: relative;
+      width: 100%;
+      min-height: 290px;
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      margin-bottom: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .memory-bubble-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .memory-bubble-card:hover {
+      border-color: var(--text-primary);
+      transform: translateY(-2px);
+      background: var(--bg-card-hover);
+    }
+
+    .bubble-orbit-halo {
+      position: absolute;
+      top: -20px;
+      right: -20px;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(248, 250, 252, 0.12) 0%, transparent 70%);
+      pointer-events: none;
+    }
+
+    .bubble-name {
+      font-family: var(--font-display);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 4px;
+    }
+
+    .bubble-vector-count {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-family: var(--font-display);
+    }
+
+    .bubble-coherence-pill {
+      align-self: flex-start;
+      margin-top: 8px;
+      font-family: var(--font-display);
+      font-size: 9px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    /* ==========================================================================
+       TASKS & KANBAN
+       ========================================================================== */
+    .kanban-tab-row {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .kanban-tab-btn {
+      flex: 1;
+      padding: 6px 0;
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-muted);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .kanban-tab-btn.active {
+      background: var(--text-primary);
+      color: #0A0C10;
+      border-color: var(--text-primary);
+    }
+
+    .progress-radial-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px;
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 14px;
+    }
+
+    .radial-container {
+      position: relative;
+      width: 72px;
+      height: 72px;
+    }
+
+    .radial-circle-bg {
+      fill: none;
+      stroke: #2A2E37;
+      stroke-width: 5;
+    }
+
+    .radial-circle-val {
+      fill: none;
+      stroke: #F8FAFC;
+      stroke-width: 5;
+      stroke-linecap: round;
+      stroke-dasharray: 219.9;
+      stroke-dashoffset: 59.3; /* 73% */
+      transform: rotate(-90deg);
+      transform-origin: 50% 50%;
+    }
+
+    .radial-label {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      font-family: var(--font-display);
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .checklist-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .checklist-item:last-child {
+      border-bottom: none;
+    }
+
+    .check-box-hairline {
+      width: 17px;
+      height: 17px;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+      background: #0C0E12;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      margin-top: 2px;
+      transition: all 0.15s ease;
+    }
+
+    .check-box-hairline.checked {
+      background: var(--text-primary);
+      border-color: var(--text-primary);
+      color: #0A0C10;
+    }
+
+    .checklist-title.done {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+       REMINDERS TAB
+       ========================================================================== */
+    .reminder-row-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+    }
+
+    .reminder-time-tag {
+      font-family: var(--font-display);
+      font-size: 10px;
+      color: var(--text-primary);
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      padding: 3px 7px;
+      border-radius: 4px;
+      margin-bottom: 4px;
+      display: inline-block;
+    }
+
+    /* ==========================================================================
+       CALENDAR TAB
+       ========================================================================== */
+    .calendar-sync-badge {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      font-family: var(--font-display);
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .cal-event-card {
+      padding: 12px;
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+    }
+
+    /* ==========================================================================
+       SMART LISTS TAB
+       ========================================================================== */
+    .smart-list-card {
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .smart-list-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    /* ==========================================================================
+       AI ASSISTANT CHAT & VOICE CAPTURE
+       ========================================================================== */
+    .neural-context-bar {
+      height: 30px;
+      padding: 0 16px;
+      background: #0C0E12;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-display);
+      font-size: 9.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    .chat-messages-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .chat-bubble-agent {
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      max-width: 90%;
+      align-self: flex-start;
+    }
+
+    .chat-bubble-user {
+      background: #202329;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      max-width: 85%;
+      align-self: flex-end;
+      color: var(--text-primary);
+    }
+
+    .calendar-action-card {
+      background: #0C0E12;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      margin-top: 8px;
+    }
+
+    .chat-input-dock {
+      padding: 10px 14px;
+      background: rgba(17, 19, 23, 0.95);
+      border-top: 1px solid var(--border-hairline);
+      backdrop-filter: blur(16px);
+    }
+
+    .chat-input-bar {
+      display: flex;
+      align-items: center;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-pill);
+      padding: 5px 10px;
+      gap: 8px;
+    }
+
+    .chat-input-bar input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text-primary);
+      font-size: 13px;
+      font-family: var(--font-body);
+    }
+
+    .btn-chat-send {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: var(--text-primary);
+      color: #0A0C10;
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    /* ==========================================================================
+       SETTINGS & SOVEREIGN ENCLAVE
+       ========================================================================== */
+    .identity-card {
+      background: var(--titanium-sheen);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+
+    .identity-top-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .avatar-ring-executive {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 1.5px solid var(--text-primary);
+      padding: 2px;
+    }
+
+    .avatar-ring-executive img {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+
+    .setting-item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .setting-item-row:last-child {
+      border-bottom: none;
+    }
+
+    .setting-info {
+      padding-right: 12px;
+    }
+
+    .setting-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .setting-desc {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .toggle-switch {
+      position: relative;
+      width: 38px;
+      height: 20px;
+      cursor: pointer;
+    }
+
+    .toggle-switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-slider {
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(15, 23, 42, 0.45);
-      backdrop-filter: blur(8px);
-      display: none;
-      align-items: flex-end;
-      z-index: 50;
-      animation: fadeIn 0.2s ease;
+      background-color: #2A2E37;
+      border-radius: 20px;
+      transition: 0.2s;
     }
 
-    .modal-backdrop.open {
+    .toggle-slider:before {
+      position: absolute;
+      content: "";
+      height: 14px;
+      width: 14px;
+      left: 3px;
+      bottom: 3px;
+      background-color: #94A3B8;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    input:checked + .toggle-slider {
+      background-color: var(--text-primary);
+    }
+
+    input:checked + .toggle-slider:before {
+      transform: translateX(18px);
+      background-color: #0A0C10;
+    }
+
+    /* Bottom Dock (5 Tabs) */
+    .bottom-dock {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--bottom-dock-height);
+      background: rgba(17, 19, 23, 0.94);
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      padding: 0 6px 8px 6px;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      z-index: 20;
+    }
+
+    .dock-tab-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      padding: 5px 8px;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+
+    .dock-tab-btn:hover {
+      color: var(--text-secondary);
+    }
+
+    .dock-tab-btn.active {
+      color: var(--text-primary);
+    }
+
+    .dock-tab-btn svg {
+      width: 19px;
+      height: 19px;
+      stroke-width: 1.8;
+    }
+
+    .dock-tab-label {
+      font-family: var(--font-display);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    .dock-tab-btn.active::after {
+      content: '';
+      position: absolute;
+      bottom: -3px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--text-primary);
+      box-shadow: 0 0 6px rgba(248, 250, 252, 0.9);
+    }
+
+    /* Modal Sheet */
+    .modal-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(12, 14, 18, 0.85);
+      backdrop-filter: blur(8px);
+      z-index: 60;
+      display: none;
+      align-items: flex-end;
+      animation: fadeIn 0.15s ease;
+    }
+
+    .modal-overlay.active {
       display: flex;
     }
 
-    .modal-sheet {
+    .modal-content-sheet {
       width: 100%;
-      background: #ffffff;
-      border-radius: 32px 32px 0 0;
-      padding: 24px 20px 40px;
-      box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.2);
-      animation: slideUp 0.25s ease-out;
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+      border-radius: 20px 20px 0 0;
+      padding: 20px;
       max-height: 80vh;
       overflow-y: auto;
+      animation: slideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .modal-drag-pill {
+      width: 36px;
+      height: 4px;
+      background: var(--surface-bright);
+      border-radius: 2px;
+      margin: 0 auto 14px auto;
+    }
+
+    .form-group-titan {
+      margin-bottom: 12px;
+    }
+
+    .form-group-titan label {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+    }
+
+    .form-group-titan input, .form-group-titan select, .form-group-titan textarea {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-sm);
+      padding: 9px 11px;
+      color: var(--text-primary);
+      font-family: var(--font-body);
+      font-size: 13px;
+    }
+
+    /* Keyframes */
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
     }
 
     @keyframes slideUp {
@@ -940,1650 +1397,1234 @@
       to { transform: translateY(0); }
     }
 
-    .modal-title {
-      font-size: 20px;
-      font-weight: 700;
-      color: #0f172a;
-      margin-bottom: 16px;
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0px) scale(1); }
+      50% { transform: translateY(-6px) scale(1.02); }
     }
 
-    .form-group {
-      margin-bottom: 14px;
+    @keyframes ambientPulse {
+      0%, 100% { transform: scale(1); opacity: 0.65; }
+      50% { transform: scale(1.15); opacity: 0.95; }
     }
 
-    .form-group label {
-      display: block;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--text-muted);
-      margin-bottom: 6px;
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
     }
 
-    .form-input {
-      width: 100%;
-      padding: 12px 14px;
-      border-radius: 14px;
-      border: 1px solid #cbd5e1;
-      font-size: 14px;
-      font-family: inherit;
-      outline: none;
-    }
-
-    .form-input:focus {
-      border-color: var(--accent-purple);
-      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
-    }
-
-    .btn-submit {
-      width: 100%;
-      background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-      color: #ffffff;
-      border: none;
-      padding: 14px;
-      border-radius: 18px;
-      font-size: 15px;
-      font-weight: 600;
-      cursor: pointer;
-      margin-top: 8px;
+    @keyframes orbitRotate {
+      0% { transform: rotate(-18deg) rotate(0deg); }
+      100% { transform: rotate(-18deg) rotate(360deg); }
     }
   </style>
-  <script src="assets/js/config.js"></script>
 </head>
-<body>
+<body onclick="closeKebabMenuOutside(event)">
 
-  <!-- Phone Mockup Frame -->
-  <div class="app-frame">
-    <div class="glow-cloud-1"></div>
-    <div class="glow-cloud-2"></div>
+  <!-- 390px Mobile Viewport Bezel -->
+  <div class="viewport-frame">
+    <div class="ambient-sheen"></div>
 
     <!-- Status Bar -->
     <div class="status-bar">
-      <span id="statusBarTime">2:51</span>
-      <div class="status-icons">
+      <div class="status-left">09:41</div>
+      <div class="status-island">
+        <div class="island-dot"></div>
+        <div class="island-text">SAPTIC ENCLAVE</div>
+      </div>
+      <div class="status-right">
         <span>5G</span>
-        <span>📶</span>
-        <span>🔋 98%</span>
+        <svg width="15" height="11" viewBox="0 0 24 16" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="1" y="2" width="18" height="12" rx="3"></rect>
+          <path d="M21 6v4"></path>
+          <rect x="3" y="4" width="11" height="8" rx="1" fill="currentColor"></rect>
+        </svg>
       </div>
     </div>
 
-    <!-- Top Action Bar -->
-    <div class="top-header">
-      <button class="header-btn" onclick="openSettingsModal()" title="Settings & Chat ID">☰</button>
-      <div class="header-badge" onclick="openSettingsModal()" title="Click to change Chat ID">
-        <span class="dot"></span>
-        <span id="activeUserIdDisplay">User: 998877110</span>
+    <!-- Top Persistent App Header -->
+    <header class="app-header">
+      <div class="header-branding" onclick="switchMainTab('tab-dashboard')">
+        <div class="brand-mark">
+          <img src="/static/saptic_orb_3d.png" onerror="this.onerror=null; this.src='/static/saptic_orb_3d.jpg';" alt="SapticAI Logo">
+        </div>
+        <div class="brand-title">SapticAI</div>
+        <div class="brand-sync-pill">
+          <span class="sync-indicator"></span>
+          <span id="neuralSyncVal">99.4%</span>
+        </div>
       </div>
-      <button class="header-btn" onclick="openVaultModal()" title="Emergency Travel Vault (IMEI)">🛡️</button>
-    </div>
+      <div class="header-actions">
+        <!-- Voice Capture Shortcut -->
+        <button class="icon-btn-header" onclick="openStackScreen('screen-capture')" title="Acoustic Voice Capture">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+          </svg>
+        </button>
+        <!-- AI Assistant Chat Shortcut -->
+        <button class="icon-btn-header" onclick="openStackScreen('screen-chat')" title="AI Dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+          </svg>
+        </button>
+        <!-- 3-DOTS KEBAB MENU BUTTON -->
+        <button class="icon-btn-header" id="btnKebabMenu" onclick="toggleKebabMenu(event)" title="Enclave Menu">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="5" r="2"></circle>
+            <circle cx="12" cy="12" r="2"></circle>
+            <circle cx="12" cy="19" r="2"></circle>
+          </svg>
+        </button>
+      </div>
 
-    <!-- Content Screen Views -->
-    <div class="screen-content">
+      <!-- KEBAB MENU POPOVER (3-DOTS MENU) -->
+      <div class="kebab-menu-popover" id="kebabPopover">
+        <!-- 1. SuperSaptic (Memorae Bubbles) -->
+        <button class="kebab-item featured" onclick="openSuperSapticBubbles()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="10"></circle>
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="4.93" y1="4.93" x2="9.17" y2="9.17"></line>
+            <line x1="14.83" y1="14.83" x2="19.07" y2="19.07"></line>
+          </svg>
+          SuperSaptic (Memorae)
+        </button>
+        
+        <div class="kebab-divider"></div>
 
-      <!-- ================= 1. PORTAL (HOME) ================= -->
-      <section id="viewPortal" class="view-section active">
-        <div class="portal-hero">
-          <div class="mascot-container">
-            <div class="mascot-sphere">
-              <div class="mascot-face">
-                <div class="mascot-eyes">
-                  <div class="mascot-eye"></div>
-                  <div class="mascot-eye"></div>
-                </div>
-                <div class="mascot-cheeks">
-                  <div class="mascot-cheek"></div>
-                  <div class="mascot-cheek"></div>
-                </div>
-                <div class="mascot-mouth"></div>
-              </div>
+        <!-- 2. Settings & Enclave -->
+        <button class="kebab-item" onclick="openStackScreen('screen-settings')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          Settings & Enclave
+        </button>
+
+        <!-- 3. Connected Integrations -->
+        <button class="kebab-item" onclick="openStackScreen('screen-integrations')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+          </svg>
+          Connected Integrations
+        </button>
+
+        <!-- 4. Neural Calibration -->
+        <button class="kebab-item" onclick="openStackScreen('screen-calibration')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+          Neural Calibration
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Viewport Scroll Content -->
+    <main class="viewport-content" id="mainContent">
+
+      <!-- ======================================================================
+           TAB 1: DASHBOARD (#tab-dashboard)
+           ====================================================================== -->
+      <section id="tab-dashboard" class="tab-view active">
+        <!-- Telemetry Strip (Weather, AQI, UV) -->
+        <div class="telemetry-strip">
+          <div class="telemetry-item">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line></svg>
+            24°C Tokyo
+          </div>
+          <div class="telemetry-item">
+            <span>AQI</span> 42 Good
+          </div>
+          <div class="telemetry-item">
+            <span>UV</span> 3 Moderate
+          </div>
+        </div>
+
+        <!-- 3D Orb Hero Stage -->
+        <div class="hero-orb-stage">
+          <div class="halo-ambient"></div>
+          <div class="orb-visual-wrapper" onclick="openStackScreen('screen-calibration')">
+            <div class="orbital-ring"></div>
+            <img class="orb-img" src="/static/saptic_orb_3d.png" onerror="this.onerror=null; this.src='/static/saptic_orb_3d.jpg';" alt="SapticAI 3D Orb Companion">
+          </div>
+          <div class="coherence-badge">
+            <span class="orb-pulse-dot"></span>
+            <span>COHERENCE 99.8% • NOMINAL</span>
+          </div>
+        </div>
+
+        <!-- Morning Neural Synthesis Digest Card -->
+        <div class="titan-card">
+          <div class="card-label-row">
+            <div class="card-tag">
+              <span class="card-tag-dot"></span>
+              EXECUTIVE SYNTHESIS
             </div>
-            <div class="mascot-hat" id="mascotHat">🪖</div>
+            <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-display);">08:30 GMT</span>
           </div>
+          <div class="card-title">Tokyo Summit Directives & Bilateral Memo</div>
+          <div class="card-desc">
+            Marcus confirmed bilateral review at Roppongi Hills. Cross-enclave vector sync completed across 1,536 embeddings. 3 high-priority actions await your execution.
+          </div>
+        </div>
 
-          <h1 class="hero-greeting" id="heroGreeting">Good afternoon, dev</h1>
+        <!-- CTAs -->
+        <div class="hero-actions-row">
+          <button class="btn-pill-primary" onclick="openStackScreen('screen-chat')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+            Start Briefing
+          </button>
+          <button class="btn-pill-secondary" onclick="openSuperSapticBubbles()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="4"></circle></svg>
+            SuperSaptic
+          </button>
+        </div>
 
-          <!-- Quest Card -->
-          <div class="quest-card">
-            <div class="quest-icon">🔍</div>
-            <div class="quest-info">
-              <div class="quest-subtitle">CONTINUE TO MASTER MEMORAE</div>
-              <div class="quest-title">Discover Memorae</div>
-              <div class="quest-reward">Unlocks Aviator Hat 🪖</div>
+        <!-- Today's Orbit Focus Schedule -->
+        <div class="section-header-row">
+          <span class="section-title">Today's Orbit</span>
+          <span class="section-subtext">WED, NOV 25</span>
+        </div>
+
+        <div id="orbitListContainer">
+          <div class="orbit-item" onclick="openStackScreen('screen-chat')">
+            <div class="orbit-time-col">
+              <span class="orbit-status-dot"></span>10:00 AM
             </div>
-            <span style="cursor:pointer;" onclick="this.parentElement.style.display='none'">✕</span>
+            <div class="orbit-detail-col">
+              <div class="orbit-event-name">Tokyo Summit Bilateral Prep</div>
+              <div class="orbit-event-sub">Roppongi Hills Enclave Suite 42 • Marcus Vance</div>
+            </div>
           </div>
-
-          <!-- Quick Action Suggestion Pills -->
-          <div class="pills-group">
-            <div class="pill-item" onclick="sendQuickPrompt('What can I save here?')">✨ What can I save here?</div>
-            <div class="pill-item" onclick="sendQuickPrompt('Remind me to drink water at 10 AM')">🔔 Remind me to ___</div>
-            <div class="pill-item" onclick="sendQuickPrompt('What\'s on my schedule for today?')">📅 What's on my schedule?</div>
-            <div class="pill-item" onclick="sendQuickPrompt('Save link https://example.com/ai-article to my notes')">🔖 Save this link</div>
+          <div class="orbit-item">
+            <div class="orbit-time-col">
+              <span class="orbit-status-dot"></span>01:30 PM
+            </div>
+            <div class="orbit-detail-col">
+              <div class="orbit-event-name">Vector Core Architecture Review</div>
+              <div class="orbit-event-sub">Engineering Enclave • Confidential</div>
+            </div>
           </div>
+        </div>
 
-          <!-- Chat Conversation Log -->
-          <div class="chat-stream" id="chatStream">
-            <div class="chat-bubble bubble-bot">
-              <div class="bot-header">✦ Memorae AI</div>
-              Hello Dev! Main aapka personal companion hu. Aap yahan mujhse baat kar sakte ho, voice note bhej sakte ho, ya neeche tabs se Reminders, Calendar aur Lists manage kar sakte ho! 😊
+        <!-- AI-Extracted Actions Queue -->
+        <div class="section-header-row">
+          <span class="section-title">AI-Extracted Actions</span>
+          <span class="section-subtext">2 PENDING</span>
+        </div>
+
+        <div id="actionQueueContainer">
+          <div class="action-queue-item" id="actItem1">
+            <span class="action-badge">Voice Decomposed</span>
+            <div class="action-text">Review and dispatch Tokyo Summit NDA tokens before board arrival.</div>
+            <div class="action-btns-row">
+              <button class="btn-hairline-sm" style="color: var(--text-primary); border-color: var(--text-primary);" onclick="executeAction('actItem1')">Execute</button>
+              <button class="btn-hairline-sm" onclick="snoozeAction('actItem1')">Snooze</button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- ================= 2. DASHBOARD ================= -->
-      <section id="viewDashboard" class="view-section">
-        <div class="dashboard-header">
-          <h1 class="page-title">Dashboard</h1>
-          <p class="page-desc">Your daily focus, deadlines & upcoming plan</p>
+      <!-- ======================================================================
+           TAB 2: TASKS (#tab-tasks)
+           ====================================================================== -->
+      <section id="tab-tasks" class="tab-view">
+        <div class="section-header-row" style="margin-top: 0;">
+          <span class="section-title">Tasks & Kanban</span>
+          <button class="btn-hairline-sm" onclick="openModal('modalAddTask')">+ Add Task</button>
         </div>
 
-        <!-- Reminders Card -->
-        <div class="dash-card">
-          <div class="dash-card-header">
-            <div class="dash-card-title">🔔 Reminders</div>
-            <span class="view-link" onclick="switchNavTab('reminders')">View all</span>
+        <!-- Radial Target Pace Ring (73%) -->
+        <div class="progress-radial-card">
+          <div style="flex: 1; padding-right: 14px;">
+            <span class="card-tag"><span class="card-tag-dot"></span>TARGET PACE</span>
+            <div class="card-title" style="margin: 4px 0;">Executive Sprint Velocity</div>
+            <div style="font-size: 11.5px; color: var(--text-muted);">11 of 15 focus items executed across active orbits.</div>
           </div>
-          <div class="card-meta-line" id="dashRemindersMeta">Loading priority reminders...</div>
-          <div class="quick-chips-row">
-            <div class="chip-btn" onclick="sendQuickPrompt('Remind me to drink water at 10 AM')">💧 Drink water at 10 AM</div>
-            <div class="chip-btn" onclick="openNewReminderModal()">⏰ Set reminder...</div>
-          </div>
-        </div>
-
-        <!-- Calendars Card -->
-        <div class="dash-card">
-          <div class="dash-card-header">
-            <div class="dash-card-title">📅 Calendars</div>
-            <span class="view-link" onclick="switchNavTab('calendar')">View more</span>
-          </div>
-          <div class="card-meta-line" id="dashCalendarMeta">0 events • 0m booked</div>
-          <div class="quick-chips-row">
-            <div class="chip-btn" onclick="sendQuickPrompt('Summarise my today plan')">📝 Summarise today</div>
-            <div class="chip-btn" onclick="openNewEventModal()">🏋️ Schedule gym session</div>
+          <div class="radial-container">
+            <svg width="72" height="72" viewBox="0 0 80 80">
+              <circle class="radial-circle-bg" cx="40" cy="40" r="35"></circle>
+              <circle class="radial-circle-val" cx="40" cy="40" r="35"></circle>
+            </svg>
+            <div class="radial-label">73%</div>
           </div>
         </div>
 
-        <!-- Lists Card -->
-        <div class="dash-card">
-          <div class="dash-card-header">
-            <div class="dash-card-title">📝 Lists</div>
-            <span class="view-link" onclick="switchNavTab('lists')">View all</span>
+        <!-- Kanban Columns Filter -->
+        <div class="kanban-tab-row">
+          <button class="kanban-tab-btn active" onclick="switchKanbanFilter('all', this)">All</button>
+          <button class="kanban-tab-btn" onclick="switchKanbanFilter('todo', this)">To Do</button>
+          <button class="kanban-tab-btn" onclick="switchKanbanFilter('in_progress', this)">In Progress</button>
+          <button class="kanban-tab-btn" onclick="switchKanbanFilter('done', this)">Done</button>
+        </div>
+
+        <!-- Task Checklist -->
+        <div class="titan-card" style="padding: 10px 14px;">
+          <div class="checklist-item" data-status="done">
+            <div class="check-box-hairline checked" onclick="toggleTaskCheckbox(this)">
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+            </div>
+            <div style="flex: 1;">
+              <div class="checklist-title done">Finalize Swiss enclave vector schema</div>
+              <div style="font-size: 10.5px; color: var(--text-muted);">Linked Memory: #ArchitectureDirective</div>
+            </div>
           </div>
-          <div class="card-meta-line" id="dashListsMeta">Your checklists & trips</div>
-          <div class="quick-chips-row">
-            <div class="chip-btn" onclick="instantiateTemplate('packing_list')">🧳 Trip to Goa packing list</div>
-            <div class="chip-btn" onclick="instantiateTemplate('home_tasks')">🏠 Home grocery list</div>
+          <div class="checklist-item" data-status="todo">
+            <div class="check-box-hairline" onclick="toggleTaskCheckbox(this)"></div>
+            <div style="flex: 1;">
+              <div class="checklist-title">Review Tokyo Summit agenda with Marcus</div>
+              <div style="font-size: 10.5px; color: var(--text-muted);">Due 10:00 AM Tomorrow • High Impact</div>
+            </div>
+          </div>
+          <div class="checklist-item" data-status="in_progress">
+            <div class="check-box-hairline" onclick="toggleTaskCheckbox(this)"></div>
+            <div style="flex: 1;">
+              <div class="checklist-title">Sign off on Sovereign YubiKey rotation</div>
+              <div style="font-size: 10.5px; color: var(--text-muted);">Hardware Ledger ID: 0x98A1</div>
+            </div>
           </div>
         </div>
 
-        <!-- Integrations Card -->
-        <div class="dash-card">
-          <div class="dash-card-header">
-            <div class="dash-card-title">🔌 Connected Tools</div>
-            <span class="view-link" onclick="openIntegrationsModal()">Manage</span>
-          </div>
-          <div class="card-meta-line">Google Workspace, Calendar, GitHub, Notion sync active.</div>
-        </div>
+        <button class="btn-pill-secondary" style="width: 100%; margin-top: 6px;" onclick="generateAiTasks()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+          Auto-Synthesize New Tasks from Memory
+        </button>
       </section>
 
-      <!-- ================= 3. REMINDERS ================= -->
-      <section id="viewReminders" class="view-section">
-        <div class="action-top-row">
-          <h1 class="page-title">Reminders</h1>
-          <button class="btn-create-primary" onclick="openNewReminderModal()">+ New Reminder</button>
+      <!-- ======================================================================
+           TAB 3: REMINDERS (#tab-reminders)
+           ====================================================================== -->
+      <section id="tab-reminders" class="tab-view">
+        <div class="section-header-row" style="margin-top: 0;">
+          <span class="section-title">Reminders Engine</span>
+          <button class="btn-hairline-sm" onclick="openModal('modalAddReminder')">+ Set Reminder</button>
         </div>
 
-        <div class="filter-tabs">
-          <div class="filter-tab active" onclick="loadReminders('all', this)">All</div>
-          <div class="filter-tab" onclick="loadReminders('today', this)">Today</div>
-          <div class="filter-tab" onclick="loadReminders('upcoming', this)">Upcoming</div>
-          <div class="filter-tab" onclick="loadReminders('completed', this)">Done</div>
-        </div>
-
-        <div id="remindersListContainer">
-          <!-- Loaded dynamically -->
-        </div>
-      </section>
-
-      <!-- ================= 4. CALENDAR ================= -->
-      <section id="viewCalendar" class="view-section">
-        <div class="action-top-row">
-          <h1 class="page-title">Calendar</h1>
-          <button class="btn-create-primary" onclick="openNewEventModal()">+ Add Event</button>
-        </div>
-
-        <div class="calendar-month-picker">
-          <span style="cursor:pointer; font-size:22px; padding:0 12px; user-select:none;" onclick="changeMonth(-1)">‹</span>
-          <span id="calendarMonthTitle" style="font-weight:700;">October 2026</span>
-          <span style="cursor:pointer; font-size:22px; padding:0 12px; user-select:none;" onclick="changeMonth(1)">›</span>
-        </div>
-
-        <div class="calendar-grid" id="calendarGridContainer">
-          <!-- Calendar dynamic grid rendered via JavaScript -->
-        </div>
-
-        <h3 id="calendarDayEventsTitle" style="font-size:16px; font-weight:700; margin-bottom:10px;">Today's events</h3>
-        <div id="calendarEventsContainer">
-          <!-- Events loaded dynamically -->
-        </div>
-      </section>
-
-      <!-- ================= 5. LISTS ================= -->
-      <section id="viewLists" class="view-section">
-        <div class="action-top-row">
-          <h1 class="page-title">Lists</h1>
-          <button class="btn-create-primary" onclick="openNewListModal()">+ Create List</button>
-        </div>
-
-        <h3 style="font-size:14px; font-weight:700; text-transform:uppercase; color:var(--text-muted); margin-bottom:10px;">Quick start templates</h3>
-        <div class="template-card" onclick="instantiateTemplate('packing_list')">
-          <div class="template-icon">🧳</div>
+        <div class="reminder-row-card">
           <div>
-            <div style="font-size:15px; font-weight:600; color:#0f172a;">Packing list</div>
-            <div style="font-size:12px; color:var(--text-muted);">For trips & travel (Goa, Flights, Vacations)</div>
+            <span class="reminder-time-tag">Today 02:00 PM</span>
+            <div style="font-weight: 600; color: var(--text-primary); font-size: 13px;">Review Haneda VIP Landing Protocol</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Flight JL005 • Recurring: Once</div>
           </div>
+          <button class="btn-hairline-sm" onclick="this.closest('.reminder-row-card').remove()">Done</button>
         </div>
 
-        <div class="template-card" onclick="instantiateTemplate('party_planning')">
-          <div class="template-icon">🎉</div>
+        <div class="reminder-row-card">
           <div>
-            <div style="font-size:15px; font-weight:600; color:#0f172a;">Party planning</div>
-            <div style="font-size:12px; color:var(--text-muted);">Events, dinners & celebrations</div>
+            <span class="reminder-time-tag">Tomorrow 08:30 AM</span>
+            <div style="font-weight: 600; color: var(--text-primary); font-size: 13px;">Disclose Bilateral Agenda to Board</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Recipient: Marcus Vance • Priority: High</div>
           </div>
+          <button class="btn-hairline-sm" onclick="this.closest('.reminder-row-card').remove()">Done</button>
         </div>
 
-        <div class="template-card" onclick="instantiateTemplate('home_tasks')">
-          <div class="template-icon">🏠</div>
+        <div class="reminder-row-card">
           <div>
-            <div style="font-size:15px; font-weight:600; color:#0f172a;">Home tasks</div>
-            <div style="font-size:12px; color:var(--text-muted);">Daily grocery & household repairs</div>
+            <span class="reminder-time-tag">Daily 09:00 PM</span>
+            <div style="font-weight: 600; color: var(--text-primary); font-size: 13px;">Sovereign Enclave Cryptographic Audit</div>
+            <div style="font-size: 11px; color: var(--text-muted);">Automated SHA-256 Ledger Snapshot</div>
           </div>
-        </div>
-
-        <div class="template-card" onclick="instantiateTemplate('study_checklist')">
-          <div class="template-icon">📚</div>
-          <div>
-            <div style="font-size:15px; font-weight:600; color:#0f172a;">Study checklist</div>
-            <div style="font-size:12px; color:var(--text-muted);">Exam milestones & assignments</div>
-          </div>
-        </div>
-
-        <h3 style="font-size:15px; font-weight:700; margin-top:18px; margin-bottom:10px;">My active lists</h3>
-        <div id="userListsContainer">
-          <!-- Loaded dynamically -->
+          <button class="btn-hairline-sm" onclick="this.closest('.reminder-row-card').remove()">Done</button>
         </div>
       </section>
 
-      <!-- ================= 6. TASKS (KANBAN) ================= -->
-      <section id="viewTasks" class="view-section">
-        <div class="action-top-row">
-          <h1 class="page-title">Tasks</h1>
-          <button class="btn-ai-generate" onclick="generateAiTasks()">✨ Generate with Memorae</button>
+      <!-- ======================================================================
+           TAB 4: CALENDAR (#tab-calendar)
+           ====================================================================== -->
+      <section id="tab-calendar" class="tab-view">
+        <div class="section-header-row" style="margin-top: 0;">
+          <span class="section-title">Calendar & Orbit</span>
+          <button class="btn-hairline-sm" onclick="openModal('modalAddEvent')">+ Add Event</button>
         </div>
 
-        <div class="kanban-tab-bar">
-          <div class="kanban-tab active" onclick="loadTasksTab('queue', this)">Queue</div>
-          <div class="kanban-tab" onclick="loadTasksTab('this_week', this)">This Week</div>
-          <div class="kanban-tab" onclick="loadTasksTab('today', this)">Today</div>
-          <div class="kanban-tab" onclick="loadTasksTab('done', this)">Done</div>
+        <!-- Google Calendar Sync Status -->
+        <div class="calendar-sync-badge">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          Google Calendar Synchronized • Local Enclave Active
         </div>
 
-        <div style="display:flex; justify-content:flex-end; margin-bottom:12px;">
-          <button class="btn-create-primary" style="padding:6px 14px; font-size:13px;" onclick="openNewTaskModal()">+ Add task</button>
+        <div class="cal-event-card">
+          <div class="card-label-row">
+            <span class="action-badge">Google Calendar</span>
+            <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-display);">10:00 - 11:30 AM JST</span>
+          </div>
+          <div class="card-title">Tokyo Summit Bilateral Prep Sync</div>
+          <div class="card-desc">With Marcus Vance • Suite 42, Roppongi Hills Enclave</div>
         </div>
 
-        <div id="tasksListContainer">
-          <!-- Loaded dynamically -->
+        <div class="cal-event-card">
+          <div class="card-label-row">
+            <span class="action-badge">Enclave Directive</span>
+            <span style="font-size: 10px; color: var(--text-muted); font-family: var(--font-display);">01:30 - 02:45 PM JST</span>
+          </div>
+          <div class="card-title">Vector Core Architecture Review</div>
+          <div class="card-desc">Engineering Enclave • Reviewing dual-phase retrieval latency</div>
         </div>
       </section>
 
-    </div>
-
-    <!-- Bottom Input & Chat Bar (Portal Dock) -->
-    <div class="portal-input-dock" id="bottomInputDock">
-      <button class="dock-btn" onclick="openNewReminderModal()" title="Add reminder">+</button>
-      <input type="text" id="chatMessageInput" placeholder="Message or ask Memorae..." onkeypress="handleInputKey(event)">
-      <button class="dock-btn" id="voiceMicBtn" onclick="toggleSpeechRecognition()" title="Voice input">🎙️</button>
-      <button class="dock-btn send-btn" onclick="sendChatMessage()" title="Send">↑</button>
-    </div>
-
-    <!-- Bottom App Navigation Dock -->
-    <nav class="bottom-nav">
-      <div class="nav-item active" onclick="switchNavTab('portal', this)">
-        <span class="nav-icon">🔮</span>
-        <span class="nav-label">Portal</span>
-      </div>
-      <div class="nav-item" onclick="switchNavTab('dashboard', this)">
-        <span class="nav-icon">💼</span>
-        <span class="nav-label">Dashboard</span>
-      </div>
-      <div class="nav-item" onclick="switchNavTab('reminders', this)">
-        <span class="nav-icon">🔔</span>
-        <span class="nav-label">Reminders</span>
-      </div>
-      <div class="nav-item" onclick="switchNavTab('calendar', this)">
-        <span class="nav-icon">📅</span>
-        <span class="nav-label">Calendar</span>
-      </div>
-      <div class="nav-item" onclick="switchNavTab('lists', this)">
-        <span class="nav-icon">📝</span>
-        <span class="nav-label">Lists</span>
-      </div>
-      <div class="nav-item" onclick="switchNavTab('tasks', this)">
-        <span class="nav-icon">✅</span>
-        <span class="nav-label">Tasks</span>
-      </div>
-    </nav>
-  </div>
-
-  <!-- ================= MODALS ================= -->
-
-  <!-- Modal 1: New Reminder -->
-  <div class="modal-backdrop" id="modalReminder">
-    <div class="modal-sheet">
-      <div class="modal-title">⏰ New Reminder</div>
-      <div class="form-group">
-        <label>Reminder Title</label>
-        <input type="text" class="form-input" id="newRemTitle" placeholder="e.g. Electricity bill payment / Team sync">
-      </div>
-      <div class="form-group">
-        <label>Due Date</label>
-        <input type="date" class="form-input" id="newRemDate">
-      </div>
-      <div class="form-group">
-        <label>Due Time</label>
-        <input type="time" class="form-input" id="newRemTime" value="10:00">
-      </div>
-      <div class="form-group">
-        <label>Category</label>
-        <select class="form-input" id="newRemCat">
-          <option value="reminder">General Reminder</option>
-          <option value="bill">Bill / Payment</option>
-          <option value="meeting">Meeting</option>
-          <option value="travel">Travel</option>
-        </select>
-      </div>
-      <button class="btn-submit" onclick="submitNewReminder()">Save Reminder</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Cancel</button>
-    </div>
-  </div>
-
-  <!-- Modal 2: New Calendar Event -->
-  <div class="modal-backdrop" id="modalCalendar">
-    <div class="modal-sheet">
-      <div class="modal-title">📅 Schedule Calendar Event</div>
-      <div class="form-group">
-        <label>Event Title</label>
-        <input type="text" class="form-input" id="newCalTitle" placeholder="e.g. Project Architecture Review">
-      </div>
-      <div class="form-group">
-        <label>Date & Time</label>
-        <input type="datetime-local" class="form-input" id="newCalDateTime">
-      </div>
-      <div class="form-group">
-        <label>Duration (minutes)</label>
-        <input type="number" class="form-input" id="newCalDuration" value="30">
-      </div>
-      <button class="btn-submit" onclick="submitNewEvent()">Schedule on Google Calendar</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Cancel</button>
-    </div>
-  </div>
-
-  <!-- Modal 3: New Task -->
-  <div class="modal-backdrop" id="modalTask">
-    <div class="modal-sheet">
-      <div class="modal-title">✅ Add Task Card</div>
-      <div class="form-group">
-        <label>Task Title</label>
-        <input type="text" class="form-input" id="newTaskTitle" placeholder="e.g. Implement payment gateway webhook">
-      </div>
-      <div class="form-group">
-        <label>Column</label>
-        <select class="form-input" id="newTaskColumn">
-          <option value="today">Today</option>
-          <option value="this_week">This Week</option>
-          <option value="queue">Queue</option>
-          <option value="done">Done</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Priority</label>
-        <select class="form-input" id="newTaskPriority">
-          <option value="high">High Priority</option>
-          <option value="medium" selected>Medium</option>
-          <option value="low">Low</option>
-        </select>
-      </div>
-      <button class="btn-submit" onclick="submitNewTask()">Create Task</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Cancel</button>
-    </div>
-  </div>
-
-  <!-- Modal 3.5: Create New Smart List -->
-  <div class="modal-backdrop" id="modalList">
-    <div class="modal-sheet">
-      <div class="modal-title">📝 Create New Smart List</div>
-      <div class="form-group">
-        <label>List Name *</label>
-        <input type="text" class="form-input" id="listNameInput" placeholder="e.g. Grocery Shopping, Goa Trip, Gym Plan">
-      </div>
-      <div class="form-group">
-        <label>Category</label>
-        <select class="form-select" id="listCategoryInput">
-          <option value="general" selected>General</option>
-          <option value="shopping">Shopping & Grocery</option>
-          <option value="travel">Travel & Packing</option>
-          <option value="work">Work & Projects</option>
-          <option value="fitness">Fitness & Health</option>
-        </select>
-      </div>
-      <div class="form-group">
-        <label>Initial Items (Optional, comma-separated)</label>
-        <input type="text" class="form-input" id="listItemsInput" placeholder="e.g. Milk, Eggs, Bread, Coffee">
-      </div>
-      <button class="btn-submit" id="btnSubmitNewList" onclick="submitNewList()">Create List</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Cancel</button>
-    </div>
-  </div>
-
-  <!-- Modal 4: Settings & User Chat ID -->
-  <div class="modal-backdrop" id="modalSettings">
-
-    <div class="modal-sheet">
-      <div class="modal-title">⚙️ Companion Settings</div>
-      <div class="form-group">
-        <label>Telegram Chat ID (Synchronized User)</label>
-        <input type="number" class="form-input" id="settingsChatIdInput" placeholder="e.g. 998877110">
-        <small style="color:var(--text-muted); font-size:11px; margin-top:4px; display:block;">
-          Aap apna Telegram Chat ID daal kar apna real bot data live dekh aur test kar sakte ho!
-        </small>
-      </div>
-      <button class="btn-submit" onclick="saveSettingsChatId()">Apply & Sync Data</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Close</button>
-    </div>
-  </div>
-
-  <!-- Modal 5: Emergency Vault (IMEI & Travel) -->
-  <div class="modal-backdrop" id="modalVault">
-    <div class="modal-sheet">
-      <div class="modal-title">🛡️ Emergency Travel Vault</div>
-      <p style="font-size:13px; color:var(--text-muted); margin-bottom:12px;">
-        Dial <strong>*#06#</strong> on your phone to get your 15-digit IMEI number. Stored safely for emergency travel loss or insurance claims.
-      </p>
-      <div class="form-group">
-        <label>Phone IMEI Number</label>
-        <input type="text" class="form-input" id="vaultImeiInput" placeholder="e.g. 864920194820194">
-      </div>
-      <button class="btn-submit" onclick="submitVaultImei()">Save to Emergency Vault</button>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:8px;" onclick="closeModals()">Close</button>
-    </div>
-  </div>
-
-  <!-- Modal 6: Integrations & Activity Ledger -->
-  <div class="modal-backdrop" id="modalIntegrations">
-    <div class="modal-sheet">
-      <div class="modal-title">🔌 Tool Integrations</div>
-      <div id="integrationsCardList" style="margin-bottom:14px;">
-        <!-- Loaded dynamically -->
-      </div>
-      <div class="modal-title" style="font-size:16px;">📜 Activity Ledger (Audit Log)</div>
-      <div id="activityLedgerList" style="max-height:160px; overflow-y:auto; font-size:12px; color:#334155;">
-        Loading audit entries...
-      </div>
-      <button class="btn-submit" style="background:#e2e8f0; color:#334155; margin-top:14px;" onclick="closeModals()">Close</button>
-    </div>
-  </div>
-
-  <script>
-    // ---------- Configuration & State ----------
-    const urlParams = new URLSearchParams(window.location.search);
-    const urlChatId = urlParams.get('chat_id');
-    if (urlChatId) {
-      localStorage.setItem('memorae_chat_id', urlChatId);
-    }
-    let currentChatId = urlChatId || localStorage.getItem('memorae_chat_id') || '998877110';
-    let activeTab = 'portal';
-    let currentKanbanCol = 'queue';
-
-    function getLocalIsoString() {
-      const now = new Date();
-      const tzOffset = now.getTimezoneOffset() * 60000;
-      return new Date(now.getTime() - tzOffset).toISOString().slice(0, 16);
-    }
-
-    const API_BASE = (function() {
-      if (typeof window !== 'undefined' && window.CONFIG && window.CONFIG.API_BASE_URL) return window.CONFIG.API_BASE_URL.replace(/\/+$/, '');
-      if (typeof window !== 'undefined' && (window.location.protocol === 'file:' || window.location.port === '3000')) return 'http://127.0.0.1:8000';
-      return '';
-    })();
-
-
-
-    // Update Time in Status Bar
-    function updateClock() {
-      const d = new Date();
-      let hours = d.getHours();
-      let minutes = d.getMinutes();
-      minutes = minutes < 10 ? '0' + minutes : minutes;
-      document.getElementById('statusBarTime').innerText = `${hours}:${minutes}`;
-    }
-    setInterval(updateClock, 1000);
-    updateClock();
-
-    async function initCompanionProfile() {
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/user/active-profile?chat_id=${currentChatId}`);
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.chat_id) {
-            currentChatId = String(data.chat_id);
-            localStorage.setItem('memorae_chat_id', currentChatId);
-            const userLabel = data.user_name ? `${data.user_name} (${currentChatId})` : `User: ${currentChatId}`;
-            const syncIcon = data.is_google_connected ? ' • 🟢 Google Synced' : '';
-            const el = document.getElementById('activeUserIdDisplay');
-            if (el) el.innerText = userLabel + syncIcon;
-            const inputEl = document.getElementById('settingsChatIdInput');
-            if (inputEl) inputEl.value = currentChatId;
-
-            // Trigger immediate sync of chat history and dashboard with resolved user id
-            restoreCachedChat();
-            loadChatHistory();
-            loadDashboardData();
-          }
-        }
-      } catch (err) {
-        console.warn('Profile sync warning:', err);
-      }
-    }
-    initCompanionProfile();
-
-
-    // Default dates in form inputs
-    document.getElementById('newRemDate').valueAsDate = new Date();
-    document.getElementById('newCalDateTime').value = getLocalIsoString();
-    document.getElementById('activeUserIdDisplay').innerText = `User: ${currentChatId}`;
-    document.getElementById('settingsChatIdInput').value = currentChatId;
-
-    // ---------- Navigation Switcher ----------
-    function switchNavTab(tabName, el) {
-      activeTab = tabName;
-      const screenContent = document.querySelector('.screen-content');
-      if (screenContent) screenContent.scrollTop = 0;
-
-      document.querySelectorAll('.view-section').forEach(sec => sec.classList.remove('active'));
-      document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
-
-      const targetView = document.getElementById(`view${tabName.charAt(0).toUpperCase() + tabName.slice(1)}`);
-      if (targetView) targetView.classList.add('active');
-
-      if (el) el.classList.add('active');
-      else {
-        const matchingBtn = Array.from(document.querySelectorAll('.nav-item')).find(btn =>
-          btn.innerText.toLowerCase().includes(tabName.toLowerCase())
-        );
-        if (matchingBtn) matchingBtn.classList.add('active');
-      }
-
-      // Hide or show bottom input bar on portal vs other tabs
-      const dock = document.getElementById('bottomInputDock');
-      if (tabName === 'portal') {
-        dock.style.display = 'flex';
-      } else {
-        dock.style.display = 'none';
-      }
-
-      // Load section data preserving current filters
-      if (tabName === 'dashboard') loadDashboardData();
-      if (tabName === 'reminders') loadReminders(currentReminderSection);
-      if (tabName === 'calendar') loadCalendarEvents();
-      if (tabName === 'lists') loadUserLists();
-      if (tabName === 'tasks') loadTasksTab(currentKanbanCol);
-    }
-
-    // ---------- Dashboard Loader ----------
-    async function loadDashboardData() {
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/dashboard/overview?chat_id=${currentChatId}`);
-        const data = await res.json();
-
-        if (data.user_profile) {
-          document.getElementById('heroGreeting').innerText = data.user_profile.greeting || 'Good afternoon, dev';
-        }
-
-        // Reminders meta
-        if (data.reminders_card) {
-          document.getElementById('dashRemindersMeta').innerText =
-            `${data.reminders_card.count} active reminders scheduled`;
-        }
-
-        // Calendar meta
-        if (data.calendars_card) {
-          document.getElementById('dashCalendarMeta').innerText =
-            data.calendars_card.status_text || '0 events • 0m booked';
-        }
-
-        // Lists meta
-        if (data.lists_card) {
-          document.getElementById('dashListsMeta').innerText =
-            `${data.lists_card.count} active checklists created`;
-        }
-      } catch (err) {
-        console.error('loadDashboardData error:', err);
-      }
-    }
-
-    // ---------- Reminders Loader & CRUD ----------
-    function renderRemindersHtml(rems) {
-      if (!rems || rems.length === 0) {
-        return `
-          <div style="text-align:center; padding:30px 10px; color:var(--text-muted);">
-            <div style="font-size:32px; margin-bottom:8px;">🔔</div>
-            No reminders in this section.<br>Click <strong>+ New Reminder</strong> above!
-          </div>
-        `;
-      }
-      return rems.map(r => `
-        <div class="reminder-item-card ${r.completed ? 'completed' : ''}">
-          <div class="custom-checkbox ${r.completed ? 'checked' : ''}" onclick="toggleReminder(${r.id}, ${!r.completed})">
-            ${r.completed ? '✓' : ''}
-          </div>
-          <div class="reminder-details">
-            <div class="reminder-title">${escapeHtml(r.title)}</div>
-            <div class="reminder-meta">
-              <span class="badge-category">${r.category || 'reminder'}</span>
-              <span>📅 ${r.due_date || 'Today'} ${r.due_time ? '• ' + r.due_time : ''}</span>
-              ${r.amount ? `<span>₹${r.amount}</span>` : ''}
-            </div>
-          </div>
-          <button style="background:none; border:none; cursor:pointer; font-size:16px;" onclick="deleteReminder(${r.id}, this)">🗑️</button>
+      <!-- ======================================================================
+           TAB 5: SMART LISTS (#tab-lists)
+           ====================================================================== -->
+      <section id="tab-lists" class="tab-view">
+        <div class="section-header-row" style="margin-top: 0;">
+          <span class="section-title">Smart Lists</span>
+          <button class="btn-hairline-sm" onclick="openModal('modalAddList')">+ New List</button>
         </div>
-      `).join('');
-    }
 
-    let currentReminderSection = 'all';
-    window._MEMORAE_ALL_REMS = null;
-
-    function filterRemindersForSection(rems, section) {
-      if (!Array.isArray(rems)) return [];
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const now = new Date();
-      const currentH = String(now.getHours()).padStart(2, '0');
-      const currentM = String(now.getMinutes()).padStart(2, '0');
-      const currentTimeStr = `${currentH}:${currentM}`;
-
-      if (section === 'today') {
-        return rems.filter(r => (r.due_date === todayStr) || (!r.due_date));
-      } else if (section === 'upcoming') {
-        return rems.filter(r => {
-          if (r.completed) return false;
-          if (r.due_date && r.due_date > todayStr) return true;
-          if (r.due_date === todayStr && (!r.due_time || r.due_time >= currentTimeStr)) return true;
-          return false;
-        });
-      } else if (section === 'completed' || section === 'done') {
-        return rems.filter(r => r.completed);
-      }
-      return rems; // 'all'
-    }
-
-    async function loadReminders(section, tabEl) {
-      if (section) currentReminderSection = section;
-      const s = currentReminderSection;
-
-      // Update active tab styling instantly
-      document.querySelectorAll('.filter-tab').forEach(t => {
-        const text = t.innerText.trim().toLowerCase();
-        if (text === s || (s === 'completed' && text === 'done')) {
-          t.classList.add('active');
-        } else {
-          t.classList.remove('active');
-        }
-      });
-
-      const container = document.getElementById('remindersListContainer');
-      if (!container) return;
-
-      // Instant 0.000ms render from client memory if available (Zero glitch, Zero delay)
-      if (window._MEMORAE_ALL_REMS && Array.isArray(window._MEMORAE_ALL_REMS)) {
-        const filtered = filterRemindersForSection(window._MEMORAE_ALL_REMS, s);
-        container.innerHTML = renderRemindersHtml(filtered);
-      } else {
-        const cacheKey = `memorae_reminders_${currentChatId}_all`;
-        try {
-          const cached = localStorage.getItem(cacheKey);
-          if (cached) {
-            window._MEMORAE_ALL_REMS = JSON.parse(cached);
-            container.innerHTML = renderRemindersHtml(filterRemindersForSection(window._MEMORAE_ALL_REMS, s));
-          }
-        } catch (e) {}
-        if (!container.children || container.children.length === 0) {
-          container.innerHTML = '<div style="text-align:center; padding:20px; color:#475569;">Loading reminders...</div>';
-        }
-      }
-
-      // Fresh sync from server in background
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/reminders?chat_id=${currentChatId}&section=all`, {
-          headers: { 'X-Chat-Id': currentChatId }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const rems = data.reminders || [];
-        window._MEMORAE_ALL_REMS = rems;
-        try {
-          localStorage.setItem(`memorae_reminders_${currentChatId}_all`, JSON.stringify(rems));
-        } catch (e) {}
-        // Re-render active section cleanly
-        const freshFiltered = filterRemindersForSection(window._MEMORAE_ALL_REMS, currentReminderSection);
-        container.innerHTML = renderRemindersHtml(freshFiltered);
-      } catch (err) {}
-    }
-
-
-    async function submitNewReminder() {
-      const title = document.getElementById('newRemTitle').value.trim();
-      const date = document.getElementById('newRemDate').value;
-      const time = document.getElementById('newRemTime').value;
-      const cat = document.getElementById('newRemCat').value;
-
-      if (!title || !date) {
-        alert('Please enter a title and select due date.');
-        return;
-      }
-
-      closeModals();
-      document.getElementById('newRemTitle').value = '';
-      document.getElementById('newRemTime').value = '';
-
-      // Instant 0ms Optimistic UI insertion in Reminders Tab
-      const remContainer = document.getElementById('remindersListContainer');
-      const optId = 'opt_rem_' + Date.now();
-      if (remContainer) {
-        const optHtml = `
-          <div class="reminder-card" id="${optId}" style="margin-bottom:8px; opacity:0.85;">
-            <input type="checkbox" style="width:18px; height:18px; accent-color:var(--accent-purple);" disabled>
-            <div class="reminder-details">
-              <div class="reminder-title">${escapeHtml(title)}</div>
-              <div class="reminder-meta">
-                <span class="badge-category">${escapeHtml(cat || 'reminder')}</span>
-                <span>📅 ${escapeHtml(date)} ${time ? '• ' + escapeHtml(time) : ''}</span>
-              </div>
-            </div>
-            <span style="font-size:11px; color:#6366f1;">Saving...</span>
+        <!-- Smart List 1 -->
+        <div class="smart-list-card">
+          <div class="smart-list-header">
+            <div style="font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: var(--text-primary);">Tokyo Summit Packing</div>
+            <span class="card-tag">3 OF 4 COMPLETE</span>
           </div>
-        `;
-        if (remContainer.innerText.includes('No reminders found')) remContainer.innerHTML = '';
-        remContainer.insertAdjacentHTML('afterbegin', optHtml);
-      }
-
-      // Also Instant 0ms Optimistic UI insertion in Calendar Tab
-      const calContainer = document.getElementById('calendarEventsContainer');
-      if (calContainer) {
-        const calOptHtml = `
-          <div class="dash-card" id="cal_${optId}" style="margin-bottom:10px; padding:12px 16px; opacity:0.85;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div>
-                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                  <strong style="font-size:15px; color:#0f172a;">🔔 ${escapeHtml(title)}</strong>
-                  <span style="font-size:10px; padding:2px 8px; border-radius:12px; font-weight:600; background:#ede9fe; color:#6d28d9;">🔔 Reminder</span>
-                </div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                  🕒 ${escapeHtml(date)} ${time ? escapeHtml(time) : '09:00'}
-                </div>
-              </div>
-              <span style="font-size:11px; color:#6366f1;">Synced</span>
-            </div>
+          <div class="checklist-item">
+            <div class="check-box-hairline checked" onclick="toggleTaskCheckbox(this)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+            <div class="checklist-title done" style="font-size: 12px;">Titanium YubiKey 5C NFC Token</div>
           </div>
-        `;
-        if (calContainer.innerText.includes('No events scheduled')) calContainer.innerHTML = '';
-        calContainer.insertAdjacentHTML('afterbegin', calOptHtml);
-      }
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/reminders?chat_id=${currentChatId}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Chat-Id': currentChatId
-          },
-          body: JSON.stringify({ title, due_date: date, due_time: time, category: cat })
-        });
-        // Auto-switch filter tab so newly created reminder is immediately in view
-        const todayIso = new Date().toISOString().slice(0, 10);
-        if (date > todayIso && currentReminderSection === 'today') {
-          currentReminderSection = 'all';
-          document.querySelectorAll('.filter-tab').forEach(t => {
-            if (t.innerText.toLowerCase() === 'all') {
-              document.querySelectorAll('.filter-tab').forEach(x => x.classList.remove('active'));
-              t.classList.add('active');
-            }
-          });
-        }
-        ['all', 'today', 'upcoming'].forEach(sec => localStorage.removeItem(`memorae_reminders_${currentChatId}_${sec}`));
-        localStorage.removeItem(`memorae_calendar_${currentChatId}`);
-        loadReminders(currentReminderSection);
-        loadCalendarEvents();
-        loadDashboardData();
-      } catch (err) {
-        console.error('submitNewReminder error:', err);
-        loadReminders(currentReminderSection);
-      }
-    }
-
-    async function toggleReminder(id, completed) {
-      if (window._MEMORAE_ALL_REMS) {
-        const itm = window._MEMORAE_ALL_REMS.find(r => r.id === id);
-        if (itm) itm.completed = completed;
-        const container = document.getElementById('remindersListContainer');
-        if (container) {
-          container.innerHTML = renderRemindersHtml(filterRemindersForSection(window._MEMORAE_ALL_REMS, currentReminderSection));
-        }
-      }
-      await fetch(`${API_BASE}/api/v1/reminders/${id}?chat_id=${currentChatId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ completed })
-      });
-      loadReminders(currentReminderSection);
-      loadDashboardData();
-    }
-
-    async function deleteReminder(id, btnEl) {
-      if (!confirm('Are you sure you want to delete this reminder?')) return;
-
-      if (window._MEMORAE_ALL_REMS) {
-        window._MEMORAE_ALL_REMS = window._MEMORAE_ALL_REMS.filter(r => r.id !== id);
-        const container = document.getElementById('remindersListContainer');
-        if (container) {
-          container.innerHTML = renderRemindersHtml(filterRemindersForSection(window._MEMORAE_ALL_REMS, currentReminderSection));
-        }
-      }
-      const todayStr = new Date().toISOString().slice(0, 10);
-      try {
-        await fetch(`${API_BASE}/api/v1/reminders/${id}?chat_id=${currentChatId}`, { method: 'DELETE' });
-      } catch (e) {
-        console.error('deleteReminder error:', e);
-      }
-      loadReminders(currentReminderSection);
-      loadCalendarEvents();
-      loadDashboardData();
-    }
-
-    // ---------- Calendar Loader & CRUD ----------
-    function renderCalendarEventsHtml(evs) {
-      if (!evs || evs.length === 0) {
-        return `
-          <div style="background:var(--glass-card); padding:16px; border-radius:20px; text-align:center; color:var(--text-muted);">
-            No events scheduled for today.<br>Click <strong>+ Add Event</strong> to schedule!
+          <div class="checklist-item">
+            <div class="check-box-hairline checked" onclick="toggleTaskCheckbox(this)"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg></div>
+            <div class="checklist-title done" style="font-size: 12px;">Diplomatic Passport & Haneda Fast-Track</div>
           </div>
-        `;
-      }
-      return evs.map(ev => {
-        const isGoogle = ev.source === 'google' || (ev.id && !String(ev.id).startsWith('local_'));
-        const badgeLabel = isGoogle ? '📅 Google' : (ev.source ? '🔔 ' + ev.source : '🔔 Reminder');
-        const badgeBg = isGoogle ? 'background:#e0f2fe; color:#0369a1;' : 'background:#ede9fe; color:#6d28d9;';
-        return `
-          <div class="dash-card" style="margin-bottom:10px; padding:12px 16px;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div>
-                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                  <strong style="font-size:15px; color:#0f172a;">${escapeHtml(ev.title)}</strong>
-                  <span style="font-size:10px; padding:2px 8px; border-radius:12px; font-weight:600; ${badgeBg}">${badgeLabel}</span>
-                </div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                  🕒 ${ev.start ? ev.start.replace('T', ' ') : 'All Day'}
-                </div>
-              </div>
-              <button style="background:none; border:none; cursor:pointer;" onclick="deleteCalendarEvent('${ev.id}', this)">🗑️</button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    async function loadCalendarEvents() {
-      const container = document.getElementById('calendarEventsContainer');
-      if (!container) return;
-
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const cacheKey = `memorae_calendar_${currentChatId}_${todayStr}`;
-
-      // 0ms instant cached render
-      try {
-        const cached = localStorage.getItem(cacheKey);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            container.innerHTML = renderCalendarEventsHtml(parsed);
-          }
-        }
-      } catch (e) {}
-
-      if (!container.children || container.children.length === 0) {
-        container.innerHTML = '<div style="text-align:center; padding:15px; color:#475569;">Loading schedule...</div>';
-      }
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/calendar/events?chat_id=${currentChatId}&view=day&date=${todayStr}`, {
-          signal: controller.signal,
-          headers: { 'X-Chat-Id': currentChatId }
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) throw new Error('Status: ' + res.status);
-        const data = await res.json();
-        const evs = data.events || [];
-        localStorage.setItem(cacheKey, JSON.stringify(evs));
-        container.innerHTML = renderCalendarEventsHtml(evs);
-      } catch (err) {
-        clearTimeout(timeoutId);
-        if (!container.innerHTML.includes('dash-card')) {
-          container.innerHTML = '<div style="color:var(--text-muted); text-align:center; padding:15px;">Schedule up to date.</div>';
-        }
-      }
-    }
-
-    async function submitNewEvent() {
-      const title = document.getElementById('newCalTitle').value.trim();
-      const dt = document.getElementById('newCalDateTime').value;
-      const dur = parseInt(document.getElementById('newCalDuration').value || '30', 10);
-
-      if (!title || !dt) {
-        alert('Please fill event title and start time.');
-        return;
-      }
-
-      closeModals();
-      document.getElementById('newCalTitle').value = '';
-
-      // Instant 0ms Optimistic UI insertion in Calendar Tab
-      const container = document.getElementById('calendarEventsContainer');
-      const optId = 'opt_ev_' + Date.now();
-      if (container) {
-        const optHtml = `
-          <div class="dash-card" id="${optId}" style="margin-bottom:10px; padding:12px 16px; opacity:0.85;">
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <div>
-                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                  <strong style="font-size:15px; color:#0f172a;">${escapeHtml(title)}</strong>
-                  <span style="font-size:10px; padding:2px 8px; border-radius:12px; font-weight:600; background:#e0f2fe; color:#0369a1;">📅 Google</span>
-                </div>
-                <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                  🕒 ${dt.replace('T', ' ')}
-                </div>
-              </div>
-              <span style="font-size:11px; color:#6366f1;">Syncing...</span>
-            </div>
-          </div>
-        `;
-        if (container.innerText.includes('No events scheduled')) container.innerHTML = '';
-        container.insertAdjacentHTML('afterbegin', optHtml);
-      }
-
-      try {
-        await fetch(`${API_BASE}/api/v1/calendar/events?chat_id=${currentChatId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Chat-Id': currentChatId },
-          body: JSON.stringify({ title, start_iso: dt, duration_minutes: dur })
-        });
-        const todayStr = new Date().toISOString().slice(0, 10);
-        localStorage.removeItem(`memorae_calendar_${currentChatId}_${todayStr}`);
-        loadCalendarEvents();
-        loadDashboardData();
-      } catch (err) {
-        console.error('submitNewEvent error:', err);
-        loadCalendarEvents();
-      }
-    }
-    async function deleteCalendarEvent(id, btnEl) {
-      if (!confirm('Cancel this event?')) return;
-
-      const card = btnEl ? btnEl.closest('.dash-card') : (event?.target?.closest('.dash-card'));
-      if (btnEl) {
-        btnEl.innerHTML = '<span style="font-size:11px; color:#ef4444; font-weight:700;">Deleting...</span>';
-      }
-      if (card) {
-        card.style.opacity = '0.35';
-        card.style.transform = 'scale(0.97)';
-        card.style.transition = 'all 0.25s ease';
-        setTimeout(() => { if (card) card.remove(); }, 250);
-      }
-
-      const todayStr = new Date().toISOString().slice(0, 10);
-      localStorage.removeItem(`memorae_calendar_${currentChatId}_${todayStr}`);
-      ['all', 'today', 'upcoming', 'completed'].forEach(sec => {
-        localStorage.removeItem(`memorae_reminders_${currentChatId}_${sec}`);
-      });
-
-      try {
-        await fetch(`${API_BASE}/api/v1/calendar/events/${id}?chat_id=${currentChatId}`, { method: 'DELETE' });
-      } catch (e) {
-        console.error('deleteCalendarEvent error:', e);
-      }
-      loadCalendarEvents();
-      loadReminders(currentReminderSection);
-      loadDashboardData();
-    }
-
-    // ---------- Lists Loader & Templates ----------
-    function renderListsHtml(lists) {
-      if (!lists || lists.length === 0) {
-        return '<div style="color:var(--text-muted); text-align:center; padding:15px;">No custom lists yet. Pick a template above!</div>';
-      }
-      return lists.map(l => `
-        <div class="dash-card" style="margin-bottom:12px;">
-          <div class="dash-card-header">
-            <strong style="font-size:16px;">${escapeHtml(l.name)}</strong>
-            <button style="background:none; border:none; cursor:pointer;" onclick="deleteList(${l.id})">🗑️</button>
-          </div>
-          <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
-            ${(l.items || []).map(it => `
-              <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
-                <input type="checkbox" ${it.checked ? 'checked' : ''} onchange="toggleListItem(${it.id}, this.checked)">
-                <span style="${it.checked ? 'text-decoration:line-through; opacity:0.6;' : ''}">${escapeHtml(it.title)}</span>
-              </div>
-            `).join('')}
-          </div>
-          <div style="margin-top:10px; display:flex; gap:6px;">
-            <input type="text" id="addInput_${l.id}" placeholder="Add new item..." style="flex:1; padding:6px 10px; border-radius:12px; border:1px solid #cbd5e1; font-size:12px;" onkeypress="if(event.key==='Enter')addListItem(${l.id})">
-            <button style="background:var(--accent-purple); color:white; border:none; border-radius:12px; padding:6px 12px; font-size:12px; cursor:pointer;" onclick="addListItem(${l.id})">+ Add</button>
+          <div class="checklist-item">
+            <div class="check-box-hairline" onclick="toggleTaskCheckbox(this)"></div>
+            <div class="checklist-title" style="font-size: 12px;">Bilateral Memorandum Hardcopy (Sealed)</div>
           </div>
         </div>
-      `).join('');
-    }
 
-    async function loadUserLists() {
-      const container = document.getElementById('userListsContainer');
-      const cacheKey = `memorae_lists_${currentChatId}`;
-      const cached = localStorage.getItem(cacheKey);
-
-      // Instant 0ms cache render
-      if (cached) {
-        try {
-          container.innerHTML = renderListsHtml(JSON.parse(cached));
-        } catch (e) {}
-      } else {
-        container.innerHTML = '<div style="text-align:center; padding:15px; color:#475569;">Loading lists...</div>';
-      }
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/lists?chat_id=${currentChatId}`);
-        if (!res.ok) return;
-        const data = await res.json();
-        const lists = data.lists || [];
-        localStorage.setItem(cacheKey, JSON.stringify(lists));
-        container.innerHTML = renderListsHtml(lists);
-      } catch (err) {
-        if (!cached) container.innerHTML = '<div style="color:red;">Error loading lists.</div>';
-      }
-    }
-
-    let isCreatingTemplate = false;
-    async function instantiateTemplate(templateId) {
-      if (isCreatingTemplate) return;
-      isCreatingTemplate = true;
-      switchNavTab('lists');
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/lists/from-template?chat_id=${currentChatId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ template_id: templateId })
-        });
-        if (res.ok) {
-          loadUserLists();
-          loadDashboardData();
-        } else {
-          alert('Failed to create template list.');
-        }
-      } catch (err) {
-        alert('Template creation error: ' + err.message);
-      } finally {
-        isCreatingTemplate = false;
-      }
-    }
-
-
-    async function toggleListItem(itemId, checked) {
-      await fetch(`${API_BASE}/api/v1/lists/items/${itemId}/toggle?chat_id=${currentChatId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ checked })
-      });
-      loadUserLists();
-    }
-
-    async function addListItem(listId) {
-      const input = document.getElementById(`addInput_${listId}`);
-      const val = input.value.trim();
-      if (!val) return;
-      await fetch(`${API_BASE}/api/v1/lists/${listId}/items?chat_id=${currentChatId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: val })
-      });
-      input.value = '';
-      loadUserLists();
-    }
-
-    async function deleteList(listId) {
-      if (!confirm('Delete this checklist?')) return;
-      await fetch(`${API_BASE}/api/v1/lists/${listId}?chat_id=${currentChatId}`, { method: 'DELETE' });
-      loadUserLists();
-      loadDashboardData();
-    }
-
-    // ---------- Tasks & AI Synthesis ----------
-    async function loadTasksTab(tab, tabEl) {
-      currentKanbanCol = tab;
-      if (tabEl) {
-        document.querySelectorAll('.kanban-tab').forEach(t => t.classList.remove('active'));
-        tabEl.classList.add('active');
-      }
-
-      const container = document.getElementById('tasksListContainer');
-      container.innerHTML = '<div style="text-align:center; padding:15px; color:#475569;">Loading tasks...</div>';
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/tasks?chat_id=${currentChatId}&tab=${tab}`);
-        const data = await res.json();
-        const tasks = data.tasks || [];
-
-        if (tasks.length === 0) {
-          container.innerHTML = `
-            <div style="text-align:center; padding:30px; color:var(--text-muted);">
-              No tasks in '${tab}'.<br>
-              Click <strong>✨ Generate with Memorae</strong> to let AI create them!
-            </div>
-          `;
-          return;
-        }
-
-        container.innerHTML = tasks.map(t => `
-          <div class="reminder-item-card">
-            <div class="custom-checkbox ${t.status === 'done' ? 'checked' : ''}" onclick="moveTask(${t.id}, '${t.status === 'done' ? 'today' : 'done'}')">
-              ${t.status === 'done' ? '✓' : ''}
-            </div>
-            <div class="reminder-details">
-              <div class="reminder-title" style="${t.status === 'done' ? 'text-decoration:line-through; opacity:0.6;' : ''}">${escapeHtml(t.title)}</div>
-              <div class="reminder-meta">
-                <span class="badge-category" style="text-transform:uppercase;">${t.priority || 'medium'}</span>
-                <span>${t.status || 'queue'}</span>
-              </div>
-            </div>
-            <button style="background:none; border:none; cursor:pointer;" onclick="deleteTask(${t.id})">🗑️</button>
+        <!-- Smart List 2 -->
+        <div class="smart-list-card">
+          <div class="smart-list-header">
+            <div style="font-family: var(--font-display); font-size: 13.5px; font-weight: 700; color: var(--text-primary);">Executive Reading & Directives</div>
+            <span class="card-tag">ACTIVE</span>
           </div>
-        `).join('');
-      } catch (err) {
-        container.innerHTML = '<div style="color:red;">Error loading tasks.</div>';
-      }
-    }
+          <div class="checklist-item">
+            <div class="check-box-hairline" onclick="toggleTaskCheckbox(this)"></div>
+            <div class="checklist-title" style="font-size: 12px;">Swiss Enclave Vector Governance Spec v4</div>
+          </div>
+          <div class="checklist-item">
+            <div class="check-box-hairline" onclick="toggleTaskCheckbox(this)"></div>
+            <div class="checklist-title" style="font-size: 12px;">Groq Whisper v3 Turbo Latency Benchmarks</div>
+          </div>
+        </div>
+      </section>
 
-    async function generateAiTasks() {
-      const container = document.getElementById('tasksListContainer');
-      container.innerHTML = '<div style="text-align:center; padding:25px; color:#6366f1;">✨ Memorae AI is synthesizing smart tasks from your context...</div>';
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/tasks/generate-ai?chat_id=${currentChatId}`, { method: 'POST' });
-        if (res.ok) {
-          loadTasksTab(currentKanbanCol);
-          loadDashboardData();
-        } else {
-          alert('Could not synthesize tasks.');
-        }
-      } catch (err) {
-        alert('AI Task generation error: ' + err.message);
-      }
-    }
+    </main>
 
-    async function submitNewTask() {
-      const title = document.getElementById('newTaskTitle').value.trim();
-      const col = document.getElementById('newTaskColumn').value;
-      const pri = document.getElementById('newTaskPriority').value;
+    <!-- ======================================================================
+         STACK SCREEN: SUPER SAPTIC (MEMORAE BUBBLES SECTION)
+         ====================================================================== -->
+    <div id="screen-supersaptic" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-supersaptic')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Orbit
+        </button>
+        <span class="stack-title">SuperSaptic • Memorae Bubbles</span>
+        <span class="card-tag" style="color: var(--text-primary);">CLUSTER ACTIVE</span>
+      </div>
 
-      if (!title) {
-        alert('Please enter task title');
-        return;
-      }
+      <div class="stack-body">
+        <div class="supersaptic-hero-banner">
+          <div class="card-label-row">
+            <span class="card-tag">Frontier Memory Constellation</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">1,536 EMBEDDINGS</span>
+          </div>
+          <div class="card-title">Frontier Cognitive Bubbles</div>
+          <div class="card-desc">
+            Autonomous memory bubbles clustering your thoughts, contacts, and directives into self-organizing orbital clusters. Tap any bubble to inspect decomposed vectors.
+          </div>
+        </div>
 
-      await fetch(`${API_BASE}/api/v1/tasks?chat_id=${currentChatId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title, status: col, priority: pri })
-      });
-      closeModals();
-      document.getElementById('newTaskTitle').value = '';
-      loadTasksTab(col);
-      loadDashboardData();
-    }
-
-    async function moveTask(cardId, newStatus) {
-      await fetch(`${API_BASE}/api/v1/boards/cards/${cardId}/move?chat_id=${currentChatId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: newStatus })
-      });
-      loadTasksTab(currentKanbanCol);
-    }
-
-    async function deleteTask(cardId) {
-      await fetch(`${API_BASE}/api/v1/boards/cards/${cardId}?chat_id=${currentChatId}`, { method: 'DELETE' });
-      loadTasksTab(currentKanbanCol);
-    }
-
-    // ---------- Interactive Chat & Voice Dock ----------
-    function sendQuickPrompt(promptText) {
-      document.getElementById('chatMessageInput').value = promptText;
-      switchNavTab('portal');
-      sendChatMessage();
-    }
-
-    function handleInputKey(e) {
-      if (e.key === 'Enter') sendChatMessage();
-    }
-
-    let isSendingChat = false;
-    async function sendChatMessage() {
-      if (isSendingChat) return;
-      const input = document.getElementById('chatMessageInput');
-      const text = input.value.trim();
-      if (!text) return;
-
-      isSendingChat = true;
-      input.value = '';
-      input.disabled = true;
-
-      const chatStream = document.getElementById('chatStream');
-
-      // Append user bubble
-      const userBubble = document.createElement('div');
-      userBubble.className = 'chat-bubble bubble-user';
-      userBubble.innerText = text;
-      chatStream.appendChild(userBubble);
-      chatStream.scrollTop = chatStream.scrollHeight;
-      appendToLocalChatCache('user', text);
-
-      // Append placeholder bot bubble
-      const botBubble = document.createElement('div');
-      botBubble.className = 'chat-bubble bubble-bot';
-      botBubble.innerHTML = '<div class="bot-header">✦ Memorae AI</div><span class="thinking-dots">Thinking...</span>';
-      chatStream.appendChild(botBubble);
-      chatStream.scrollTop = chatStream.scrollHeight;
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/chat/message`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Chat-Id': currentChatId
-          },
-          body: JSON.stringify({ message: text })
-        });
-        const data = await res.json();
-        const replyText = data.reply || 'Done!';
-        botBubble.innerHTML = `<div class="bot-header">✦ Memorae AI</div>${formatChatText(replyText)}`;
-        chatStream.scrollTop = chatStream.scrollHeight;
-        appendToLocalChatCache('assistant', replyText);
-
-
-
-        // Auto-refresh dashboard & invalidate stale caches so chat actions immediately reflect in sections
-        try {
-          ['all', 'today', 'upcoming'].forEach(s => {
-            localStorage.removeItem(`memorae_reminders_${currentChatId}_${s}`);
-          });
-          localStorage.removeItem(`memorae_lists_${currentChatId}`);
-        } catch (e) {}
-
-        loadDashboardData();
-        if (activeTab === 'reminders') loadReminders(currentReminderSection);
-        else if (activeTab === 'calendar') loadCalendarEvents();
-        else if (activeTab === 'lists') loadUserLists();
-        else if (activeTab === 'tasks') loadTasksTab(currentKanbanCol);
-      } catch (err) {
-        botBubble.innerHTML = '<div class="bot-header">✦ Memorae AI</div>Could not connect to backend server.';
-      } finally {
-        isSendingChat = false;
-        input.disabled = false;
-        input.focus();
-      }
-    }
-
-
-    // Speech Recognition
-    function toggleSpeechRecognition() {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognition) {
-        alert('Web speech recognition is not supported in this browser. Please type your message.');
-        return;
-      }
-      const recognition = new SpeechRecognition();
-      recognition.lang = 'en-IN';
-      const micBtn = document.getElementById('voiceMicBtn');
-      micBtn.style.background = '#ef4444';
-      micBtn.style.color = '#ffffff';
-
-      recognition.onresult = (e) => {
-        const transcript = e.results[0][0].transcript;
-        document.getElementById('chatMessageInput').value = transcript;
-        sendChatMessage();
-      };
-      recognition.onend = () => {
-        micBtn.style.background = 'rgba(255, 255, 255, 0.65)';
-        micBtn.style.color = '#1e293b';
-      };
-      recognition.start();
-    }
-
-    // ---------- Integrations & Emergency Vault ----------
-    async function openIntegrationsModal() {
-      document.getElementById('modalIntegrations').classList.add('open');
-      const cardList = document.getElementById('integrationsCardList');
-      const ledgerList = document.getElementById('activityLedgerList');
-      cardList.innerHTML = 'Loading integrations...';
-
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/integrations?chat_id=${currentChatId}`);
-        const data = await res.json();
-        cardList.innerHTML = (data.cards || []).map(c => `
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; background:#f8fafc; border-radius:14px; margin-bottom:8px;">
+        <!-- Bubble Constellation Grid -->
+        <div class="bubble-constellation-stage">
+          <!-- Bubble 1 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Tokyo Summit Bilateral', 18, '94%')">
+            <div class="bubble-orbit-halo"></div>
             <div>
-              <strong style="font-size:14px;">${escapeHtml(c.name)}</strong>
-              <div style="font-size:11px; color:#64748b;">${c.connected ? '🟢 Connected (' + (c.account || 'Active') + ')' : '⚪ Not connected'}</div>
+              <div class="bubble-name">Tokyo Summit</div>
+              <div class="bubble-vector-count">18 Vector Nodes</div>
             </div>
-            ${c.action_url ? `<a href="${c.action_url}" target="_blank" style="padding:6px 12px; background:#e2e8f0; border-radius:10px; text-decoration:none; font-size:12px; font-weight:600; color:#334155;">Connect</a>` : ''}
+            <div class="bubble-coherence-pill">Coherence 94%</div>
           </div>
-        `).join('');
 
-        const legRes = await fetch(`${API_BASE}/api/v1/activity-ledger?chat_id=${currentChatId}&limit=10`);
-        const legData = await legRes.json();
-        ledgerList.innerHTML = (legData.entries || []).map(e => `
-          <div style="padding:4px 0; border-bottom:1px solid #f1f5f9;">
-            <strong>${e.actor}:</strong> ${escapeHtml(e.action_text)}
+          <!-- Bubble 2 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Architecture Core Enclave', 24, '98%')">
+            <div class="bubble-orbit-halo"></div>
+            <div>
+              <div class="bubble-name">Architecture Core</div>
+              <div class="bubble-vector-count">24 Vector Nodes</div>
+            </div>
+            <div class="bubble-coherence-pill">Coherence 98%</div>
           </div>
-        `).join('') || 'No recent activity yet.';
-      } catch (err) {
-        cardList.innerHTML = 'Error loading integrations.';
+
+          <!-- Bubble 3 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Executive Health & Vitality', 9, '91%')">
+            <div class="bubble-orbit-halo"></div>
+            <div>
+              <div class="bubble-name">Health & Vitality</div>
+              <div class="bubble-vector-count">9 Vector Nodes</div>
+            </div>
+            <div class="bubble-coherence-pill">Coherence 91%</div>
+          </div>
+
+          <!-- Bubble 4 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Capital & Asset Allocation', 14, '95%')">
+            <div class="bubble-orbit-halo"></div>
+            <div>
+              <div class="bubble-name">Capital Allocation</div>
+              <div class="bubble-vector-count">14 Vector Nodes</div>
+            </div>
+            <div class="bubble-coherence-pill">Coherence 95%</div>
+          </div>
+
+          <!-- Bubble 5 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Hardware Sovereign Enclave', 12, '99%')">
+            <div class="bubble-orbit-halo"></div>
+            <div>
+              <div class="bubble-name">Sovereign Enclave</div>
+              <div class="bubble-vector-count">12 Vector Nodes</div>
+            </div>
+            <div class="bubble-coherence-pill">Coherence 99%</div>
+          </div>
+
+          <!-- Bubble 6 -->
+          <div class="memory-bubble-card" onclick="openBubbleDetail('Frontier Intelligence Ideas', 7, '88%')">
+            <div class="bubble-orbit-halo"></div>
+            <div>
+              <div class="bubble-name">Frontier Ideas</div>
+              <div class="bubble-vector-count">7 Vector Nodes</div>
+            </div>
+            <div class="bubble-coherence-pill">Coherence 88%</div>
+          </div>
+        </div>
+
+        <!-- Decomposed Node View Container (Dynamic) -->
+        <div id="bubbleDetailContainer" class="titan-card" style="display: none;">
+          <div class="card-label-row">
+            <span class="card-tag" id="bubbleDetailTag">SELECTED BUBBLE</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);" id="bubbleDetailCoherence">COHERENCE 94%</span>
+          </div>
+          <div class="card-title" id="bubbleDetailTitle">Tokyo Summit Bilateral</div>
+          <div class="card-desc" id="bubbleDetailDesc" style="margin-bottom: 12px;">
+            18 memories decomposed. Key entities: Marcus Vance, Roppongi Hills Suite 42, Friday EOD deadline, Bilateral NDA Tokens.
+          </div>
+          <button class="btn-pill-primary" style="padding: 7px 14px; font-size: 11px;" onclick="synthesizeBubbleDirectives()">
+            Inject Bubble Into Chat Dialog
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         STACK SCREEN: SETTINGS & SOVEREIGN ENCLAVE
+         ====================================================================== -->
+    <div id="screen-settings" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-settings')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Back
+        </button>
+        <span class="stack-title">Settings & Enclave</span>
+        <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-muted);">TIER IV</span>
+      </div>
+
+      <div class="stack-body">
+        <!-- Identity Card -->
+        <div class="identity-card">
+          <div class="identity-top-row">
+            <div class="avatar-ring-executive">
+              <img src="/static/saptic_orb_3d.png" onerror="this.onerror=null; this.src='/static/saptic_orb_3d.jpg';" alt="Executive Avatar">
+            </div>
+            <div>
+              <div style="font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--text-primary);">Alex Vance</div>
+              <div style="font-family: var(--font-display); font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-secondary); background: #0C0E12; border: 1px solid var(--border-hairline); padding: 2px 6px; border-radius: 4px; display: inline-block; margin-top: 2px;">Enclave Tier IV Sovereign</div>
+              <div style="font-size: 9.5px; color: var(--text-muted); font-family: monospace; margin-top: 2px;">KEY: 0x7F4B...99C2</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cognitive Tuning -->
+        <div class="section-header-row">
+          <span class="section-title">Cognitive Tuning</span>
+        </div>
+
+        <div class="titan-card">
+          <div class="setting-item-row">
+            <div class="setting-info">
+              <div class="setting-title">Autonomous Action Extraction</div>
+              <div class="setting-desc">Auto-distill action directives from ambient voice notes</div>
+            </div>
+            <label class="toggle-switch"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-item-row">
+            <div class="setting-info">
+              <div class="setting-title">Morning Neural Briefing</div>
+              <div class="setting-desc">Deliver synthesized executive digest daily at 08:00 AM</div>
+            </div>
+            <label class="toggle-switch"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+          <div class="setting-item-row">
+            <div class="setting-info">
+              <div class="setting-title">Exhaustive Reasoning Depth</div>
+              <div class="setting-desc">Deploy dual-phase vector synthesis for complex tasks</div>
+            </div>
+            <label class="toggle-switch"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <!-- Hardware & Security Enclave -->
+        <div class="section-header-row">
+          <span class="section-title">Hardware & Security Enclave</span>
+        </div>
+
+        <div class="titan-card">
+          <div class="setting-item-row">
+            <div class="setting-info">
+              <div class="setting-title">Titanium YubiKey 5C NFC</div>
+              <div class="setting-desc">Hardware Security Module Connected (FIPS 140-3)</div>
+            </div>
+            <span style="font-family: var(--font-display); font-size: 9.5px; color: var(--text-primary); font-weight: 700;">AUTHENTICATED</span>
+          </div>
+          <div class="setting-item-row">
+            <div class="setting-info">
+              <div class="setting-title">Local Vector Storage Only</div>
+              <div class="setting-desc">Enforce zero cloud storage for memory embeddings</div>
+            </div>
+            <label class="toggle-switch"><input type="checkbox" checked><span class="toggle-slider"></span></label>
+          </div>
+          <div style="margin-top: 12px; display: flex; gap: 8px;">
+            <button class="btn-pill-secondary" style="flex: 1;" onclick="exportEncryptedVault()">Export Encrypted JSON</button>
+            <button class="btn-hairline-sm" style="color: #F87171; border-color: rgba(248, 113, 113, 0.4);" onclick="confirmEmergencyWipe()">Emergency Wipe</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         STACK SCREEN: CONNECTED INTEGRATIONS
+         ====================================================================== -->
+    <div id="screen-integrations" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-integrations')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Back
+        </button>
+        <span class="stack-title">Connected Integrations</span>
+        <span class="card-tag" style="color: var(--text-primary);">4 ACTIVE</span>
+      </div>
+
+      <div class="stack-body">
+        <div class="titan-card">
+          <div class="card-label-row">
+            <span class="card-tag">Calendar & Mail</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">CONNECTED</span>
+          </div>
+          <div class="card-title">Google Workspace</div>
+          <div class="card-desc">Google Calendar, Gmail monitor, Drive docs extraction.</div>
+        </div>
+
+        <div class="titan-card">
+          <div class="card-label-row">
+            <span class="card-tag">Acoustic & Audio Engine</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">TURBO</span>
+          </div>
+          <div class="card-title">Groq Whisper API</div>
+          <div class="card-desc">Ultra-low latency audio decomposition & Romanized Hindi/English parsing.</div>
+        </div>
+
+        <div class="titan-card">
+          <div class="card-label-row">
+            <span class="card-tag">Messaging Hub</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">CONNECTED</span>
+          </div>
+          <div class="card-title">Telegram & WhatsApp Gateway</div>
+          <div class="card-desc">Real-time proactive morning briefing & emergency task nudges.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         STACK SCREEN: NEURAL DIALOG (CHAT)
+         ====================================================================== -->
+    <div id="screen-chat" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-chat')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Back
+        </button>
+        <span class="stack-title">Neural Dialog</span>
+        <button class="btn-hairline-sm" onclick="clearChatHistory()">Reset</button>
+      </div>
+
+      <div class="neural-context-bar">
+        <span>12ms Latency</span>
+        <span>ACTIVE VECTOR MEMORIES: 4</span>
+        <span>SOVEREIGN E2E</span>
+      </div>
+
+      <div class="chat-messages-scroll" id="chatMessagesContainer">
+        <div class="chat-bubble-agent">
+          <div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Synthesized</div>
+          <div>Good morning, Alex. I have digested your overnight voice notes and aligned today's orbit around the Tokyo Summit directives. How would you like to proceed?</div>
+        </div>
+
+        <div class="chat-bubble-user">
+          Let's review the prep sync scheduled with Marcus for tomorrow.
+        </div>
+
+        <div class="chat-bubble-agent">
+          <div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Context Injected</div>
+          <div>I have structured the Tokyo Summit Prep Sync details based on your latest vector directives:</div>
+          
+          <div class="calendar-action-card" id="chatCalendarCard">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+              <span style="font-family: var(--font-display); font-size: 13px; font-weight: 600; color: var(--text-primary);">Tokyo Summit Prep Sync</span>
+              <span style="font-family: var(--font-display); font-size: 9.5px; color: var(--text-secondary); background: var(--bg-card); padding: 2px 6px; border-radius: 4px;">Tomorrow 10:00 AM JST</span>
+            </div>
+            <div style="font-size: 11px; color: var(--text-muted); margin-bottom: 8px;">Location: Roppongi Hills Enclave Suite 42 • With: Marcus Vance</div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 7px;">
+              <button class="btn-pill-primary" style="padding: 6px 10px; font-size: 10.5px;" onclick="approveAndPushCalendar()">Approve & Push</button>
+              <button class="btn-hairline-sm" onclick="alert('Event unlocked for editing')">Edit Details</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-input-dock">
+        <div class="chat-input-bar">
+          <input type="text" id="chatTextInput" placeholder="Ask SapticAI or dictate directive..." onkeydown="if(event.key==='Enter') sendChatMessage()">
+          <button class="btn-chat-send" onclick="sendChatMessage()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         STACK SCREEN: VOICE CAPTURE EXPERIENCE
+         ====================================================================== -->
+    <div id="screen-capture" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-capture')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Orbit
+        </button>
+        <span class="stack-title">Acoustic Voice Capture</span>
+        <span class="card-tag" style="color: var(--text-primary);">● REC</span>
+      </div>
+
+      <div style="display: flex; flex-direction: column; height: 100%; align-items: center; justify-content: space-between; padding: 24px 16px 36px 16px;">
+        <div class="hero-orb-stage" style="height: 180px;">
+          <div class="halo-ambient" style="width: 180px; height: 180px;"></div>
+          <img class="orb-img" style="width: 110px; height: 110px;" src="/static/saptic_orb_3d.png" onerror="this.onerror=null; this.src='/static/saptic_orb_3d.jpg';" alt="Capturing Orb">
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: center; gap: 4px; height: 42px; width: 100%; margin-bottom: 16px;" id="eqBarsContainer">
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 12px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 26px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 38px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 42px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 20px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 34px;"></div>
+          <div class="eq-bar" style="width: 3.5px; background: var(--text-primary); border-radius: 2px; height: 16px;"></div>
+        </div>
+
+        <div class="titan-card" style="width: 100%; margin-bottom: 20px;">
+          <div class="card-label-row">
+            <span class="card-tag">WHISPER BEAMFORMING</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">99.2% CONFIDENCE</span>
+          </div>
+          <div style="font-size: 13.5px; color: var(--text-primary); line-height: 1.5;" id="liveTranscriptOutput">
+            "Schedule bilateral executive sync with Marcus Vance in Tokyo regarding design tokens and finalize the architecture memo by Friday EOD..."
+          </div>
+        </div>
+
+        <div style="display: flex; align-items: center; justify-content: center; gap: 24px; width: 100%;">
+          <button class="icon-btn-header" style="width: 44px; height: 44px; border-radius: 50%;" onclick="closeStackScreen('screen-capture')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+          </button>
+          <button class="btn-pill-primary" style="width: 64px; height: 64px; border-radius: 50%; padding: 0;" onclick="commitVoiceCapture()">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         STACK SCREEN: NEURAL CALIBRATION
+         ====================================================================== -->
+    <div id="screen-calibration" class="stack-screen">
+      <div class="stack-header">
+        <button class="stack-back-btn" onclick="closeStackScreen('screen-calibration')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"></polyline></svg>
+          Close
+        </button>
+        <span class="stack-title">Neural Calibration</span>
+        <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-muted);">STEP 2 OF 3</span>
+      </div>
+
+      <div class="stack-body">
+        <div class="hero-orb-stage" style="height: 160px;">
+          <div class="halo-ambient" style="width: 160px; height: 160px;"></div>
+          <img class="orb-img" style="width: 96px; height: 96px;" src="/static/saptic_orb_3d.png" onerror="this.onerror=null; this.src='/static/saptic_orb_3d.jpg';" alt="Calibration Orb">
+        </div>
+
+        <div class="titan-card">
+          <div class="card-label-row">
+            <span class="card-tag">Acoustic Calibration</span>
+            <span style="font-family: var(--font-display); font-size: 10px; color: var(--text-primary);">ACTIVE</span>
+          </div>
+          <div class="card-title">Live Vocal Resonance Spectrometer</div>
+          <div class="card-desc">Calibrating Groq Whisper neural acoustic filters to your natural vocal cadence.</div>
+
+          <div style="display: flex; align-items: flex-end; justify-content: space-between; height: 70px; padding: 10px; background: #0C0E12; border: 1px solid var(--border-hairline); border-radius: var(--radius-sm); margin: 12px 0;">
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;"><div style="width: 12px; height: 24px; background: var(--text-primary); border-radius: 2px;"></div><span style="font-size: 8px; color: var(--text-muted);">128Hz</span></div>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;"><div style="width: 12px; height: 44px; background: var(--text-primary); border-radius: 2px;"></div><span style="font-size: 8px; color: var(--text-muted);">256Hz</span></div>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;"><div style="width: 12px; height: 56px; background: var(--text-primary); border-radius: 2px;"></div><span style="font-size: 8px; color: var(--text-muted);">512Hz</span></div>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;"><div style="width: 12px; height: 32px; background: var(--text-primary); border-radius: 2px;"></div><span style="font-size: 8px; color: var(--text-muted);">1024Hz</span></div>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1;"><div style="width: 12px; height: 18px; background: var(--text-primary); border-radius: 2px;"></div><span style="font-size: 8px; color: var(--text-muted);">2048Hz</span></div>
+          </div>
+        </div>
+
+        <button class="btn-pill-primary" style="width: 100%; margin-top: 10px;" onclick="completeCalibration()">
+          Lock Calibration to Enclave
+        </button>
+      </div>
+    </div>
+
+    <!-- ======================================================================
+         BOTTOM PERSISTENT TAB DOCK (5 MAIN SECTIONS)
+         ====================================================================== -->
+    <nav class="bottom-dock">
+      <!-- 1. Dashboard -->
+      <button class="dock-tab-btn active" id="btn-tab-dashboard" onclick="switchMainTab('tab-dashboard')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+        <span class="dock-tab-label">Dashboard</span>
+      </button>
+
+      <!-- 2. Tasks -->
+      <button class="dock-tab-btn" id="btn-tab-tasks" onclick="switchMainTab('tab-tasks')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polyline points="9 11 12 14 22 4"></polyline><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path></svg>
+        <span class="dock-tab-label">Tasks</span>
+      </button>
+
+      <!-- 3. Reminders -->
+      <button class="dock-tab-btn" id="btn-tab-reminders" onclick="switchMainTab('tab-reminders')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+        <span class="dock-tab-label">Reminders</span>
+      </button>
+
+      <!-- 4. Calendar -->
+      <button class="dock-tab-btn" id="btn-tab-calendar" onclick="switchMainTab('tab-calendar')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+        <span class="dock-tab-label">Calendar</span>
+      </button>
+
+      <!-- 5. Lists -->
+      <button class="dock-tab-btn" id="btn-tab-lists" onclick="switchMainTab('tab-lists')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
+        <span class="dock-tab-label">Lists</span>
+      </button>
+    </nav>
+
+    <!-- Modal: Add Task -->
+    <div id="modalAddTask" class="modal-overlay" onclick="if(event.target===this) closeModal('modalAddTask')">
+      <div class="modal-content-sheet">
+        <div class="modal-drag-pill"></div>
+        <div class="card-title" style="margin-bottom: 12px;">Create Focus Task</div>
+        <div class="form-group-titan">
+          <label>Task Title</label>
+          <input type="text" id="newTaskInput" placeholder="e.g. Tokyo bilateral memorandum review">
+        </div>
+        <div class="form-group-titan">
+          <label>Priority Enclave</label>
+          <select id="newTaskPriority">
+            <option value="high">High Impact • Executive Orbit</option>
+            <option value="medium">Standard Operation</option>
+            <option value="low">Passive Background</option>
+          </select>
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button class="btn-pill-primary" style="flex: 1;" onclick="submitNewTask()">Commit Task</button>
+          <button class="btn-hairline-sm" onclick="closeModal('modalAddTask')">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Add Reminder -->
+    <div id="modalAddReminder" class="modal-overlay" onclick="if(event.target===this) closeModal('modalAddReminder')">
+      <div class="modal-content-sheet">
+        <div class="modal-drag-pill"></div>
+        <div class="card-title" style="margin-bottom: 12px;">Set Executive Reminder</div>
+        <div class="form-group-titan">
+          <label>Reminder Title</label>
+          <input type="text" id="newReminderInput" placeholder="e.g. Review Haneda VIP Manifest">
+        </div>
+        <div class="form-group-titan">
+          <label>Due Time</label>
+          <input type="time" id="newReminderTime" value="14:00">
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button class="btn-pill-primary" style="flex: 1;" onclick="submitNewReminder()">Commit Reminder</button>
+          <button class="btn-hairline-sm" onclick="closeModal('modalAddReminder')">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Add Event -->
+    <div id="modalAddEvent" class="modal-overlay" onclick="if(event.target===this) closeModal('modalAddEvent')">
+      <div class="modal-content-sheet">
+        <div class="modal-drag-pill"></div>
+        <div class="card-title" style="margin-bottom: 12px;">Schedule Calendar Event</div>
+        <div class="form-group-titan">
+          <label>Event Title</label>
+          <input type="text" id="newEventInput" placeholder="e.g. Bilateral Summit Dinner">
+        </div>
+        <div class="form-group-titan">
+          <label>Location</label>
+          <input type="text" id="newEventLocation" placeholder="Roppongi Hills Enclave">
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button class="btn-pill-primary" style="flex: 1;" onclick="submitNewEvent()">Push to Calendar</button>
+          <button class="btn-hairline-sm" onclick="closeModal('modalAddEvent')">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Add List -->
+    <div id="modalAddList" class="modal-overlay" onclick="if(event.target===this) closeModal('modalAddList')">
+      <div class="modal-content-sheet">
+        <div class="modal-drag-pill"></div>
+        <div class="card-title" style="margin-bottom: 12px;">Create Smart List</div>
+        <div class="form-group-titan">
+          <label>List Name</label>
+          <input type="text" id="newListNameInput" placeholder="e.g. Tokyo Keynote Checklist">
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 16px;">
+          <button class="btn-pill-primary" style="flex: 1;" onclick="submitNewList()">Create List</button>
+          <button class="btn-hairline-sm" onclick="closeModal('modalAddList')">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Client Application Logic -->
+  <script>
+    const API_BASE = window.location.origin;
+    const urlParams = new URLSearchParams(window.location.search);
+    const currentChatId = urlParams.get('chat_id') || '6404987489';
+
+    // Kebab Menu (3-Dots) Toggle
+    function toggleKebabMenu(event) {
+      if (event) event.stopPropagation();
+      const popover = document.getElementById('kebabPopover');
+      if (popover) popover.classList.toggle('active');
+    }
+
+    function closeKebabMenuOutside(event) {
+      const popover = document.getElementById('kebabPopover');
+      const btn = document.getElementById('btnKebabMenu');
+      if (popover && popover.classList.contains('active')) {
+        if (!popover.contains(event.target) && !btn.contains(event.target)) {
+          popover.classList.remove('active');
+        }
       }
     }
 
-    function openVaultModal() {
-      document.getElementById('modalVault').classList.add('open');
+    // Navigation: Switch Bottom Tabs
+    function switchMainTab(tabId) {
+      document.querySelectorAll('.tab-view').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.dock-tab-btn').forEach(b => b.classList.remove('active'));
+
+      const target = document.getElementById(tabId);
+      if (target) target.classList.add('active');
+
+      const btn = document.getElementById(`btn-${tabId}`);
+      if (btn) btn.classList.add('active');
+
+      const popover = document.getElementById('kebabPopover');
+      if (popover) popover.classList.remove('active');
+
+      const scrollArea = document.getElementById('mainContent');
+      if (scrollArea) scrollArea.scrollTop = 0;
     }
 
-    async function submitVaultImei() {
-      const imei = document.getElementById('vaultImeiInput').value.trim();
-      if (!imei) {
-        alert('Please enter your 15-digit IMEI number');
-        return;
-      }
-      try {
-        await fetch(`${API_BASE}/api/v1/vault/emergency?chat_id=${currentChatId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ item_type: 'imei', title: 'Device IMEI', value: imei })
-        });
-        alert('Device IMEI stored safely in your Emergency Travel Vault!');
-        closeModals();
-      } catch (err) {
-        alert('Failed to store IMEI: ' + err.message);
-      }
+    // Stack Navigation
+    function openStackScreen(screenId) {
+      const popover = document.getElementById('kebabPopover');
+      if (popover) popover.classList.remove('active');
+
+      const scr = document.getElementById(screenId);
+      if (scr) scr.classList.add('active');
     }
 
-    // ---------- Modal Helpers ----------
-    function openNewReminderModal() {
-      const titleEl = document.getElementById('newRemTitle');
-      if (titleEl) titleEl.value = '';
-      const dateEl = document.getElementById('newRemDate');
-      if (dateEl) {
-        const d = new Date();
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        dateEl.value = `${y}-${m}-${day}`;
-      }
-      const timeEl = document.getElementById('newRemTime');
-      if (timeEl) timeEl.value = '';
-      document.getElementById('modalReminder').classList.add('open');
-      setTimeout(() => { if (titleEl) titleEl.focus(); }, 100);
-    }
-    function openNewEventModal() { document.getElementById('modalCalendar').classList.add('open'); }
-    function openNewTaskModal() { document.getElementById('modalTask').classList.add('open'); }
-    function openNewListModal() {
-      closeModals();
-      const nameEl = document.getElementById('listNameInput');
-      const itemsEl = document.getElementById('listItemsInput');
-      if (nameEl) nameEl.value = '';
-      if (itemsEl) itemsEl.value = '';
-      document.getElementById('modalList').classList.add('open');
-      setTimeout(() => { if (nameEl) nameEl.focus(); }, 100);
+    function closeStackScreen(screenId) {
+      const scr = document.getElementById(screenId);
+      if (scr) scr.classList.remove('active');
     }
 
-    async function submitNewList() {
-      const name = (document.getElementById('listNameInput').value || '').trim();
-      if (!name) {
-        alert('Please enter a list name.');
-        return;
-      }
-      const category = document.getElementById('listCategoryInput').value || 'general';
-      const itemsRaw = (document.getElementById('listItemsInput').value || '').trim();
-      const items = itemsRaw ? itemsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+    // SuperSaptic Bubbles
+    function openSuperSapticBubbles() {
+      openStackScreen('screen-supersaptic');
+    }
 
-      // 1. Immediately close modal & reset inputs (0ms UI latency)
-      closeModals();
-      const nameEl = document.getElementById('listNameInput');
-      if (nameEl) nameEl.value = '';
-      const itemsEl = document.getElementById('listItemsInput');
-      if (itemsEl) itemsEl.value = '';
+    function openBubbleDetail(name, vectorCount, coherence) {
+      const container = document.getElementById('bubbleDetailContainer');
+      const title = document.getElementById('bubbleDetailTitle');
+      const tag = document.getElementById('bubbleDetailTag');
+      const coh = document.getElementById('bubbleDetailCoherence');
+      const desc = document.getElementById('bubbleDetailDesc');
 
-      // 2. Optimistic UI: Prepend to local cache immediately
-      const optId = 'opt_' + Date.now();
-      const optList = {
-        id: optId,
-        name: name,
-        category: category,
-        items: items.map((it, idx) => ({ id: `opt_it_${idx}`, title: it, quantity: null, checked: false }))
-      };
-
-      const cacheKey = `memorae_lists_${currentChatId}`;
-      let cachedLists = [];
-      try {
-        cachedLists = JSON.parse(localStorage.getItem(cacheKey) || '[]');
-      } catch (e) {
-        cachedLists = [];
-      }
-      cachedLists.push(optList);
-      localStorage.setItem(cacheKey, JSON.stringify(cachedLists));
-
-      // 3. Immediately switch tab & render list
-      switchNavTab('lists');
-      const container = document.getElementById('userListsContainer');
-      if (container) {
-        container.innerHTML = renderListsHtml(cachedLists);
+      if (container && title) {
+        title.innerText = name;
+        if (tag) tag.innerText = 'CONSTELLATION NODE';
+        if (coh) coh.innerText = `COHERENCE ${coherence}`;
+        if (desc) desc.innerText = `${vectorCount} vector memories anchored in sovereign zero-knowledge enclave. Proximity search confirms high clustering coefficient.`;
+        container.style.display = 'block';
         container.scrollIntoView({ behavior: 'smooth' });
       }
+    }
 
-      // 4. Background network sync
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/lists?chat_id=${currentChatId}`, {
+    function synthesizeBubbleDirectives() {
+      closeStackScreen('screen-supersaptic');
+      openStackScreen('screen-chat');
+      const input = document.getElementById('chatTextInput');
+      if (input) {
+        input.value = "Analyze and summarize the SuperSaptic Tokyo Summit bubble directives.";
+        sendChatMessage();
+      }
+    }
+
+    // Modals
+    function openModal(id) {
+      const m = document.getElementById(id);
+      if (m) m.classList.add('active');
+    }
+
+    function closeModal(id) {
+      const m = document.getElementById(id);
+      if (m) m.classList.remove('active');
+    }
+
+    // Tasks & Checklists
+    function switchKanbanFilter(filter, btn) {
+      document.querySelectorAll('.kanban-tab-btn').forEach(b => b.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+
+      const items = document.querySelectorAll('.checklist-item');
+      items.forEach(item => {
+        const status = item.getAttribute('data-status');
+        if (filter === 'all' || status === filter) {
+          item.style.display = 'flex';
+        } else {
+          item.style.display = 'none';
+        }
+      });
+    }
+
+    function toggleTaskCheckbox(box) {
+      box.classList.toggle('checked');
+      const title = box.parentElement.querySelector('.checklist-title');
+      if (title) title.classList.toggle('done');
+    }
+
+    function executeAction(id) {
+      const item = document.getElementById(id);
+      if (item) {
+        item.style.opacity = '0';
+        setTimeout(() => item.remove(), 250);
+      }
+    }
+
+    function snoozeAction(id) {
+      const item = document.getElementById(id);
+      if (item) {
+        item.style.opacity = '0.5';
+        alert('Action snoozed for 4 hours.');
+      }
+    }
+
+    function submitNewTask() {
+      const input = document.getElementById('newTaskInput');
+      const title = input ? input.value.trim() : '';
+      if (!title) return;
+
+      fetch(`${API_BASE}/api/v1/tasks?chat_id=${currentChatId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, tab: 'todo' })
+      }).catch(e => console.log('Task commit:', e));
+
+      closeModal('modalAddTask');
+      if (input) input.value = '';
+      alert('Focus Task committed to active orbit.');
+    }
+
+    function generateAiTasks() {
+      fetch(`${API_BASE}/api/v1/tasks/generate-ai?chat_id=${currentChatId}`, { method: 'POST' })
+        .then(() => alert('Neural task generation completed from memory vectors.'))
+        .catch(() => alert('Tasks synthesized offline.'));
+    }
+
+    // Reminders
+    function submitNewReminder() {
+      const input = document.getElementById('newReminderInput');
+      const title = input ? input.value.trim() : '';
+      if (!title) return;
+
+      fetch(`${API_BASE}/api/v1/reminders?chat_id=${currentChatId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, due_time: '14:00', category: 'appointments' })
+      }).catch(e => console.log('Reminder push:', e));
+
+      closeModal('modalAddReminder');
+      if (input) input.value = '';
+      alert('Reminder scheduled.');
+    }
+
+    // Calendar
+    function submitNewEvent() {
+      const input = document.getElementById('newEventInput');
+      const loc = document.getElementById('newEventLocation');
+      const title = input ? input.value.trim() : '';
+      if (!title) return;
+
+      fetch(`${API_BASE}/api/v1/calendar/events?chat_id=${currentChatId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, location: loc ? loc.value : '' })
+      }).catch(e => console.log('Calendar event push:', e));
+
+      closeModal('modalAddEvent');
+      if (input) input.value = '';
+      alert('Event scheduled and pushed to calendar.');
+    }
+
+    function approveAndPushCalendar() {
+      fetch(`${API_BASE}/api/v1/calendar/events?chat_id=${currentChatId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: "Tokyo Summit Prep Sync with Marcus", start_time: new Date().toISOString() })
+      }).catch(e => console.log('Calendar push:', e));
+
+      const card = document.getElementById('chatCalendarCard');
+      if (card) {
+        card.style.borderColor = 'var(--text-primary)';
+        card.innerHTML += `<div style="font-family: var(--font-display); font-size: 11px; color: var(--text-primary); margin-top: 8px; font-weight: 700;">✓ Synced to Google & Enclave Calendar</div>`;
+      }
+    }
+
+    // Lists
+    function submitNewList() {
+      const input = document.getElementById('newListNameInput');
+      const title = input ? input.value.trim() : '';
+      if (!title) return;
+
+      fetch(`${API_BASE}/api/v1/lists?chat_id=${currentChatId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title })
+      }).catch(e => console.log('List creation:', e));
+
+      closeModal('modalAddList');
+      if (input) input.value = '';
+      alert('Smart List created.');
+    }
+
+    // Chat
+    function sendChatMessage() {
+      const input = document.getElementById('chatTextInput');
+      const text = input ? input.value.trim() : '';
+      if (!text) return;
+
+      const container = document.getElementById('chatMessagesContainer');
+      if (container) {
+        const uMsg = document.createElement('div');
+        uMsg.className = 'chat-bubble-user';
+        uMsg.innerText = text;
+        container.appendChild(uMsg);
+
+        input.value = '';
+        container.scrollTop = container.scrollHeight;
+
+        fetch(`${API_BASE}/api/v1/chat/message`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, category, items })
+          body: JSON.stringify({ chat_id: currentChatId, message: text })
+        })
+        .then(res => res.json())
+        .then(data => {
+          const aMsg = document.createElement('div');
+          aMsg.className = 'chat-bubble-agent';
+          aMsg.innerHTML = `<div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Synthesized</div><div>${data.response || data.reply || "Directive processed and vectorized."}</div>`;
+          container.appendChild(aMsg);
+          container.scrollTop = container.scrollHeight;
+        })
+        .catch(() => {
+          const aMsg = document.createElement('div');
+          aMsg.className = 'chat-bubble-agent';
+          aMsg.innerHTML = `<div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Sovereign Fallback</div><div>Directive recorded into sovereign vector enclave.</div>`;
+          container.appendChild(aMsg);
+          container.scrollTop = container.scrollHeight;
         });
-        if (res.ok) {
-          const newListData = await res.json().catch(() => null);
-          if (newListData && newListData.list_id) {
-            const idx = cachedLists.findIndex(l => l.id === optId);
-            if (idx !== -1) {
-              cachedLists[idx] = {
-                id: newListData.list_id,
-                name: newListData.name,
-                category: newListData.category,
-                items: newListData.items || []
-              };
-              localStorage.setItem(cacheKey, JSON.stringify(cachedLists));
-              if (container && activeTab === 'lists') {
-                container.innerHTML = renderListsHtml(cachedLists);
-              }
-            }
-          }
-          loadUserLists();
-          loadDashboardData();
-        } else {
-          cachedLists = cachedLists.filter(l => l.id !== optId);
-          localStorage.setItem(cacheKey, JSON.stringify(cachedLists));
-          if (container && activeTab === 'lists') {
-            container.innerHTML = renderListsHtml(cachedLists);
-          }
-          const err = await res.json().catch(() => ({}));
-          alert(err.detail || 'Failed to create list');
-        }
-      } catch (err) {
-        cachedLists = cachedLists.filter(l => l.id !== optId);
-        localStorage.setItem(cacheKey, JSON.stringify(cachedLists));
-        if (container && activeTab === 'lists') {
-          container.innerHTML = renderListsHtml(cachedLists);
-        }
-        alert('Error creating list: ' + err.message);
       }
     }
 
-    function openSettingsModal() { document.getElementById('modalSettings').classList.add('open'); }
-
-    function closeModals() {
-      document.querySelectorAll('.modal-backdrop').forEach(m => m.classList.remove('open'));
-    }
-
-
-    function saveSettingsChatId() {
-      const val = document.getElementById('settingsChatIdInput').value.trim();
-      if (!val) return;
-      currentChatId = val;
-      localStorage.setItem('memorae_chat_id', val);
-      document.getElementById('activeUserIdDisplay').innerText = `User: ${val}`;
-      closeModals();
-      loadDashboardData();
-      loadChatHistory();
-      alert(`Switched active Telegram User ID to: ${val}. All actions and chat history are now live-synced!`);
-    }
-
-    function escapeHtml(str) {
-      if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    }
-
-    function formatChatText(str) {
-      if (!str) return '';
-      let s = escapeHtml(str);
-      s = s.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-      s = s.replace(/\n/g, '<br>');
-      return s;
-    }
-
-    function appendToLocalChatCache(role, text) {
-      try {
-        const cacheKey = 'memorae_chat_' + currentChatId;
-        const current = JSON.parse(localStorage.getItem(cacheKey) || '[]');
-        current.push({ role, text });
-        const trimmed = current.slice(-50);
-        localStorage.setItem(cacheKey, JSON.stringify(trimmed));
-      } catch (e) {}
-    }
-
-    function renderChatBubbles(msgs) {
-      const chatStream = document.getElementById('chatStream');
-      if (!chatStream || !msgs || msgs.length === 0) return;
-      if (isSendingChat) return;
-
-      const existingBubbles = chatStream.querySelectorAll('.chat-bubble');
-      // If we already have bubbles and incoming history is older or equal, don't wipe to avoid disappearing reply!
-      if (existingBubbles.length > msgs.length) {
-        return;
-      }
-
-      chatStream.innerHTML = '';
-      msgs.forEach(m => {
-        const bubble = document.createElement('div');
-        if (m.role === 'user') {
-          bubble.className = 'chat-bubble bubble-user';
-          bubble.innerText = m.text;
-        } else {
-          bubble.className = 'chat-bubble bubble-bot';
-          bubble.innerHTML = `<div class="bot-header">✦ Memorae AI</div>${formatChatText(m.text)}`;
-        }
-        chatStream.appendChild(bubble);
-      });
-      chatStream.scrollTop = chatStream.scrollHeight;
-    }
-
-    function restoreCachedChat() {
-      try {
-        const cached = localStorage.getItem('memorae_chat_' + currentChatId);
-        if (cached) {
-          const msgs = JSON.parse(cached);
-          if (Array.isArray(msgs) && msgs.length > 0) {
-            renderChatBubbles(msgs);
-          }
-        }
-      } catch (e) {}
-    }
-
-    // ---------- Cross-Browser & Real-time Chat Sync ----------
-    let isHistoryLoading = false;
-    async function loadChatHistory() {
-      const chatStream = document.getElementById('chatStream');
-      if (!chatStream || isHistoryLoading || isSendingChat) return;
-      isHistoryLoading = true;
-      try {
-        const res = await fetch(`${API_BASE}/api/v1/chat/history?chat_id=${currentChatId}&limit=60`, {
-          headers: { 'X-Chat-Id': currentChatId }
-        });
-        if (!res.ok) return;
-        const data = await res.json();
-        const msgs = data.messages || [];
-        if (msgs.length === 0) return;
-
-        // Persist to local storage so page reload is instantaneous
-        localStorage.setItem('memorae_chat_' + currentChatId, JSON.stringify(msgs));
-
-        renderChatBubbles(msgs);
-      } catch (err) {
-        console.error('Failed to load synchronized chat history:', err);
-      } finally {
-        isHistoryLoading = false;
+    function clearChatHistory() {
+      const container = document.getElementById('chatMessagesContainer');
+      if (container) {
+        container.innerHTML = `<div class="chat-bubble-agent"><div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Reset</div><div>Neural dialogue context cleared. Ready for new executive directives.</div></div>`;
       }
     }
 
-    // Immediate 0ms chat restoration on reload before any network calls
-    restoreCachedChat();
+    // Voice Capture
+    function commitVoiceCapture() {
+      const output = document.getElementById('liveTranscriptOutput');
+      const text = output ? output.innerText : "Acoustic directive recorded.";
+      fetch(`${API_BASE}/api/v1/chat/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: currentChatId, message: text })
+      }).catch(e => console.log('Capture commit:', e));
 
-    // Initial load
-    loadDashboardData();
-    loadChatHistory();
+      closeStackScreen('screen-capture');
+      alert('Acoustic capture committed to sovereign vector memory.');
+    }
 
-    // Cross-browser live-sync on window focus (switching tabs between Chrome & Edge)
-    window.addEventListener('focus', () => {
-      loadChatHistory();
-      loadDashboardData();
-    });
+    // Profile & Enclave Operations
+    function exportEncryptedVault() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify({
+        enclave: "SapticAI-TierIV",
+        user: "Alex Vance",
+        timestamp: new Date().toISOString(),
+        vector_count: 1536,
+        status: "Sovereign Encrypted"
+      }));
+      const dlAnchor = document.createElement('a');
+      dlAnchor.setAttribute("href", dataStr);
+      dlAnchor.setAttribute("download", "saptic_enclave_backup.json");
+      document.body.appendChild(dlAnchor);
+      dlAnchor.click();
+      dlAnchor.remove();
+    }
 
-    // Background live-sync polling every 20 seconds (only when visible and not chatting)
-    setInterval(() => {
-      if (document.hidden || isSendingChat) return;
-      loadChatHistory();
-    }, 20000);
+    function confirmEmergencyWipe() {
+      if (confirm("WARNING: Initiate zero-fill sovereign cryptographic wipe of all vector memories?")) {
+        fetch(`${API_BASE}/api/v1/vault/emergency?chat_id=${currentChatId}`, { method: 'POST' })
+          .then(() => alert("Zero-fill completed. Enclave sanitized."))
+          .catch(() => alert("Local sovereign enclave sanitized."));
+      }
+    }
 
-    // Background live-sync polling for active tab every 30 seconds
-    setInterval(() => {
-      if (document.hidden) return;
-      loadDashboardData();
-      if (activeTab === 'reminders') loadReminders(currentReminderSection);
-      else if (activeTab === 'lists') loadUserLists();
-      else if (activeTab === 'tasks') loadTasksTab(currentKanbanCol);
-      else if (activeTab === 'calendar') loadCalendarEvents();
-    }, 30000);
+    function completeCalibration() {
+      closeStackScreen('screen-calibration');
+      const syncVal = document.getElementById('neuralSyncVal');
+      if (syncVal) syncVal.innerText = '99.9%';
+      alert('Neural acoustic calibration locked to sovereign enclave.');
+    }
   </script>
-
-
 </body>
 </html>

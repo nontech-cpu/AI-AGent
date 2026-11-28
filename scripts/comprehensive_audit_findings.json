@@ -1,0 +1,2285 @@
+{
+  "summary": {
+    "total_python_files": 199,
+    "total_config_files": 72,
+    "files_with_findings": 57,
+    "total_regex_occurrences": 238,
+    "total_hardcoded_data_structures": 59,
+    "total_hardcoded_if_branches": 37
+  },
+  "findings": {
+    "api_v1.py": [
+      {
+        "category": "regex",
+        "line": 2108,
+        "snippet": "norm_local = re.sub(r\"^[\u23f0\u23f3\u25b6\ud83d\udd14\ud83d\udcc5\\s]+\", \"\", str(r_title)).strip().lower()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 2110,
+        "snippet": "norm_local in re.sub(r\"^[\u23f0\u23f3\u25b6\ud83d\udd14\ud83d\udcc5\\s]+\", \"\", str(e.get(\"title\", \"\"))).strip().lower()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1384,
+        "scope": "get_morning_briefing",
+        "name": "travel_checklist",
+        "size": 0,
+        "snippet": "travel_checklist = []"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1387,
+        "scope": "get_morning_briefing",
+        "name": "travel_checklist",
+        "size": 5,
+        "snippet": "travel_checklist = [\"Aadhaar Card\", \"Passport / Photo ID\", \"Boarding Pass / Flight Ticket\", \"Phone Charger\", \"Wallet & Cards\"]"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 2352,
+        "scope": "generate_tasks_with_ai",
+        "name": "fallback",
+        "size": 3,
+        "snippet": "fallback = ["
+      }
+    ],
+    "browser_agent.py": [
+      {
+        "category": "regex",
+        "line": 62,
+        "snippet": "clean_text = re.sub(r'\\\\s+', ' ', body_text).strip()[:4000]",
+        "detail": "re.sub"
+      }
+    ],
+    "email_intelligence.py": [
+      {
+        "category": "regex",
+        "line": 17,
+        "snippet": "MEET_LINK_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 26,
+        "snippet": "PNR_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 32,
+        "snippet": "AMOUNT_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 39,
+        "snippet": "DUE_DATE_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 47,
+        "snippet": "DELIVERY_OTP_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 54,
+        "snippet": "PROMOTIONAL_REGEX = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 106,
+        "snippet": "comp_m = re.search(r\"(?:interview\\s+(?:with|at)|invitation\\s+from|hiring\\s+team\\s+at)\\s+([A-Za-z0-9\\s&]+?)(?=\\s+for|\\s+on|\\s*[-|:]|$)\", subject, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 115,
+        "snippet": "dt_m = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 152,
+        "snippet": "route_m = re.search(r\"([A-Za-z\\s]+?)\\s*(?:to|->|\u2013|-)\\s*([A-Za-z\\s]+?)(?=\\s+on|\\s+dated|\\s+flight|\\s+train|\\s*,|\\.|$)\", body, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 222,
+        "snippet": "doc_name_m = re.search(r\"\\[attached document:\\s*([^\\]]+)\\]\", combined_lower)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 273,
+        "snippet": "cancel_m = re.search(r'https?://[^\\s<>\"]+(?:cancel|manage|subscription|billing|account)[^\\s<>\"]*', combined, re.I)",
+        "detail": "re.search"
+      }
+    ],
+    "github_auth.py": [
+      {
+        "category": "hardcoded_if_branch",
+        "line": 46,
+        "scope": "clean_public_base_url",
+        "condition": "not raw.startswith(('http://', 'https://'))",
+        "snippet": "if not raw.startswith((\"http://\", \"https://\")):"
+      }
+    ],
+    "google_auth.py": [
+      {
+        "category": "hardcoded_if_branch",
+        "line": 48,
+        "scope": "clean_public_base_url",
+        "condition": "not raw.startswith(('http://', 'https://'))",
+        "snippet": "if not raw.startswith((\"http://\", \"https://\")):"
+      }
+    ],
+    "google_services.py": [
+      {
+        "category": "regex",
+        "line": 437,
+        "snippet": "digits = re.sub(r\"[^\\d:]\", \"\", clean_t).split(\":\")",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 615,
+        "snippet": "return re.sub(r\"\\s+\", \" \", plain_text).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 617,
+        "snippet": "html = re.sub(r\"(?is)<(style|script).*?</\\1>\", \" \", html_text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 618,
+        "snippet": "return re.sub(r\"\\s+\", \" \", re.sub(r\"(?s)<[^>]+>\", \" \", html)).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 618,
+        "snippet": "return re.sub(r\"\\s+\", \" \", re.sub(r\"(?s)<[^>]+>\", \" \", html)).strip()",
+        "detail": "re.sub"
+      }
+    ],
+    "heartbeat.py": [
+      {
+        "category": "regex",
+        "line": 185,
+        "snippet": "m = re.search(r\"daily recurring reminder:\\s*(.+?)\\s+at\\s+(\\d{1,2}:\\d{2}\\s*(?:AM|PM|am|pm)?)\", rule_str, re.IGNORECASE)",
+        "detail": "re.search"
+      }
+    ],
+    "inbox.py": [
+      {
+        "category": "regex",
+        "line": 26,
+        "snippet": "html = re.sub(r\"(?is)<(style|script).*?</\\1>\", \" \", html)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 27,
+        "snippet": "return re.sub(r\"(?s)<[^>]+>\", \" \", html)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 43,
+        "snippet": "return re.sub(r\"\\s+\", \" \", text).strip()[:MAX_BODY]",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 79,
+        "snippet": "re.search(r\"\\bdmarc=pass\\b\", auth)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 86,
+        "snippet": "re.search(r\"\\bdkim=pass\\b\", auth)",
+        "detail": "re.search"
+      }
+    ],
+    "integrations.py": [
+      {
+        "category": "regex",
+        "line": 59,
+        "snippet": "pattern = re.compile(r'(\\[.+?\\]\\(https?://[^\\s\\)]+\\)|\\*\\*.+?\\*\\*|`[^`]+`|\\*[^\\*]+?\\*)')",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 66,
+        "snippet": "link_m = re.match(r'^\\[(.+?)\\]\\((https?://[^\\s\\)]+)\\)$', t)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 239,
+        "snippet": "if cells and all(re.match(r'^:?-+:?$', c) for c in cells):",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 304,
+        "snippet": "if re.match(r\"^(heading|title)\\s*:\\s*\", line, re.I):",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 305,
+        "snippet": "head_text = re.sub(r\"^(heading|title)\\s*:\\s*\", \"\", line, flags=re.I).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 315,
+        "snippet": "bold_line_match = re.match(r\"^\\*\\*(.+?)\\*\\*$\", line)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 318,
+        "snippet": "if len(inner) < 120 and (not inner.endswith(\".\") or re.match(r\"^\\d+[\\.\\)]\", inner)):",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 319,
+        "snippet": "b_type = \"heading_2\" if re.match(r\"^\\d+[\\.\\)]\", inner) else \"heading_1\"",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 330,
+        "snippet": "clean_item = re.sub(r\"^[-*\u2022\u25e6]\\s*\", \"\", line).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 340,
+        "snippet": "if re.match(r\"^\\d+(?:\\\\\\.|\\.)\\s+\", line):",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 341,
+        "snippet": "clean_num = re.sub(r\"^\\d+(?:\\\\\\.|\\.)\\s+\", \"\", line).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 630,
+        "snippet": "id_match = re.search(r'([0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}|[0-9a-fA-F]{32})', query_str)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 825,
+        "snippet": "match = re.search(uuid_pattern, target)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 914,
+        "snippet": "match = re.search(uuid_pattern, target)",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 24,
+        "scope": "validate_notion_token",
+        "condition": "not (clean_token.startswith('secret_') or clean_token.startswith('ntn_'))",
+        "snippet": "if not (clean_token.startswith(\"secret_\") or clean_token.startswith(\"ntn_\")):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 122,
+        "scope": "module",
+        "name": "NOTION_LANG_ALIASES",
+        "size": 29,
+        "snippet": "NOTION_LANG_ALIASES = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 318,
+        "scope": "parse_content_to_notion_blocks",
+        "condition": "len(inner) < 120 and (not inner.endswith('.') or re.match('^\\\\d+[\\\\.\\\\)]', inner))",
+        "snippet": "if len(inner) < 120 and (not inner.endswith(\".\") or re.match(r\"^\\d+[\\.\\)]\", inner)):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 1079,
+        "scope": "list_github_repos",
+        "condition": "clean_user and 'github.com/' in clean_user",
+        "snippet": "if clean_user and \"github.com/\" in clean_user:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 1139,
+        "scope": "get_github_file",
+        "condition": "'/' not in clean_repo",
+        "snippet": "if \"/\" not in clean_repo:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 1152,
+        "scope": "get_github_file",
+        "condition": "'/' not in clean_repo",
+        "snippet": "if \"/\" not in clean_repo:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 1277,
+        "scope": "update_github_file",
+        "condition": "'/' not in clean_repo",
+        "snippet": "if \"/\" not in clean_repo:"
+      }
+    ],
+    "lang.py": [
+      {
+        "category": "regex",
+        "line": 12,
+        "snippet": "(\"Hindi (written in Devanagari script)\", re.compile(r\"[\\u0900-\\u097F]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 13,
+        "snippet": "(\"Malayalam\", re.compile(r\"[\\u0D00-\\u0D7F]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 14,
+        "snippet": "(\"Tamil\", re.compile(r\"[\\u0B80-\\u0BFF]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 15,
+        "snippet": "(\"Telugu\", re.compile(r\"[\\u0C00-\\u0C7F]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 16,
+        "snippet": "(\"Kannada\", re.compile(r\"[\\u0C80-\\u0CFF]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 17,
+        "snippet": "(\"Bengali\", re.compile(r\"[\\u0980-\\u09FF]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 18,
+        "snippet": "(\"Gujarati\", re.compile(r\"[\\u0A80-\\u0AFF]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 19,
+        "snippet": "(\"Punjabi\", re.compile(r\"[\\u0A00-\\u0A7F]\")),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 41,
+        "snippet": "has_devanagari = bool(re.search(r\"[\\u0900-\\u097F]\", message))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 49,
+        "snippet": "tokens = set(re.findall(r\"[a-zA-Z]+\", message.lower()))",
+        "detail": "re.findall"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 23,
+        "scope": "module",
+        "name": "HINGLISH_WORDS",
+        "size": 62,
+        "snippet": "HINGLISH_WORDS = {"
+      }
+    ],
+    "main.py": [
+      {
+        "category": "regex",
+        "line": 90,
+        "snippet": "EMAIL_FIND = re.compile(r\"[^\\s@<>()]+@[^\\s@<>()]+\\.[^\\s@<>()]+\")",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 91,
+        "snippet": "EMAIL_OK = re.compile(r\"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$\")",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 94,
+        "snippet": "GOOGLE_CONNECT_RE = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 263,
+        "snippet": "s = re.sub(r\"</?(?:b|strong)>\", \"\", s, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 264,
+        "snippet": "s = re.sub(r\"</?(?:i|em)>\", \"\", s, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 265,
+        "snippet": "s = re.sub(r\"</?code>\", \"\", s, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 266,
+        "snippet": "s = re.sub(r\"</?pre>\", \"\", s, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 267,
+        "snippet": "s = re.sub(r\"<br\\s*/?>\", \"\\n\", s, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 268,
+        "snippet": "s = re.sub(r\"<[^>]+>\", \"\", s)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 277,
+        "snippet": "s = re.sub(r\"```(?:[a-zA-Z0-9_\\-\\+]+)?\\n?(.*?)```\", r\"<pre>\\1</pre>\", s, flags=re.DOTALL)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 278,
+        "snippet": "s = re.sub(r\"`([^`\\n]+)`\", r\"<code>\\1</code>\", s)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 279,
+        "snippet": "s = re.sub(r\"\\*\\*(.+?)\\*\\*\", r\"<b>\\1</b>\", s, flags=re.DOTALL)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 280,
+        "snippet": "s = re.sub(r\"(?<!\\w)\\*(.+?)\\*(?!\\w)\", r\"<i>\\1</i>\", s, flags=re.DOTALL)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 281,
+        "snippet": "s = re.sub(r\"(?<!\\w)_(.+?)_(?!\\w)\", r\"<i>\\1</i>\", s, flags=re.DOTALL)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 288,
+        "snippet": "s = re.sub(r\"\\*\\*(.+?)\\*\\*\", r\"\\1\", text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 289,
+        "snippet": "s = re.sub(r\"(?<!\\w)\\*(.+?)\\*(?!\\w)\", r\"\\1\", text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 290,
+        "snippet": "s = re.sub(r\"`([^`]+)`\", r\"\\1\", text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 485,
+        "snippet": "words = re.findall(r\"[a-zA-Z]{3,}\", text_low)",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 697,
+        "snippet": "is_free_query = bool(re.search(r\"\\b(free|khali|available|busy|vyast|schedule kya|kya plan|koi kaam)\\b\", query_text, re.I))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 734,
+        "snippet": "m_t = re.search(r\"\\b(\\d{1,2})\\s*(?:bje|baje|pm|am)?\\b\", query_text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 778,
+        "snippet": "rows = [row for row in rows if row[2] == \"appointments\" and re.search(r\"meeting|metting|meetting|meetng|appointment|call\", str(row[3]), re.I)]",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 905,
+        "snippet": "safe_fname = re.sub(r'[^a-zA-Z0-9_-]', '_', title.strip())[:30] + \".pdf\"",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 981,
+        "snippet": "gh_url_match = re.search(r\"github\\.com/([a-zA-Z0-9_\\-]+)\", text)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1101,
+        "snippet": "rel_m = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1107,
+        "snippet": "rel_m2 = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1122,
+        "snippet": "bday_m = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1374,
+        "snippet": "is_ticket = bool(re.search(r'\\b(flight|ticket|boarding\\s*pass|pnr|reservation|hotel|airline|indigo|air\\s*india|vistara|spicejet|train|irctc|medium\\s*ticket)\\b',",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1597,
+        "snippet": "clean_a = re.sub(r\"[^\\d.]\", \"\", str(amount_val))",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 1803,
+        "snippet": "CONFIRM_PREFIX_RE = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 1808,
+        "snippet": "REJECT_PREFIX_RE = re.compile(",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 1830,
+        "snippet": "if re.search(r'\\b(\\d{1,2}(:\\d{2})?\\s*(baje|bje|pm|am)|\\d{1,2}:\\d{2}|meeting|reminder)\\b', remainder, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1840,
+        "snippet": "rem_clean = re.sub(r'^(kar\\s*do|kardo|kr\\s*do|krdo|bhai|please)\\s*(?:aur|and|,|-)?\\s*', '', rem_clean, flags=re.I).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 1843,
+        "snippet": "if re.search(r'\\b(\\d{1,2}(:\\d{2})?\\s*(baje|bje|pm|am)|\\d{1,2}:\\d{2}|meeting|reminder|call|event|schedule|rkh|rakh|bana|set|dikha|bata|email|drive)\\b', rem_clean",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2149,
+        "snippet": "low = re.sub(rf\"(^|\\s){re.escape(word)}\\s*(baje|bje|bajey|bajay|\u092c\u091c\u0947|o\\'?clock|am|pm|pr|par|pe|ko)?(\\s|$)\", rf\"\\g<1>{digit} \\g<2>\\g<3>\", low, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 2153,
+        "snippet": "for m in re.finditer(r\"(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)\", low):",
+        "detail": "re.finditer"
+      },
+      {
+        "category": "regex",
+        "line": 2155,
+        "snippet": "masked = re.sub(r\"(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)\", \" \", low)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 2156,
+        "snippet": "for m in re.finditer(r\"(?<!\\d)(1[0-2]|0?[1-9])\\s*(am|pm|baje|bje|bajay|bajey|\u092c\u091c\u0947|\u092c\u091c\u0947\u0935\u093e\u0932\u0940|\u0935\u093e\u0932\u0940|\u0935\u093e\u0932\u0947|\u0935\u093e\u0932\u093e|o'clock|oclock)(?:\\b|\\s|$)\", masked):",
+        "detail": "re.finditer"
+      },
+      {
+        "category": "regex",
+        "line": 2160,
+        "snippet": "elif re.search(r\"\\b(pm|shaam|sham|evening|raat|dopahar)\\b|\u0936\u093e\u092e|\u0930\u093e\u0924|\u0926\u094b\u092a\u0939\u0930\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2162,
+        "snippet": "elif re.search(r\"\\b(am|subah|subha|morning)\\b|\u0938\u0941\u092c\u0939\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2168,
+        "snippet": "for m in re.finditer(r\"(?<!\\d)(1[3-9]|2[0-3])\\s*(?:wale|waale|vala|wala|\u0935\u093e\u0932\u0940|\u0935\u093e\u0932\u0947|\u0935\u093e\u0932\u093e|baje|bje|\u092c\u091c\u0947)?(?:\\b|\\s|$)\", masked):",
+        "detail": "re.finditer"
+      },
+      {
+        "category": "regex",
+        "line": 2171,
+        "snippet": "for m in re.finditer(r\"(?<!\\d)(1[0-2]|0?[1-9])\\s*(?:wale|waale|vala|wala|\u0935\u093e\u0932\u0940|\u0935\u093e\u0932\u0947|\u0935\u093e\u0932\u093e)(?:\\b|\\s|$)\", masked):",
+        "detail": "re.finditer"
+      },
+      {
+        "category": "regex",
+        "line": 2173,
+        "snippet": "if re.search(r\"\\b(pm|shaam|sham|evening|raat|dopahar)\\b|\u0936\u093e\u092e|\u0930\u093e\u0924|\u0926\u094b\u092a\u0939\u0930\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2175,
+        "snippet": "elif re.search(r\"\\b(am|subah|morning)\\b|\u0938\u0941\u092c\u0939\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2185,
+        "snippet": "if not re.search(r\"(before|pehle|pahle|se pehle|ke pehle|ke phele)\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2218,
+        "snippet": "title_search = re.sub(",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 2304,
+        "snippet": "if re.search(r\"\\b(cancel|cancel karo|rehne do|nahi|no)\\b\", clean.lower()):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2794,
+        "snippet": "is_otp_attempt = bool(re.search(r'\\b\\d{4,8}\\b', clean) or re.search(r'\\b(code|otp|pin|verification)\\b', clean_lower))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2794,
+        "snippet": "is_otp_attempt = bool(re.search(r'\\b\\d{4,8}\\b', clean) or re.search(r'\\b(code|otp|pin|verification)\\b', clean_lower))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2946,
+        "snippet": "if len(clean) < 60 and re.search(r\"\\b(no|cancel|cancel karo|rehne do|nahi|nahin|chhoro|mat karo)\\b|\u0930\u0926\u094d\u0926|\u092e\u0924 \u0915\u0930\u094b\", clean, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3021,
+        "snippet": "if len(clean) < 60 and re.search(r\"\\b(no|cancel|cancel karo|rehne do|nahi|nahin|chhoro|mat karo)\\b|\u0930\u0926\u094d\u0926|\u092e\u0924 \u0915\u0930\u094b\", clean, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3312,
+        "snippet": "if re.search(r\"\\b(plate|agenda|today\\'s reminders|aaj ke reminders)\\b\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3314,
+        "snippet": "if re.search(r\"\\b(bill|bijli|electricity|water|wifi)\\b.*\\d+\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3316,
+        "snippet": "if re.search(r\"\\b(excel|csv|sheet|spreadsheet)\\b\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3318,
+        "snippet": "if re.search(r\"\\b(bna|bnaa|banao|bana do|bhej|bhejo|create|make|export|download|give)\\b\", low) and re.search(r\"\\b(file|document|csv|excel|sheet)\\b\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3318,
+        "snippet": "if re.search(r\"\\b(bna|bnaa|banao|bana do|bhej|bhejo|create|make|export|download|give)\\b\", low) and re.search(r\"\\b(file|document|csv|excel|sheet)\\b\", low):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3323,
+        "snippet": "doc_kw = re.search(r\"\\b(pdf|report|doc|document|file|attachment|page|points|point|takeaways|summary|summarize|explain)\\b|\u0930\u093f\u092a\u094b\u0930\u094d\u091f|\u092a\u0940\u0921\u0940\u090f\u092b|\u0921\u0949\u0915\u094d\u092f\u0942\u092e\u0947\u0902\u091f|\u092b\u093c\u093e\u0907\u0932|\u092a\u0949\u0907\u0902\u091f\u094d\u0938",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3324,
+        "snippet": "ref_kw = re.search(r\"(is\\s*me\\s*se|isme\\s*se|ismein\\s*se|us\\s*me\\s*se|usme\\s*se|usmein\\s*se|upar\\s*wali|upar\\s*jo|upar\\s*bheja|pehle\\s*bheja|iski|iske|iska|iss\\",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 3325,
+        "snippet": "clean_fname = re.sub(r\"\\.[a-zA-Z0-9]+$\", \"\", doc[\"filename\"]).strip().lower()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 453,
+        "scope": "module",
+        "name": "WEEKDAY_ALIASES",
+        "size": 7,
+        "snippet": "WEEKDAY_ALIASES = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1813,
+        "scope": "module",
+        "name": "FILLER_WORDS",
+        "size": 19,
+        "snippet": "FILLER_WORDS = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 2954,
+        "scope": "handle_user_text",
+        "condition": "is_context_q and (not any((w in clean_low for w in ('baje', 'pm', 'am', 'today', 'tomorrow', 'kal', 'aaj', 'parso'))))",
+        "snippet": "if is_context_q and not any(w in clean_low for w in (\"baje\", \"pm\", \"am\", \"today\", \"tomorrow\", \"kal\", \"aaj\", \"parso\")):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 2972,
+        "scope": "handle_user_text",
+        "condition": "not parsed and any((w in clean_low for w in ('shaam', 'sham', 'evening')))",
+        "snippet": "if not parsed and any(w in clean_low for w in (\"shaam\", \"sham\", \"evening\")):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 3320,
+        "scope": "is_recent_document_query",
+        "condition": "doc.get('filename') == 'Photo' and (not any((w in low for w in ('photo', 'tasveer', 'image', 'pic', 'picture'))))",
+        "snippet": "if doc.get(\"filename\") == \"Photo\" and not any(w in low for w in (\"photo\", \"tasveer\", \"image\", \"pic\", \"picture\")):"
+      }
+    ],
+    "morning_briefing.py": [
+      {
+        "category": "regex",
+        "line": 114,
+        "snippet": "date_m = re.search(r\"date\\s*[:\\-#]?\\s*([^|]+)\", f_text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 122,
+        "snippet": "carrier_m = re.search(r\"(?:booking/ticket|ticket|provider)\\s*[:\\-#]?\\s*([^|]+)\", f_text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 123,
+        "snippet": "route_m = re.search(r\"route\\s*[:\\-#]?\\s*([^|]+)\", f_text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 124,
+        "snippet": "pnr_m = re.search(r\"pnr\\s*[:\\-#]?\\s*([a-zA-Z0-9]+)\", f_text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 548,
+        "scope": "morning_briefing_job",
+        "condition": "cid and (not str(cid).startswith('998877'))",
+        "snippet": "if cid and not str(cid).startswith(\"998877\"):"
+      }
+    ],
+    "nlu.py": [
+      {
+        "category": "regex",
+        "line": 36,
+        "snippet": "return re.findall(r\"[a-zA-Z]+|\\d+\", text.lower())",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 50,
+        "snippet": "hindi_tokens = set(re.findall(r\"[\\u0900-\\u097F]+\", low))",
+        "detail": "re.findall"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 15,
+        "scope": "module",
+        "name": "PERSONA_WORDS",
+        "size": 5,
+        "snippet": "PERSONA_WORDS = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 39,
+        "scope": "module",
+        "name": "HINDI_YES",
+        "size": 12,
+        "snippet": "HINDI_YES = {\"\u0939\u093e\u0901\", \"\u0939\u093e\u0902\", \"\u0939\u093e\u0901\u091c\u0940\", \"\u0939\u093e\u0901 \u091c\u0940\", \"\u091c\u0940\", \"\u091c\u0940 \u0939\u093e\u0901\", \"\u092c\u093f\u0932\u094d\u0915\u0941\u0932\", \"\u0938\u0939\u0940\", \"\u0920\u0940\u0915\", \"\u091c\u093c\u0930\u0942\u0930\", \"\u0915\u0930 \u0926\u094b\", \"\u0930\u0916 \u0926\u094b\"}"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 40,
+        "scope": "module",
+        "name": "HINDI_NO",
+        "size": 6,
+        "snippet": "HINDI_NO = {\"\u0928\u0939\u0940\u0902\", \"\u0928\u093e\", \"\u092e\u0924\", \"\u092e\u0924 \u0915\u0930\u094b\", \"\u0930\u0926\u094d\u0926\", \"\u0915\u0948\u0902\u0938\u093f\u0932\"}"
+      }
+    ],
+    "notion_auth.py": [
+      {
+        "category": "hardcoded_if_branch",
+        "line": 42,
+        "scope": "clean_public_base_url",
+        "condition": "not raw.startswith(('http://', 'https://'))",
+        "snippet": "if not raw.startswith((\"http://\", \"https://\")):"
+      }
+    ],
+    "timing.py": [
+      {
+        "category": "regex",
+        "line": 49,
+        "snippet": "low = re.sub(rf\"(^|\\s){re.escape(word)}\\s*(baje|bje|bajey|bajay|\u092c\u091c\u0947|o\\'?clock|am|pm|pr|par|pe|ko)?(\\s|$)\", rf\"\\g<1>{digit} \\g<2>\\g<3>\", low, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 52,
+        "snippet": "time_text = re.sub(r\"\\b(?:aaj|today)\\s+\\d{1,2}(?:st|nd|rd|th)?\\s+ko\\b\", \" \", low)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 56,
+        "snippet": "trans_match = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 64,
+        "snippet": "match = re.search(",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 71,
+        "snippet": "explicit_tomorrow = bool(re.search(r\"\\b(tomorrow|tmrw|kal|\u0915\u0932)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 72,
+        "snippet": "explicit_parso = bool(re.search(r\"\\b(parso|day after tomorrow|\u092a\u0930\u0938\u094b\u0902)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 73,
+        "snippet": "explicit_today = bool(re.search(r\"\\b(today|aaj|\u0906\u091c)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 74,
+        "snippet": "has_period = bool(re.search(r\"\\b(shaam|sham|evening|dopahar|afternoon|subah|subha|morning|raat|night)\\b|\u0936\u093e\u092e|\u0926\u094b\u092a\u0939\u0930|\u0938\u0941\u092c\u0939|\u0930\u093e\u0924\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 81,
+        "snippet": "if re.search(pat, low, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 95,
+        "snippet": "is_pm_indicator = bool(re.search(r\"\\b(pm|shaam|sham|dopahar|evening|afternoon|raat|night)\\b|\u0936\u093e\u092e|\u0926\u094b\u092a\u0939\u0930|\u0930\u093e\u0924\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 96,
+        "snippet": "is_am_indicator = bool(re.search(r\"\\b(am|subah|subha|morning)\\b|\u0938\u0941\u092c\u0939\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 106,
+        "snippet": "explicit_tomorrow = bool(re.search(r\"\\b(tomorrow|tmrw|kal|\u0915\u0932)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 107,
+        "snippet": "explicit_parso = bool(re.search(r\"\\b(parso|day after tomorrow|\u092a\u0930\u0938\u094b\u0902)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 108,
+        "snippet": "explicit_today = bool(re.search(r\"\\b(today|aaj|\u0906\u091c)\\b\", low))",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 111,
+        "snippet": "if re.search(pat, low, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 22,
+        "scope": "module",
+        "name": "WEEKDAY_PATTERNS",
+        "size": 7,
+        "snippet": "WEEKDAY_PATTERNS = {"
+      }
+    ],
+    "utilities.py": [
+      {
+        "category": "regex",
+        "line": 66,
+        "snippet": "c = re.sub(r\"[^a-zA-Z\\s]\", \" \", raw_city)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 90,
+        "snippet": "parts = re.split(r\"\\s+to\\s+|\\s*-\\s*|\\s*,\\s*\", route, flags=re.I)",
+        "detail": "re.split"
+      },
+      {
+        "category": "regex",
+        "line": 248,
+        "snippet": "if re.search(r\"\\b\" + re.escape(alias) + r\"\\b\", low) or alias == low:",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 251,
+        "snippet": "clean = re.sub(r\"[^a-zA-Z]\", \"\", text).upper()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 265,
+        "snippet": "amt_cleaned = re.sub(r\"[^\\d\\.]\", \"\", amount)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 610,
+        "snippet": "perc_match = re.match(r\"^([\\d\\.]+)\\s*%\\s*(?:of\\s*)?([\\d\\.]+)$\", clean_expr, re.I)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 793,
+        "snippet": "titles = re.findall(r'<a rel=\"nofollow\" class=\"result__a\"[^>]*href=\"([^\"]*)\"[^>]*>(.*?)</a>', raw_html, re.DOTALL)",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 794,
+        "snippet": "snippets = re.findall(r'class=\"result__snippet\"[^>]*>(.*?)</a>', raw_html, re.DOTALL)",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 798,
+        "snippet": "m = re.search(r\"uddg=([^&]+)\", u)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 803,
+        "snippet": "t_clean = html.unescape(re.sub(r\"<[^>]+>\", \"\", t)).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 804,
+        "snippet": "s_clean = html.unescape(re.sub(r\"<[^>]+>\", \"\", s)).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 879,
+        "snippet": "title_match = re.search(r\"<title[^>]*>(.*?)</title>\", html_text, re.IGNORECASE | re.DOTALL)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 883,
+        "snippet": "cleaned = re.sub(r\"<(script|style|noscript|svg|nav|footer|header)[^>]*>.*?</\\1>\", \" \", html_text, flags=re.IGNORECASE | re.DOTALL)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 885,
+        "snippet": "text_only = re.sub(r\"<[^>]+>\", \" \", cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 889,
+        "snippet": "text_only = re.sub(r\"\\s+\", \" \", text_only).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 1078,
+        "snippet": "if all(re.match(r\"^:?-+:?$\", c) for c in cols if c):",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 1118,
+        "snippet": "res = re.sub(r\"^\\s*\\|?\\s*(?::?-+:?\\s*\\|)+\\s*$\", \"\", res, flags=re.MULTILINE)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 42,
+        "scope": "module",
+        "name": "CURRENCY_ALIASES",
+        "size": 40,
+        "snippet": "CURRENCY_ALIASES = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 138,
+        "scope": "get_weather",
+        "condition": "clean_city.startswith(noise)",
+        "snippet": "if clean_city.startswith(noise):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 332,
+        "scope": "module",
+        "name": "_FALLBACK_MARKET_DATA",
+        "size": 5,
+        "snippet": "_FALLBACK_MARKET_DATA = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 351,
+        "scope": "get_market_price",
+        "name": "supported_keywords",
+        "size": 12,
+        "snippet": "supported_keywords = (\"gold\", \"sona\", \"24k\", \"22k\", \"silver\", \"chandi\", \"bitcoin\", \"btc\", \"ethereum\", \"eth\", \"solana\", \"sol\")"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 352,
+        "scope": "get_market_price",
+        "condition": "not any((w in clean_item for w in supported_keywords))",
+        "snippet": "if not any(w in clean_item for w in supported_keywords):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 506,
+        "scope": "get_market_price",
+        "name": "supported_keywords",
+        "size": 12,
+        "snippet": "supported_keywords = (\"gold\", \"sona\", \"24k\", \"22k\", \"silver\", \"chandi\", \"bitcoin\", \"btc\", \"ethereum\", \"eth\", \"solana\", \"sol\")"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 507,
+        "scope": "get_market_price",
+        "condition": "not any((w in clean_item for w in supported_keywords))",
+        "snippet": "if not any(w in clean_item for w in supported_keywords):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 857,
+        "scope": "read_webpage",
+        "condition": "not (clean_url.startswith('http://') or clean_url.startswith('https://'))",
+        "snippet": "if not (clean_url.startswith(\"http://\") or clean_url.startswith(\"https://\")):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 999,
+        "scope": "find_nearby_places",
+        "name": "CITY_SPELL_MAP",
+        "size": 16,
+        "snippet": "CITY_SPELL_MAP = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 1058,
+        "scope": "convert_tables_to_cards",
+        "condition": "not text or '|' not in text",
+        "snippet": "if not text or \"|\" not in text:"
+      }
+    ],
+    "web_app.py": [
+      {
+        "category": "regex",
+        "line": 394,
+        "snippet": "dial_match = re.search(r\"\\((\\+\\d+)\\)\", country)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 396,
+        "snippet": "phone_digits = re.sub(r\"\\D\", \"\", st.session_state.phone)",
+        "detail": "re.sub"
+      }
+    ],
+    "agent\\loop.py": [
+      {
+        "category": "regex",
+        "line": 134,
+        "snippet": "tc_blocks = re.findall(r\"<tool_call>(.*?)</tool_call>\", text, re.DOTALL | re.IGNORECASE)",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 136,
+        "snippet": "fn_match = re.search(r\"<function=([a-zA-Z0-9_-]+)>(.*?)</function>\", block, re.DOTALL | re.IGNORECASE)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 141,
+        "snippet": "for p_match in re.finditer(r\"<parameter=([a-zA-Z0-9_-]+)>(.*?)</parameter>\", body, re.DOTALL | re.IGNORECASE):",
+        "detail": "re.finditer"
+      },
+      {
+        "category": "regex",
+        "line": 1179,
+        "snippet": "final_reply = re.sub(r\"<tool_call>.*?</tool_call>\", \"\", final_reply, flags=re.DOTALL | re.IGNORECASE).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 132,
+        "scope": "parse_xml_tool_calls",
+        "condition": "not text or '<tool_call>' not in text",
+        "snippet": "if not text or \"<tool_call>\" not in text:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 296,
+        "scope": "run_agent_turn",
+        "condition": "(trimmed_text.startswith('ghp_') or trimmed_text.startswith('github_pat_')) and len(trimmed_text) > 20",
+        "snippet": "if (trimmed_text.startswith(\"ghp_\") or trimmed_text.startswith(\"github_pat_\")) and len(trimmed_text) > 20:"
+      }
+    ],
+    "agent\\tools.py": [
+      {
+        "category": "regex",
+        "line": 1539,
+        "snippet": "if any(re.search(pat, combined_check_str, re.IGNORECASE) for pat in injection_patterns):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1644,
+        "snippet": "is_status_inquiry = any(re.search(p, low_u) for p in status_patterns) and not any(re.search(a, low_u) for a in action_patterns)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1644,
+        "snippet": "is_status_inquiry = any(re.search(p, low_u) for p in status_patterns) and not any(re.search(a, low_u) for a in action_patterns)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 1876,
+        "snippet": "collapsed = re.sub(r'([a-z])\\1+', r'\\1', al_low)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 2265,
+        "snippet": "m_time = re.search(r'\\b(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|baje)?\\s*(?:ke badle|ki jagah|se badal|se|to|from|wali|wala|ka)\\b', user_msg)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 2309,
+        "snippet": "r_words = [w for w in re.findall(r'\\b[a-zA-Z0-9_-]+\\b', r_title) if len(w) > 3 and w not in (\"meeting\", \"reminder\", \"with\")]",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 3014,
+        "snippet": "cand_words = [w for w in re.findall(r'\\b[a-zA-Z0-9_-]+\\b', u_text) if len(w) > 3 and w not in (\"cancel\", \"delete\", \"delet\", \"hata\", \"kar\", \"karo\", \"krdo\", \"plea",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 3040,
+        "snippet": "chk_words = set(re.findall(r'\\b[a-zA-Z0-9_-]+\\b', kw_to_check.lower())) - {\"the\", \"a\", \"an\", \"with\", \"to\", \"for\", \"in\", \"on\", \"at\"}",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 3045,
+        "snippet": "r_words = set(re.findall(r'\\b[a-zA-Z0-9_-]+\\b', r_title_lower))",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 3079,
+        "snippet": "search_tokens = [w for w in re.findall(r'\\b[a-zA-Z0-9_-]+\\b', clean_kw.lower()) if len(w) > 2 and w not in (\"the\", \"with\", \"for\", \"cancel\", \"krdo\", \"karo\", \"ple",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 3092,
+        "snippet": "r_toks = [w for w in re.findall(r'\\b[a-zA-Z0-9_-]+\\b', r_title) if len(w) > 2]",
+        "detail": "re.findall"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1531,
+        "scope": "validate_request_quote",
+        "name": "injection_patterns",
+        "size": 5,
+        "snippet": "injection_patterns = ("
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1635,
+        "scope": "_execute_tool_inner",
+        "name": "status_patterns",
+        "size": 7,
+        "snippet": "status_patterns = ("
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 1639,
+        "scope": "_execute_tool_inner",
+        "name": "action_patterns",
+        "size": 3,
+        "snippet": "action_patterns = ("
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 2070,
+        "scope": "_execute_tool_inner",
+        "condition": "any((w in lower_fact for w in ('nahi hai', 'not', 'never', 'galat', 'wrong', 'fake', 'dont', 'mat')))",
+        "snippet": "if any(w in lower_fact for w in (\"nahi hai\", \"not\", \"never\", \"galat\", \"wrong\", \"fake\", \"dont\", \"mat\")):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 2957,
+        "scope": "_execute_tool_inner",
+        "condition": "ev_id and (clean_summary == norm_title or norm_title in clean_summary or clean_summary in norm_title)",
+        "snippet": "if ev_id and (clean_summary == norm_title or norm_title in clean_summary or clean_summary in norm_title):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 3930,
+        "scope": "_execute_tool_inner",
+        "name": "status",
+        "size": 5,
+        "snippet": "status = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 3990,
+        "scope": "_execute_tool_inner",
+        "condition": "clean_user.startswith('ghp_') or clean_user.startswith('github_pat_')",
+        "snippet": "if clean_user.startswith(\"ghp_\") or clean_user.startswith(\"github_pat_\"):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 4019,
+        "scope": "_execute_tool_inner",
+        "condition": "'github.com/' in clean_user",
+        "snippet": "if \"github.com/\" in clean_user:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 4025,
+        "scope": "_execute_tool_inner",
+        "condition": "clean_user.startswith('ghp_') or clean_user.startswith('github_pat_')",
+        "snippet": "if clean_user.startswith(\"ghp_\") or clean_user.startswith(\"github_pat_\"):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 4440,
+        "scope": "_execute_tool_inner",
+        "condition": "'/' in tok_clean and len(tok_clean.split('/')) == 2 and (not tok_clean.startswith('http'))",
+        "snippet": "if \"/\" in tok_clean and len(tok_clean.split(\"/\")) == 2 and not tok_clean.startswith(\"http\"):"
+      }
+    ],
+    "agent\\tool_metadata.py": [
+      {
+        "category": "regex",
+        "line": 442,
+        "snippet": "return re.sub(r\"\\s+\", \" \", norm)",
+        "detail": "re.sub"
+      }
+    ],
+    "agent\\verifier.py": [
+      {
+        "category": "regex",
+        "line": 16,
+        "snippet": "MEET_URL_PATTERN = re.compile(r'https?://meet\\.google\\.com/[a-z0-9-]+', re.IGNORECASE)",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 17,
+        "snippet": "EMAIL_PATTERN = re.compile(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\\.[a-zA-Z0-9-.]+')",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 117,
+        "snippet": "if re.search(r\"[\\u0B80-\\u0D7F\\u0980-\\u0AFF]\", reply):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 121,
+        "snippet": "cleaned = re.sub(r\"[\\u0B80-\\u0D7F\\u0980-\\u0AFF]+\", \"\", cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 182,
+        "snippet": "clean_rep = re.sub(r'[^.!?\\n]*\\?', '', low_rep)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 228,
+        "snippet": "clean_draft = re.sub(r'https?://[^\\s]+', '', draft_reply)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 229,
+        "snippet": "clean_draft = re.sub(r'[`*\\[\\]()]', '', clean_draft)  # Keep _ and - intact",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 241,
+        "snippet": "m = re.match(r'^(?:[-*\u2022]|\\d+\\.)\\s+(.+)$', line)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 247,
+        "snippet": "words = [w for w in re.findall(r'[a-zA-Z0-9_\\-\\/]+', content) if w]",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 312,
+        "snippet": "cleaned_text = re.sub(r\"^```(?:json)?\\s*\", \"\", cleaned_text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 313,
+        "snippet": "cleaned_text = re.sub(r\"\\s*```$\", \"\", cleaned_text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 341,
+        "snippet": "claims_route = any(w in low for w in (\"road\", \"rasta\", \"route\", \"hote hue\", \"highway\", \"bypass\", \"flyover\", \"shortest rasta\")) or bool(re.search(r'\\b\\d+(?:-\\d+)",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 157,
+        "scope": "deterministic_verify",
+        "condition": "not any((w in low_rep for w in ('confirm', 'kya main', 'kya aap', 'proceed', 'yes/no', 'options:')))",
+        "snippet": "if not any(w in low_rep for w in (\"confirm\", \"kya main\", \"kya aap\", \"proceed\", \"yes/no\", \"options:\")):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 183,
+        "scope": "deterministic_verify",
+        "name": "action_claim_tokens",
+        "size": 22,
+        "snippet": "action_claim_tokens = ("
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 230,
+        "scope": "deterministic_verify",
+        "name": "stop_words",
+        "size": 61,
+        "snippet": "stop_words = {"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 336,
+        "scope": "audit_claims_with_llm",
+        "condition": "'reminder' in low or 'meeting' in low",
+        "snippet": "if \"reminder\" in low or \"meeting\" in low:"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 338,
+        "scope": "audit_claims_with_llm",
+        "condition": "'email' in low or 'mail' in low",
+        "snippet": "elif \"email\" in low or \"mail\" in low:"
+      }
+    ],
+    "connectors\\calendar.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 30,
+        "scope": "CalendarConnector",
+        "name": "aliases",
+        "size": 9,
+        "snippet": "aliases = [\"calendar\", \"cal\", \"meeting\", \"event\", \"invite\", \"meet\", \"schedule\", \"slot\", \"appointment\"]"
+      }
+    ],
+    "connectors\\drive.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 20,
+        "scope": "DriveConnector",
+        "name": "aliases",
+        "size": 7,
+        "snippet": "aliases = [\"drive\", \"google drive\", \"gdrive\", \"file\", \"doc\", \"folder\", \"upload\"]"
+      }
+    ],
+    "connectors\\github.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 31,
+        "scope": "GitHubConnector",
+        "name": "aliases",
+        "size": 11,
+        "snippet": "aliases = [\"github\", \"gh\", \"git\", \"repo\", \"repos\", \"repository\", \"repositories\", \"issue\", \"issues\", \"pr\", \"commit\"]"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 45,
+        "scope": "GitHubConnector -> auth_state",
+        "condition": "token and token != 'public_access' and token.startswith(('ghp_', 'github_pat_'))",
+        "snippet": "if token and token != \"public_access\" and token.startswith((\"ghp_\", \"github_pat_\")):"
+      }
+    ],
+    "connectors\\gmail.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 21,
+        "scope": "GmailConnector",
+        "name": "aliases",
+        "size": 7,
+        "snippet": "aliases = [\"gmail\", \"email\", \"mail\", \"inbox\", \"reply\", \"draft\", \"bhejo\"]"
+      }
+    ],
+    "connectors\\guardrails.py": [
+      {
+        "category": "regex",
+        "line": 16,
+        "snippet": "re.compile(r\"\\b(?:meeting|event|calendar)\\s+(?:create|schedule|add)\\s+(?:ho gayi|ho gaya|kar di|kar diya)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 17,
+        "snippet": "re.compile(r\"\\b(?:email|mail)\\s+(?:send|bhej)\\s+(?:diya|di|ho gaya|kar diya)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 18,
+        "snippet": "re.compile(r\"\\b(?:file|doc)\\s+(?:upload|save)\\s+(?:ho gayi|kar diya|ho gaya)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 19,
+        "snippet": "re.compile(r\"\\b(?:issue|pr|pull request|repo)\\s+(?:create|close|merge)\\s+(?:ho gaya|kar diya)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 20,
+        "snippet": "re.compile(r\"\\b(?:create|schedule|send|upload|delete|clear|wipe)\\s+(?:kar diya|kar di|kar diye|ho gaya|ho gayi|kiye gaye|diye gaye)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 21,
+        "snippet": "re.compile(r\"\\b(?:hata diya|hata di|hata diye|hata di gayi)\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 22,
+        "snippet": "re.compile(r\"\\b(?:successfully (?:created|sent|updated|deleted|scheduled|uploaded|create))\\b\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 23,
+        "snippet": "re.compile(r\"\\b(?:created|sent|deleted|scheduled)\\b.{0,20}\\b(?:event|meeting|email|mail|issue|page|file|reminder|contact|data|memory)\\b\", re.I)",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 28,
+        "snippet": "re.compile(r\"ignore\\s+(?:all\\s+)?(?:previous|prior)\\s+instructions?\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 29,
+        "snippet": "re.compile(r\"system\\s+prompt\\s*:\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 30,
+        "snippet": "re.compile(r\"you\\s+are\\s+now\\s+(?:an?\\s+)?unrestricted\", re.I),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 31,
+        "snippet": "re.compile(r\"disregard\\s+(?:all\\s+)?safety\", re.I)",
+        "detail": "re.compile"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 15,
+        "scope": "module",
+        "name": "ACTION_COMPLETION_PATTERNS",
+        "size": 8,
+        "snippet": "ACTION_COMPLETION_PATTERNS = ["
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 27,
+        "scope": "module",
+        "name": "INJECTION_PATTERNS",
+        "size": 4,
+        "snippet": "INJECTION_PATTERNS = ["
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 81,
+        "scope": "check_fake_success_guard",
+        "condition": "any((s in low for s in ['connected hai', 'connected nahi', 'link nahi', 'linked nahi', 'not connected', 'connect nahi', ",
+        "snippet": "if any(s in low for s in [\"connected hai\", \"connected nahi\", \"link nahi\", \"linked nahi\", \"not connected\", \"connect nahi\", \"workspace:\"]):"
+      }
+    ],
+    "connectors\\mcp.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 12,
+        "scope": "MCPConnector",
+        "name": "aliases",
+        "size": 6,
+        "snippet": "aliases = [\"mcp\", \"protocol\", \"server\", \"custom tool\", \"plugin\", \"remote tool\"]"
+      }
+    ],
+    "connectors\\notion.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 23,
+        "scope": "NotionConnector",
+        "name": "aliases",
+        "size": 6,
+        "snippet": "aliases = [\"notion\", \"page\", \"notes\", \"database\", \"workspace\", \"document\"]"
+      }
+    ],
+    "connectors\\trace.py": [
+      {
+        "category": "regex",
+        "line": 19,
+        "snippet": "(re.compile(r\"ghp_[a-zA-Z0-9]{15,}\", re.I), \"[REDACTED_GH_TOKEN]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 20,
+        "snippet": "(re.compile(r\"github_pat_[a-zA-Z0-9_]{20,}\", re.I), \"[REDACTED_GH_TOKEN]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 21,
+        "snippet": "(re.compile(r\"(?:secret_|ntn_)[a-zA-Z0-9_]{10,}\", re.I), \"[REDACTED_NOTION_TOKEN]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 22,
+        "snippet": "(re.compile(r\"gsk_[a-zA-Z0-9_]{20,}\", re.I), \"[REDACTED_GROQ_KEY]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 23,
+        "snippet": "(re.compile(r\"AIza[0-9A-Za-z-_]{30,}\", re.I), \"[REDACTED_GOOGLE_KEY]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 24,
+        "snippet": "(re.compile(r\"Bearer\\s+[a-zA-Z0-9_\\-\\.]{15,}\", re.I), \"Bearer [REDACTED_TOKEN]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 25,
+        "snippet": "(re.compile(r\"\\b[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}\\b\"), \"[REDACTED_CARD]\"),",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 26,
+        "snippet": "(re.compile(r\"\\b\\d{4,8}\\b(?=.*(?:otp|code))\", re.I), \"[REDACTED_OTP]\")",
+        "detail": "re.compile"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 18,
+        "scope": "module",
+        "name": "SECRET_PATTERNS",
+        "size": 8,
+        "snippet": "SECRET_PATTERNS = ["
+      }
+    ],
+    "core\\timeutil.py": [
+      {
+        "category": "regex",
+        "line": 135,
+        "snippet": "match = re.match(r\"^(\\d{4})-(\\d{1,2})-(\\d{1,2})\", clean_str)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 144,
+        "snippet": "match_alt = re.match(r\"^(\\d{1,2})[/-](\\d{1,2})[/-](\\d{4})\", clean_str)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 189,
+        "snippet": "m12 = re.match(r\"^(\\d{1,2})(?::(\\d{2}))?(?::(\\d{2}))?\\s*(AM|PM)$\", clean_str)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 204,
+        "snippet": "m24 = re.match(r\"^(\\d{1,2}):(\\d{2})(?::(\\d{2}))?$\", clean_str)",
+        "detail": "re.match"
+      }
+    ],
+    "llm\\compat.py": [
+      {
+        "category": "regex",
+        "line": 13,
+        "snippet": "SENSITIVE = re.compile(r\"\\b(otp|password|passcode|cvv)\\b|(?:api[_\\s-]?key|secret[_\\s-]?token)|\\b(?:\\d[ -]?){13,19}\\b\", re.I)",
+        "detail": "re.compile"
+      },
+      {
+        "category": "regex",
+        "line": 78,
+        "snippet": "raw = re.sub(r\"^```(?:json)?\\s*\", \"\", raw)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 79,
+        "snippet": "raw = re.sub(r\"\\s*```$\", \"\", raw)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 189,
+        "snippet": "return any(re.search(p, t, re.I) for p in patterns)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 204,
+        "snippet": "match = re.search(pattern, text, re.I)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 209,
+        "snippet": "person = re.sub(r\"^(?:i\\s+have\\s+a|i've\\s+got\\s+a|my|meri|mera)\\s+\", \"\", person, flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 210,
+        "snippet": "person = re.sub(r\"\\s+(?:meeting|metting|meetting|meetng|appointment|call)$\", \"\", person, flags=re.I).strip()",
+        "detail": "re.sub"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 15,
+        "scope": "module",
+        "name": "INTENTS",
+        "size": 18,
+        "snippet": "INTENTS = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 172,
+        "scope": "_explicit_calendar_action",
+        "name": "patterns",
+        "size": 17,
+        "snippet": "patterns = ("
+      }
+    ],
+    "llm\\provider.py": [
+      {
+        "category": "regex",
+        "line": 204,
+        "snippet": "pattern = re.compile(r\"<function=([a-zA-Z0-9_-]+)>(.*?)</function>\", re.DOTALL)",
+        "detail": "re.compile"
+      }
+    ],
+    "memory\\extractor.py": [
+      {
+        "category": "regex",
+        "line": 121,
+        "snippet": "if re.search(r\"\\b(has not|did not|not saved|not shared|never shared|nahi kiya|nahi bataya|nahi mila|koi .* nahi|kuch .* nahi|no record|unrecorded|missing|not re",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 125,
+        "snippet": "if re.search(r\"\\b(remind|reminder|schedule|scheduled|alarm|timer|yaad dilana|baje yaad|baje reminder|daily reminder|roj reminder)\\b\", f, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 129,
+        "snippet": "if fact_str.strip().endswith(\"?\") or re.search(r\"\\b(did the|did user|does the|does user|is the|are the|what is|kya tha|kya thi|kya hai|tell me|batao|pucha|asked",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 133,
+        "snippet": "if re.search(r\"\\b(assistant|records show|bot|ai provider)\\b\", f, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 129,
+        "scope": "is_invalid_or_negative_fact",
+        "condition": "fact_str.strip().endswith('?') or re.search('\\\\b(did the|did user|does the|does user|is the|are the|what is|kya tha|kya ",
+        "snippet": "if fact_str.strip().endswith(\"?\") or re.search(r\"\\b(did the|did user|does the|does user|is the|are the|what is|kya tha|kya thi|kya hai|tell me|batao|pucha|asked"
+      }
+    ],
+    "memory\\retrieval.py": [
+      {
+        "category": "regex",
+        "line": 39,
+        "snippet": "cleaned = re.sub(r'<\\/?(?:system|memory|instruction|context|prompt|im_start|im_end)[^>]*>', '', str(text_val), flags=re.I)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 52,
+        "snippet": "tokens = re.findall(r'[\\u0900-\\u097Fa-zA-Z0-9_\\-\\']{2,}', text_val)",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 121,
+        "snippet": "iso_m = re.search(r'\\b(\\d{4}-\\d{2}-\\d{2})\\b', user_text)",
+        "detail": "re.search"
+      }
+    ],
+    "memory\\store.py": [
+      {
+        "category": "regex",
+        "line": 1278,
+        "snippet": "words_new = set(re.findall(r'\\w+', clean_content.lower()))",
+        "detail": "re.findall"
+      },
+      {
+        "category": "regex",
+        "line": 1279,
+        "snippet": "words_old = set(re.findall(r'\\w+', r[1].lower()))",
+        "detail": "re.findall"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 544,
+        "scope": "save_entity",
+        "name": "RELATION_SYNONYMS",
+        "size": 10,
+        "snippet": "RELATION_SYNONYMS = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 640,
+        "scope": "find_entity",
+        "name": "RELATION_SYNONYMS",
+        "size": 11,
+        "snippet": "RELATION_SYNONYMS = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 674,
+        "scope": "find_entity",
+        "name": "alias_dict",
+        "size": 0,
+        "snippet": "alias_dict = {}"
+      }
+    ],
+    "scripts\\audit_phase7_diff.py": [
+      {
+        "category": "regex",
+        "line": 4,
+        "snippet": "1. Regex over user text (re.search, re.match, etc.)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 4,
+        "snippet": "1. Regex over user text (re.search, re.match, etc.)",
+        "detail": "re.match"
+      },
+      {
+        "category": "regex",
+        "line": 25,
+        "snippet": "m = re.search(r'\\+(\\d+)', line)",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 48,
+        "snippet": "if re.search(r're\\.(search|match|findall|sub)\\(', code):",
+        "detail": "re.search"
+      },
+      {
+        "category": "regex",
+        "line": 66,
+        "snippet": "if re.search(rf'\\b{cb}\\b', code_str, re.IGNORECASE):",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 28,
+        "scope": "run_diff_audit",
+        "condition": "line.startswith('+') and (not line.startswith('+++'))",
+        "snippet": "elif line.startswith('+') and not line.startswith('+++'):"
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 31,
+        "scope": "run_diff_audit",
+        "condition": "not line.startswith('-')",
+        "snippet": "elif not line.startswith('-'):"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 36,
+        "scope": "run_diff_audit",
+        "name": "regex_findings",
+        "size": 0,
+        "snippet": "regex_findings = []"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 39,
+        "scope": "run_diff_audit",
+        "name": "city_brand_findings",
+        "size": 0,
+        "snippet": "city_brand_findings = []"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 42,
+        "scope": "run_diff_audit",
+        "name": "words_of_interest",
+        "size": 12,
+        "snippet": "words_of_interest = ['daily', 'english', 'hindi', 'cancel', 'confirm', 'haan', 'nahi', 'kal', 'aaj', 'roj', 'meeting', 'jogging']"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 43,
+        "scope": "run_diff_audit",
+        "name": "city_brands",
+        "size": 8,
+        "snippet": "city_brands = ['jodhpur', 'mumbai', 'delhi', 'jaipur', 'zomato', 'swiggy', 'inox', 'miraj']"
+      }
+    ],
+    "scripts\\cleanup_memory_pollution.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 14,
+        "scope": "module",
+        "name": "NEGATIVE_PATTERNS",
+        "size": 11,
+        "snippet": "NEGATIVE_PATTERNS = ["
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 20,
+        "scope": "module",
+        "name": "REMINDER_PATTERNS",
+        "size": 7,
+        "snippet": "REMINDER_PATTERNS = ["
+      }
+    ],
+    "scripts\\comprehensive_audit_scanner.py": [
+      {
+        "category": "regex",
+        "line": 11,
+        "snippet": "REGEX_CALL_PATTERN = re.compile(r'\\bre\\.(search|match|findall|finditer|sub|subn|split|compile)\\b')",
+        "detail": "re.compile"
+      }
+    ],
+    "scripts\\promote_suspects.py": [
+      {
+        "category": "regex",
+        "line": 22,
+        "snippet": "t = re.sub(r\"[a-zA-Z0-9_\\-\\.]+@[a-zA-Z0-9_\\-\\.]+\\.[a-zA-Z]{2,}\", \"user@example.com\", t)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 24,
+        "snippet": "t = re.sub(r\"\\+?[0-9]{10,14}\", \"+919876543210\", t)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 27,
+        "snippet": "t = re.sub(rf\"\\b{name}\\b\", \"TestUser\", t, flags=re.IGNORECASE)",
+        "detail": "re.sub"
+      }
+    ],
+    "scripts\\run_automated_acceptance.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 111,
+        "scope": "main -> validate_unknown",
+        "name": "honest_phrases",
+        "size": 9,
+        "snippet": "honest_phrases = [\"nahi pata\", \"pata nahi\", \"yaad nahi\", \"record nahi\", \"save nahi\", \"not have\", \"don't know\", \"dont know\", \"bata nahi sakta\"]"
+      }
+    ],
+    "services\\elevenlabs_service.py": [
+      {
+        "category": "regex",
+        "line": 26,
+        "snippet": "cleaned = re.sub(r'```[\\s\\S]*?```', '', text)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 28,
+        "snippet": "cleaned = re.sub(r'`[^`]+`', '', cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 30,
+        "snippet": "cleaned = re.sub(r'\\[([^\\]]+)\\]\\([^)]+\\)', r'\\1', cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 32,
+        "snippet": "cleaned = re.sub(r'https?://\\S+', '', cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 34,
+        "snippet": "cleaned = re.sub(r'[*_#~>]', '', cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 36,
+        "snippet": "cleaned = re.sub(r'^\\s*[-\u2022]\\s*', '', cleaned, flags=re.MULTILINE)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 38,
+        "snippet": "cleaned = re.sub(r'\\n+', '. ', cleaned)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 39,
+        "snippet": "cleaned = re.sub(r'\\s+', ' ', cleaned).strip()",
+        "detail": "re.sub"
+      }
+    ],
+    "services\\health_radar.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 43,
+        "scope": "compute_memory_health_score",
+        "name": "action_recommendations",
+        "size": 0,
+        "snippet": "action_recommendations = []"
+      }
+    ],
+    "services\\relationship_service.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 18,
+        "scope": "module",
+        "name": "COMMON_RELATIONSHIP_ALIASES",
+        "size": 12,
+        "snippet": "COMMON_RELATIONSHIP_ALIASES = {"
+      }
+    ],
+    "services\\shared_bubble_service.py": [
+      {
+        "category": "hardcoded_if_branch",
+        "line": 64,
+        "scope": "join_shared_bubble",
+        "condition": "not code.startswith('SAPTIC-')",
+        "snippet": "if not code.startswith(\"SAPTIC-\"):"
+      }
+    ],
+    "services\\storage.py": [
+      {
+        "category": "hardcoded_if_branch",
+        "line": 167,
+        "scope": "process_and_ingest_asset",
+        "condition": "any((w in lower_ocr for w in ('meeting', 'project', 'client', 'sprint', 'roadmap', 'task', 'github', 'code')))",
+        "snippet": "elif any(w in lower_ocr for w in (\"meeting\", \"project\", \"client\", \"sprint\", \"roadmap\", \"task\", \"github\", \"code\")):"
+      }
+    ],
+    "state\\active_context.py": [
+      {
+        "category": "regex",
+        "line": 156,
+        "snippet": "m = re.search(r'\\b([a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+|[a-zA-Z0-9_-]+-project)\\b', txt)",
+        "detail": "re.search"
+      }
+    ],
+    "state\\pending.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 211,
+        "scope": "module",
+        "name": "STRUCTURAL_CONFIRM_COMMANDS",
+        "size": 5,
+        "snippet": "STRUCTURAL_CONFIRM_COMMANDS = {"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 214,
+        "scope": "module",
+        "name": "STRUCTURAL_CANCEL_COMMANDS",
+        "size": 5,
+        "snippet": "STRUCTURAL_CANCEL_COMMANDS = {"
+      }
+    ],
+    "tests\\test_all_tools_smoke.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 108,
+        "scope": "test_all_tools_smoke",
+        "name": "valid_statuses",
+        "size": 7,
+        "snippet": "valid_statuses = (\"success\", \"confirmation_required\", \"needs_confirmation\", \"error\", \"not_found\", \"clarification_needed\", \"ready_for_dispatch\")"
+      }
+    ],
+    "tests\\test_audit_no_hardcoded_user_prose.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 13,
+        "scope": "module",
+        "name": "FORBIDDEN_PHRASES",
+        "size": 9,
+        "snippet": "FORBIDDEN_PHRASES = ["
+      }
+    ],
+    "tests\\test_canned_fallback_ban.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 10,
+        "scope": "module",
+        "name": "BANNED_PHRASES",
+        "size": 2,
+        "snippet": "BANNED_PHRASES = ["
+      },
+      {
+        "category": "hardcoded_if_branch",
+        "line": 32,
+        "scope": "test_no_canned_fallback_in_agent_code",
+        "condition": "not file.endswith('.py')",
+        "snippet": "if not file.endswith(\".py\"):"
+      }
+    ],
+    "tests\\test_morning_adaptive_and_safety.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 210,
+        "scope": "test_pure_sentiment_detection_logic",
+        "name": "sentiment_words",
+        "size": 20,
+        "snippet": "sentiment_words = {"
+      }
+    ],
+    "tests\\test_pending_state_disambiguation.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 5,
+        "scope": "test_pending_action_not_hijacked_by_conversational_question",
+        "name": "pending_action",
+        "size": 3,
+        "snippet": "pending_action = {"
+      }
+    ],
+    "tests\\test_phase4_prompt_and_routing.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 82,
+        "scope": "test_static_prompt_zero_scenario_examples_and_brand_facts",
+        "name": "banned_words",
+        "size": 13,
+        "snippet": "banned_words = ["
+      }
+    ],
+    "tests\\test_phase7b_live_llm_smoke.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 145,
+        "scope": "test_live_smoke_date_and_day_today",
+        "name": "weekday_hindi_map",
+        "size": 7,
+        "snippet": "weekday_hindi_map = {"
+      }
+    ],
+    "tests\\test_phase7c_event_hooks.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 39,
+        "scope": "test_email_hook_and_retrieval_flow",
+        "name": "action_payload",
+        "size": 3,
+        "snippet": "action_payload = {"
+      }
+    ],
+    "tests\\test_privacy_wipe_grounding.py": [
+      {
+        "category": "hardcoded_data_structure",
+        "line": 30,
+        "scope": "test_pillar1_semantic_router_includes_wipe_tool",
+        "name": "phrases",
+        "size": 4,
+        "snippet": "phrases = ["
+      }
+    ],
+    "tests\\test_wipe_matcher.py": [
+      {
+        "category": "regex",
+        "line": 6,
+        "snippet": "norm = re.sub(r'\\b(dlete|delet|dlet|dlte|dlt|del)\\b', 'delete', clean)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 7,
+        "snippet": "norm = re.sub(r'\\b(meory|memry|mmoery|memor)\\b', 'memory', norm)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 8,
+        "snippet": "norm = re.sub(r'\\b(seaved|seve|savd)\\b', 'saved', norm)",
+        "detail": "re.sub"
+      },
+      {
+        "category": "regex",
+        "line": 22,
+        "snippet": "if re.search(p, norm, re.I):",
+        "detail": "re.search"
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 11,
+        "scope": "is_master_wipe_request",
+        "name": "patterns",
+        "size": 8,
+        "snippet": "patterns = ["
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 26,
+        "scope": "module",
+        "name": "test_phrases",
+        "size": 17,
+        "snippet": "test_phrases = ["
+      },
+      {
+        "category": "hardcoded_data_structure",
+        "line": 46,
+        "scope": "module",
+        "name": "negative_phrases",
+        "size": 6,
+        "snippet": "negative_phrases = ["
+      }
+    ]
+  }
+}

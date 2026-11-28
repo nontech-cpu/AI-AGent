@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SapticAI — UI/UX Specification</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  @page {
+    size: A4;
+    margin: 20mm 16mm 20mm 16mm;
+  }
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    color: #1e293b;
+    background: #ffffff;
+    line-height: 1.6;
+    font-size: 13px;
+    padding: 0;
+    margin: 0;
+  }
+  .doc-title {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #0f172a;
+    font-size: 24px;
+    font-weight: 700;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 8px;
+    margin-top: 0;
+  }
+  h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #0f172a;
+    font-size: 16px;
+    font-weight: 700;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 4px;
+    margin-top: 24px;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-family: 'Space Grotesk', sans-serif;
+    color: #1e293b;
+    font-size: 14px;
+    font-weight: 600;
+    margin-top: 16px;
+    page-break-after: avoid;
+  }
+  p {
+    margin: 6px 0;
+  }
+  li {
+    margin: 4px 0;
+  }
+  code {
+    font-family: 'Consolas', 'Courier New', monospace;
+    background: #f1f5f9;
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 11.5px;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+  }
+  pre {
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 12px;
+    border-radius: 8px;
+    font-size: 11px;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  pre code {
+    background: transparent;
+    color: inherit;
+    border: none;
+    padding: 0;
+  }
+  .table-container {
+    margin: 12px 0;
+    width: 100%;
+    overflow-x: auto;
+    page-break-inside: avoid;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+  }
+  th {
+    background: #0f172a;
+    color: #ffffff;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 600;
+    text-align: left;
+    padding: 8px 10px;
+    border: 1px solid #0f172a;
+  }
+  td {
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+  }
+  tr:nth-child(even) {
+    background: #f8fafc;
+  }
+  hr {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 18px 0;
+  }
+  .header-badge {
+    display: inline-block;
+    background: #0f172a;
+    color: #ffffff;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+</style>
+</head>
+<body>
+  <div class="header-badge">SAPTIC AI EXECUTIVE SPECIFICATION</div>
+  <h1 class='doc-title'>SapticAI — Mobile App Product Requirements & Wireframe Blueprint</h1>
+<p><strong>Document Type:</strong> Product Requirements Document (PRD) & Screen Architecture Blueprint for UI/UX Designers</p>
+<p><strong>Target Platform:</strong> Mobile App (iOS & Android — Base Viewport: 390 × 844 px)</p>
+<p><strong>Version:</strong> 3.0.0</p>
+<p><strong>Classification:</strong> Product Design Handoff</p>
+<br/>
+<hr/>
+<br/>
+<h2>1. Creative Brief & Design Freedom</h2>
+<br/>
+<p>> [!NOTE]</p>
+<p>> <strong>To the UI/UX Designer:</strong></p>
+<p>> This document details the <strong>functional anatomy, information architecture, screen-by-screen breakdown, and user flows from A to Z</strong>.</p>
+<p>> You have <strong>complete creative freedom</strong> over visual identity, color palettes, typography, gradients, shadows, icon sets, and micro-interactions. The high-level guidance is simply: <strong>Sleek, premium, executive-tier dark theme for senior leaders and founders</strong>. You decide the aesthetic execution.</p>
+<br/>
+<hr/>
+<br/>
+<h2>2. High-Level App Structure & Information Architecture</h2>
+<br/>
+<p>The mobile application is structured around a <strong>Persistent Shell Architecture</strong>:</p>
+<br/>
+<pre><code class='mermaid'>
+flowchart TD
+    AppShell["Main Mobile Viewport (390px)"]
+    TopBar["1. Persistent Top App Bar"]
+    ContentArea["2. Main Scrollable Content Area"]
+    BottomNav["3. Persistent Bottom Navigation Dock (5 Tabs)"]
+    
+    AppShell --&gt; TopBar
+    AppShell --&gt; ContentArea
+    AppShell --&gt; BottomNav
+    
+    TopBar --&gt; KebabMenu["3-Dots Action Menu (⋮)"]
+    KebabMenu --&gt; SuperSaptic["🪐 SuperSaptic (Memorae Memory Bubbles)"]
+    KebabMenu --&gt; SettingsScreen["⚙️ Settings &amp; Enclave"]
+    KebabMenu --&gt; IntegrationsScreen["🔗 Connected Integrations"]
+    KebabMenu --&gt; CalibrationScreen["🧬 Neural Acoustic Calibration"]
+    
+    TopBar --&gt; VoiceCapture["🎙️ Voice Capture Button"]
+    TopBar --&gt; ChatDialog["💬 AI Assistant Chat Button"]
+    
+    BottomNav --&gt; Tab1["Tab 1: Dashboard"]
+    BottomNav --&gt; Tab2["Tab 2: Tasks &amp; Kanban"]
+    BottomNav --&gt; Tab3["Tab 3: Reminders"]
+    BottomNav --&gt; Tab4["Tab 4: Calendar &amp; Orbit"]
+    BottomNav --&gt; Tab5["Tab 5: Smart Lists"]
+</code></pre>
+<br/>
+<hr/>
+<br/>
+<h2>3. Persistent Top App Bar & 3-Dots Menu (<code>⋮</code>)</h2>
+<br/>
+<h3>3.1 Top App Bar Components</h3>
+<p>Located at the top of every main tab:</p>
+<li><strong>Left: Brand Identity & Companion Logo</strong>:</li>
+<li>App icon / SapticAI 3D orb logo mark.</li>
+<li>App Name: <code>SapticAI</code>.</li>
+<li><strong>Neural Coherence Indicator</strong>: A subtle pill badge showing real-time system sync status (e.g., <code>99.4% Synchronized</code> with an animated pulse dot).</li>
+<li><strong>Right: Quick-Action Triggers</strong>:</li>
+<li><strong>Voice Capture Button (Microphone Icon)</strong>: One-tap access to open the Acoustic Voice Capture screen.</li>
+<li><strong>AI Chat Button (Speech Bubble Icon)</strong>: One-tap access to open the full conversational AI Assistant screen.</li>
+<li><strong>3-Dots Menu Button (<code>⋮</code> Kebab Menu)</strong>: Opens the executive options popover / drawer.</li>
+<br/>
+<hr/>
+<br/>
+<h3>3.2 The 3-Dots Kebab Menu (<code>⋮</code>) Breakdown</h3>
+<p>When the user taps the <code>⋮</code> 3-dots button, an elevated popover menu or bottom drawer appears with 4 primary options:</p>
+<br/>
+<p>#### Item 1: 🪐 SuperSaptic (Memorae Memory Bubbles)</p>
+<li><strong>What it is</strong>: This is the dedicated <strong>Memorae Memory Bubble Explorer</strong>. SapticAI continuously organizes the user's chaotic thoughts, voice notes, emails, and meetings into floating "memory bubbles" (knowledge clusters).</li>
+<li><strong>What happens on tap</strong>: Opens the full-screen <strong>SuperSaptic Constellation View</strong> (detailed in Section 5).</li>
+<br/>
+<p>#### Item 2: ⚙️ Settings & Sovereign Enclave</p>
+<li><strong>What it is</strong>: The executive control panel for privacy, AI behavior, and hardware security.</li>
+<li><strong>What happens on tap</strong>: Opens the <strong>Settings & Enclave Sub-Screen</strong> (detailed in Section 6).</li>
+<br/>
+<p>#### Item 3: 🔗 Connected Integrations</p>
+<li><strong>What it is</strong>: Hub showing connected accounts and sync statuses.</li>
+<li><strong>What it displays</strong>:</li>
+<li>Google Workspace (Google Calendar, Gmail, Drive).</li>
+<li>Messaging Gateway (Telegram / WhatsApp for proactive morning briefings).</li>
+<li>Voice Engine (Groq Whisper Turbo API).</li>
+<li>Status pills (<code>Connected</code>, <code>Active</code>, <code>Re-authenticate</code>).</li>
+<br/>
+<p>#### Item 4: 🧬 Neural Acoustic Calibration</p>
+<li><strong>What it is</strong>: Voice and acoustic tuning wizard.</li>
+<li><strong>What it displays</strong>: Live microphone frequency visualizer and domain knowledge seed selector.</li>
+<br/>
+<hr/>
+<br/>
+<h2>4. The 5 Core Bottom Tabs (A to Z)</h2>
+<br/>
+<p>The bottom navigation bar contains <strong>5 primary tabs</strong>:</p>
+<br/>
+<hr/>
+<br/>
+<h3>TAB 1: Dashboard (<code>#tab-dashboard</code>)</h3>
+<p>The primary executive command center when opening the app.</p>
+<br/>
+<p>#### Content & Wireframe Breakdown (Top to Bottom):</p>
+<li><strong>Ambient Telemetry Strip</strong>:</li>
+<li>Live Weather info (e.g. <code>24°C Tokyo</code>).</li>
+<li>Air Quality Index badge (<code>AQI 42 Good</code>).</li>
+<li>UV Index badge (<code>UV 3 Moderate</code>).</li>
+<p><em>(Note: Auto-inferred based on user schedule or travel location).</em></p>
+<li><strong>Hero Companion Stage (The SapticAI Orb)</strong>:</li>
+<li>Centered visual of the SapticAI companion avatar (a 3D sculptural orb with glowing eyes and rotating micro-ring).</li>
+<li>Dynamic Coherence Status Badge (e.g. <code>Coherence 99.8% Nominal</code>).</li>
+<li>Tapping the orb triggers quick calibration or greeting.</li>
+<li><strong>Executive Synthesis Digest Card</strong>:</li>
+<li>An AI-generated morning executive briefing summarizing overnight voice notes, unread priorities, and key directives for the day.</li>
+<li>Headline (e.g., "Tokyo Summit Directives & Bilateral Memo").</li>
+<li>2-3 sentence distilled executive brief.</li>
+<li><strong>Primary Quick-Action Buttons</strong>:</li>
+<li><strong><code>Start Briefing</code></strong>: Launches the AI Chat Dialog for an interactive morning briefing.</li>
+<li><strong><code>SuperSaptic</code></strong>: Shortcut to open the Memorae Memory Bubbles screen.</li>
+<li><strong>Today's Orbit (Daily Focus Schedule)</strong>:</li>
+<li>Chronological list of today's key meetings and focus blocks.</li>
+<li>Each item displays: Time block (e.g., <code>10:00 AM</code>), status dot, event title (e.g., <code>Tokyo Summit Prep Sync</code>), and location/attendee context (<code>Roppongi Hills • Marcus Vance</code>).</li>
+<li><strong>AI-Extracted Actions Queue</strong>:</li>
+<li>Dynamic cards showing tasks or directives automatically parsed from ambient voice notes or chat messages.</li>
+<li>Each card displays: Source tag (<code>Voice Decomposed</code>), task description, and two inline action buttons:</li>
+<li><code>Execute</code>: Marks action as approved/completed.</li>
+<li><code>Snooze</code>: Postpones action for later review.</li>
+<br/>
+<hr/>
+<br/>
+<h3>TAB 2: Tasks & Kanban (<code>#tab-tasks</code>)</h3>
+<p>Executive project and task execution board.</p>
+<br/>
+<p>#### Content & Wireframe Breakdown:</p>
+<li><strong>Daily Trajectory Completion Ring</strong>:</li>
+<li>Circular progress ring showing daily target pace (e.g., <code>73%</code> completed).</li>
+<li>Text readout: <code>11 of 15 executive focus items executed across active orbits</code>.</li>
+<li><strong>Kanban Status Filter Tabs</strong>:</li>
+<li>Segmented filter controls allowing the user to filter tasks by status:</li>
+<li><code>All</code> | <code>To Do</code> | <code>In Progress</code> | <code>Done</code></li>
+<li><strong>Interactive Task Checklist Stream</strong>:</li>
+<li>Task cards containing:</li>
+<li>Interactive checkbox with completion strike-through animation.</li>
+<li>Task title.</li>
+<li>Sub-metadata: Priority tag (<code>High Impact</code>, <code>Executive Orbit</code>), due time, and linked memory tag (e.g. <code>#ArchitectureDirective</code>).</li>
+<li><strong>Action Buttons</strong>:</li>
+<li><strong><code>+ Add Task</code> Button</strong>: Triggers a modal drawer to manually add a new task (Title, Priority: High/Medium/Low, Due Date).</li>
+<li><strong><code>Auto-Synthesize New Tasks from Memory</code> Button</strong>: Triggers AI to parse recent unorganized voice recordings into structured tasks.</li>
+<br/>
+<hr/>
+<br/>
+<h3>TAB 3: Reminders Engine (<code>#tab-reminders</code>)</h3>
+<p>Horological time-based commitment tracker.</p>
+<br/>
+<p>#### Content & Wireframe Breakdown:</p>
+<li><strong>Header Action</strong>:</li>
+<li>Title: <code>Reminders Engine</code>.</li>
+<li><strong><code>+ Set Reminder</code> Button</strong>: Opens modal drawer to schedule a new reminder.</li>
+<li><strong>Reminder Stream (Grouped by Urgency / Time)</strong>:</li>
+<li><strong>Today's Reminders</strong> (e.g., <code>Today 02:00 PM — Review Haneda VIP Landing Protocol</code>).</li>
+<li><strong>Upcoming Reminders</strong> (e.g., <code>Tomorrow 08:30 AM — Disclose Bilateral Agenda to Board</code>).</li>
+<li><strong>Recurring Reminders</strong> (e.g., <code>Daily 09:00 PM — Sovereign Enclave Cryptographic Audit</code>).</li>
+<li><strong>Reminder Card Anatomy</strong>:</li>
+<li>Time Badge (formatted with time & frequency).</li>
+<li>Reminder Description.</li>
+<li>Context / Sub-details.</li>
+<li>One-tap <code>Done</code> dismissal button.</li>
+<br/>
+<hr/>
+<br/>
+<h3>TAB 4: Calendar & Orbit (<code>#tab-calendar</code>)</h3>
+<p>Synchronized schedule and meetings timeline.</p>
+<br/>
+<p>#### Content & Wireframe Breakdown:</p>
+<li><strong>Google Calendar Synchronization Badge</strong>:</li>
+<li>Live status indicator displaying: <code>✓ Google Calendar Synchronized • Local Enclave Active</code>.</li>
+<li><strong>Timeline Schedule Cards</strong>:</li>
+<li>Day agenda cards sorted chronologically.</li>
+<li>Each card displays:</li>
+<li>Time interval badge (e.g., <code>10:00 - 11:30 AM JST</code>).</li>
+<li>Calendar source badge (<code>Google Calendar</code> vs <code>Local Enclave</code>).</li>
+<li>Event title.</li>
+<li>Location and participants (e.g., <code>With Marcus Vance • Suite 42, Roppongi Hills</code>).</li>
+<li><strong>Header Action</strong>:</li>
+<li><strong><code>+ Add Event</code> Button</strong>: Opens modal drawer to input title, date, time, location, and guest emails.</li>
+<br/>
+<hr/>
+<br/>
+<h3>TAB 5: Smart Lists (<code>#tab-lists</code>)</h3>
+<p>Categorized, context-aware smart checklists for travel, meetings, and projects.</p>
+<br/>
+<p>#### Content & Wireframe Breakdown:</p>
+<li><strong>Header Action</strong>:</li>
+<li>Title: <code>Smart Lists</code>.</li>
+<li><strong><code>+ New List</code> Button</strong>: Opens modal drawer to create a new list container.</li>
+<li><strong>Smart List Cards</strong>:</li>
+<li>Example 1: <strong>Tokyo Summit Packing</strong> (Progress: <code>3 of 4 Complete</code>).</li>
+<li>Checkbox items: YubiKey Hardware Token, Diplomatic Passport, Bilateral Memorandum.</li>
+<li>Example 2: <strong>Executive Reading & Directives</strong> (Progress: <code>Active</code>).</li>
+<li>Checkbox items: Swiss Enclave Vector Governance Spec v4, Groq Whisper Benchmarks.</li>
+<li><strong>Interactive Features</strong>:</li>
+<li>Checkboxes toggle line item completion with visual strike-through.</li>
+<li>Ability to add new items directly to each list.</li>
+<br/>
+<hr/>
+<br/>
+<h2>5. SuperSaptic — Memorae Memory Bubbles Explorer</h2>
+<br/>
+<p>Accessible via the <strong>3-dots menu (<code>⋮</code>)</strong> or the <strong>Dashboard CTA button</strong>.</p>
+<br/>
+<h3>5.1 Purpose</h3>
+<p>This screen visualizes the user's <strong>frontier knowledge memory bubbles</strong>. SapticAI continuously clusters stored memory vectors into self-organizing thematic bubbles.</p>
+<br/>
+<h3>5.2 Screen Anatomy & Components:</h3>
+<li><strong>Header</strong>:</li>
+<li>Back button (<code>← Orbit</code>), Screen title: <code>SuperSaptic • Memorae Bubbles</code>, Status: <code>Cluster Active</code>.</li>
+<li><strong>Overview Banner</strong>:</li>
+<li>Headline: <code>Frontier Cognitive Bubbles</code>.</li>
+<li>Sub-headline: <code>1,536 embeddings clustered into autonomous memory orbits</code>.</li>
+<li><strong>Bubble Constellation Stage (Grid or Floating Visual)</strong>:</li>
+<li>Interactive cluster of memory bubble cards:</li>
+<li>💼 <strong>Tokyo Summit</strong>: <code>18 Vector Nodes • Coherence 94%</code></li>
+<li>🧠 <strong>Architecture Core</strong>: <code>24 Vector Nodes • Coherence 98%</code></li>
+<li>🏃 <strong>Executive Health</strong>: <code>9 Vector Nodes • Coherence 91%</code></li>
+<li>📈 <strong>Capital Allocation</strong>: <code>14 Vector Nodes • Coherence 95%</code></li>
+<li>🛡️ <strong>Sovereign Enclave</strong>: <code>12 Vector Nodes • Coherence 99%</code></li>
+<li>💡 <strong>Frontier Ideas</strong>: <code>7 Vector Nodes • Coherence 88%</code></li>
+<li><strong>Decomposed Node Inspector (Appears on Tapping any Bubble)</strong>:</li>
+<li>When a user taps a bubble, an inspection drawer appears displaying:</li>
+<li>Bubble Name and Coherence Metric.</li>
+<li>Extracted entities (e.g., <code>#MarcusVance</code>, <code>#TokyoSummit</code>, <code>#BilateralNDA</code>).</li>
+<li>AI-distilled summary thesis of all memories inside that bubble.</li>
+<li><strong><code>Inject Bubble Into Chat Dialog</code> Button</strong>: Instantly loads the selected bubble's memories into the AI Assistant chat for conversational inquiry.</li>
+<br/>
+<hr/>
+<br/>
+<h2>6. Settings & Sovereign Enclave Sub-Screen</h2>
+<br/>
+<p>Accessible via the <strong>3-dots menu (<code>⋮</code>)</strong>.</p>
+<br/>
+<h3>6.1 Purpose</h3>
+<p>Executive privacy, cognitive tuning, and security hardware controls.</p>
+<br/>
+<h3>6.2 Screen Anatomy & Components:</h3>
+<li><strong>Executive Identity Card</strong>:</li>
+<li>User profile avatar.</li>
+<li>User name (e.g. <code>Alex Vance</code>).</li>
+<li>Tier designation (<code>Enclave Tier IV Sovereign</code>).</li>
+<li>Cryptographic master key snippet (<code>KEY: 0x7F4B...99C2</code>).</li>
+<li><strong>Cognitive Tuning Section (Toggles)</strong>:</li>
+<li><strong>Autonomous Action Extraction</strong>: Toggle switch (auto-distills tasks from ambient voice notes).</li>
+<li><strong>Morning Neural Briefing</strong>: Toggle switch (delivers synthesized executive briefing daily at 08:00 AM).</li>
+<li><strong>Exhaustive Reasoning Depth</strong>: Toggle switch (activates dual-phase vector retrieval for complex questions).</li>
+<li><strong>Hardware & Security Enclave Section</strong>:</li>
+<li><strong>Hardware Security Key</strong>: Status indicator showing connected hardware token (e.g., <code>Titanium YubiKey 5C NFC • Authenticated</code>).</li>
+<li><strong>Local Vector Storage Only</strong>: Toggle switch (enforces zero cloud storage for vector embeddings).</li>
+<li><strong>Export Encrypted JSON Button</strong>: Generates and downloads a client-encrypted JSON backup of all memories.</li>
+<li><strong>Emergency Wipe Button (High-Risk Action)</strong>: Initiates a zero-fill cryptographic wipe of all local vector memories after double confirmation.</li>
+<br/>
+<hr/>
+<br/>
+<h2>7. Acoustic Voice Capture Screen</h2>
+<br/>
+<p>Accessible via the <strong>Microphone icon</strong> in the top header.</p>
+<br/>
+<h3>7.1 Purpose</h3>
+<p>Hands-free brain dumping and rapid voice directive recording.</p>
+<br/>
+<h3>7.2 Screen Anatomy & Components:</h3>
+<li><strong>Top Bar</strong>: Back button, Title: <code>Acoustic Voice Capture</code>, Recording status indicator (<code>● REC</code>).</li>
+<li><strong>Center Sound-Reactive Stage</strong>:</li>
+<li>Centered SapticAI orb that pulses dynamically to voice volume.</li>
+<li>Real-time equalizer waveform bars reacting to microphone audio frequency.</li>
+<li><strong>Live Transcription Card</strong>:</li>
+<li>Displays real-time Groq Whisper speech-to-text transcript.</li>
+<li>Confidence indicator badge (e.g., <code>99.2% Confidence</code>).</li>
+<li>Extracted entity pills (e.g., <code>#DesignTokens</code>, <code>Marcus</code>, <code>Tokyo Summit</code>, <code>Friday EOD</code>).</li>
+<li><strong>Bottom Recording Dock</strong>:</li>
+<li><strong>Discard Button (Left)</strong>: Deletes recording and closes screen.</li>
+<li><strong>Primary Save / Commit Button (Center)</strong>: Large circular button that stops recording, decomposes directives, and commits them to memory.</li>
+<li><strong>Pause / Resume Toggle (Right)</strong>: Pauses active microphone feed.</li>
+<br/>
+<hr/>
+<br/>
+<h2>8. AI Assistant Chat Dialog Screen</h2>
+<br/>
+<p>Accessible via the <strong>Chat icon</strong> in the top header.</p>
+<br/>
+<h3>8.1 Purpose</h3>
+<p>Conversational AI interface for reviewing insights, interrogating memory bubbles, and executing calendar/task actions.</p>
+<br/>
+<h3>8.2 Screen Anatomy & Components:</h3>
+<li><strong>Sub-Header: Live Neural Context Bar</strong>:</li>
+<li>Latency metric (e.g., <code>12ms Latency</code>).</li>
+<li>Active Vector Memory Count (e.g., <code>4 Memories Injected</code>).</li>
+<li>Encryption badge (<code>Sovereign E2E</code>).</li>
+<li><strong>Chat Stream</strong>:</li>
+<li>Agent messages: Left-aligned with brand mark and synthesized text.</li>
+<li>User messages: Right-aligned.</li>
+<li><strong>Interactive Calendar Action Card (Inline inside Chat)</strong>:</li>
+<li>When the AI detects a scheduling request, it renders an interactive action card directly in the chat stream:</li>
+<li>Title: <code>Tokyo Summit Prep Sync</code>.</li>
+<li>Proposed Time: <code>Tomorrow 10:00 AM JST</code>.</li>
+<li>Location & Participants: <code>Roppongi Hills Suite 42 • With Marcus Vance</code>.</li>
+<li>Action Buttons:</li>
+<li><strong><code>Approve & Push</code></strong>: Directly syncs the meeting to Google Calendar and marks it confirmed.</li>
+<li><strong><code>Edit Details</code></strong>: Unlocks inline editing.</li>
+<li><strong>Bottom Multimodal Input Dock</strong>:</li>
+<li>Text input field with voice dictation button and Send button.</li>
+<br/>
+<hr/>
+<br/>
+<h2>9. Modal Drawers Summary</h2>
+<br/>
+<p>The app utilizes bottom sliding modal sheets for fast data entry without page navigation:</p>
+<li><strong>Modal: Add Task</strong>: Input fields for Title and Priority (<code>High</code>, <code>Medium</code>, <code>Low</code>).</li>
+<li><strong>Modal: Set Reminder</strong>: Input fields for Title, Due Time, and Recurrence (<code>Once</code>, <code>Daily</code>, <code>Weekly</code>).</li>
+<li><strong>Modal: Add Calendar Event</strong>: Input fields for Title, Start Time, End Time, and Location.</li>
+<li><strong>Modal: New Smart List</strong>: Input field for List Name.</li>
+<br/>
+<hr/>
+<br/>
+<h2>10. Summary Checklist for UI/UX Designers</h2>
+<br/>
+<p>When designing the Figma / Sketch artboards:</p>
+<li>[ ] <strong>Top Header</strong>: Logo + App Name + Coherence Sync Pill + Voice Mic + Chat Icon + 3-Dots Button (<code>⋮</code>).</li>
+<li>[ ] <strong>3-Dots Popover</strong>: SuperSaptic (Memorae), Settings & Enclave, Connected Integrations, Neural Calibration.</li>
+<li>[ ] <strong>Tab 1 (Dashboard)</strong>: Weather/Telemetry + 3D Orb Stage + Synthesis Digest + CTAs + Today's Orbit + AI Action Queue.</li>
+<li>[ ] <strong>Tab 2 (Tasks)</strong>: Target Pace Radial Meter + Kanban Status Tabs + Checklist Cards + Add Task Modal.</li>
+<li>[ ] <strong>Tab 3 (Reminders)</strong>: Time-grouped reminder rows + Done dismissal + Set Reminder Modal.</li>
+<li>[ ] <strong>Tab 4 (Calendar)</strong>: Google Sync badge + Chronological agenda cards + Add Event Modal.</li>
+<li>[ ] <strong>Tab 5 (Lists)</strong>: Smart list containers + checkable line items + New List Modal.</li>
+<li>[ ] <strong>Sub-Screen: SuperSaptic</strong>: 6 floating memory bubbles + Node inspector drawer with "Inject into Chat".</li>
+<li>[ ] <strong>Sub-Screen: Chat</strong>: Neural context bar + Chat bubbles + Interactive Calendar Action Card ("Approve & Push").</li>
+<li>[ ] <strong>Sub-Screen: Voice Capture</strong>: Sound-reactive orb + Equalizer bars + Live Whisper transcript + Commit dock.</li>
+<li>[ ] <strong>Sub-Screen: Settings</strong>: Identity card + Cognitive toggles + YubiKey HSM + Emergency Wipe.</li>
+<br/>
+</body>
+</html>
