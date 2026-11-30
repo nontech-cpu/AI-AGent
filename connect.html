@@ -178,25 +178,38 @@
 
               <!-- Unconnected State -->
               <div id="notion-unconnected-container">
-                <div class="form-group" style="margin-bottom: 12px;">
-                  <label for="notion-token-input" class="form-label" style="font-size: 12.5px; margin-bottom: 4px;">Internal integration token</label>
-                  <div style="display: flex; gap: 8px;">
-                    <input type="password" id="notion-token-input" class="form-input" placeholder="secret_..." style="font-size: 13px; font-family: var(--font-mono); padding: 10px 12px;">
-                    <button type="button" id="notion-paste-btn" class="btn btn-secondary btn-sm" style="white-space: nowrap;" title="Paste from clipboard">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                      </svg>
-                      <span>Paste</span>
-                    </button>
-                  </div>
-                </div>
-                <button type="button" id="connect-notion-btn" class="btn btn-primary btn-full">
-                  Connect Notion
-                </button>
+                <a href="#" id="connect-notion-oauth-btn" class="btn btn-primary btn-full">
+                  <span>Connect Notion</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="7" y1="17" x2="17" y2="7"/>
+                    <polyline points="7 7 17 7 17 17"/>
+                  </svg>
+                </a>
                 <div class="connect-card-note">
-                  Create a token at <a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: underline;">notion.so/my-integrations</a> and share your page with it.
+                  1-Click workspace authorization. Encrypted &amp; securely stored.
                 </div>
+
+                <details style="margin-top: 12px; font-size: 13px; color: var(--text-secondary);">
+                  <summary style="cursor: pointer; color: var(--primary); font-weight: 500; margin-bottom: 8px;">Or enter Internal Integration Token</summary>
+                  <div class="form-group" style="margin-bottom: 10px;">
+                    <div style="display: flex; gap: 8px;">
+                      <input type="password" id="notion-token-input" class="form-input" placeholder="secret_..." style="font-size: 13px; font-family: var(--font-mono); padding: 10px 12px;">
+                      <button type="button" id="notion-paste-btn" class="btn btn-secondary btn-sm" style="white-space: nowrap;" title="Paste from clipboard">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                        </svg>
+                        <span>Paste</span>
+                      </button>
+                    </div>
+                  </div>
+                  <button type="button" id="connect-notion-btn" class="btn btn-secondary btn-full btn-sm">
+                    Save Token
+                  </button>
+                  <div class="connect-card-note" style="margin-top: 8px;">
+                    Create a token at <a href="https://www.notion.so/my-integrations" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: underline;">notion.so/my-integrations</a> and share your page with it.
+                  </div>
+                </details>
               </div>
 
               <!-- Connected State -->
@@ -210,9 +223,14 @@
                 <p style="font-size: 13px; color: var(--text-main); margin-bottom: 12px;">
                   Workspace: <strong id="notion-name-display" style="color: var(--primary);">Notion Workspace</strong>
                 </p>
-                <button type="button" id="disconnect-notion-btn" class="btn btn-secondary btn-sm">
-                  Disconnect Notion
-                </button>
+                <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                  <button type="button" id="disconnect-notion-btn" class="btn btn-secondary btn-sm">
+                    Disconnect Notion
+                  </button>
+                  <a href="#" id="reconnect-notion-oauth-btn" class="btn btn-secondary btn-sm">
+                    Reconnect
+                  </a>
+                </div>
               </div>
             </div>
           </div>
@@ -459,12 +477,16 @@
       const connected = document.getElementById('notion-connected-container');
       const input = document.getElementById('notion-token-input');
       const btn = document.getElementById('connect-notion-btn');
+      const oauthBtn = document.getElementById('connect-notion-oauth-btn');
       if (connected) connected.style.display = 'none';
       if (unconnected) unconnected.style.display = 'block';
       if (input) input.value = '';
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Connect Notion';
+        btn.textContent = 'Save Token';
+      }
+      if (oauthBtn) {
+        oauthBtn.textContent = 'Connect Notion';
       }
     }
 
@@ -692,6 +714,20 @@
           showGithubAlert('GitHub account connected. Repository write & commit permissions granted.', 'success');
         } else if (ghStatus === 'error') {
           showGithubAlert(ghMsg || 'GitHub connection failed or was denied.', 'error');
+        }
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+
+      // Check URL search params for Notion OAuth status redirect
+      if (urlParams.has('notion_status')) {
+        const nStatus = urlParams.get('notion_status');
+        const nMsg = urlParams.get('notion_message');
+        const nWorkspace = urlParams.get('workspace');
+
+        if (nStatus === 'connected') {
+          showNotionAlert(nWorkspace ? `Notion workspace (${nWorkspace}) connected.` : 'Notion workspace connected.', 'success');
+        } else if (nStatus === 'error') {
+          showNotionAlert(nMsg || 'Notion connection failed or was denied.', 'error');
         }
         window.history.replaceState({}, document.title, window.location.pathname);
       }
@@ -936,7 +972,49 @@
       }
     });
 
-    // Notion Connect & Disconnect handlers
+    // Handle 1-Click Notion OAuth Initiation
+    async function initiateNotionConnect(e) {
+      if (e) e.preventDefault();
+      hideNotionAlert();
+
+      const verificationId = localStorage.getItem(storageKey) || localStorage.getItem('peculiar_verification_id');
+      if (!verificationId) {
+        showNotionAlert('Please verify your Telegram account first to connect Notion.', 'error');
+        return;
+      }
+
+      const btn = e?.currentTarget || document.getElementById('connect-notion-oauth-btn');
+      const originalText = btn ? btn.textContent.trim() : 'Connect Notion';
+      if (btn) {
+        btn.textContent = 'Preparing secure Notion sign-in...';
+      }
+
+      try {
+        const returnUrl = window.location.origin + window.location.pathname;
+        const res = await window.api.startNotionConnect(verificationId, returnUrl);
+
+        if (res && res.already_connected) {
+          showNotionConnected(res.workspace_name || 'Notion Workspace');
+          showNotionAlert('Notion workspace is already connected.', 'success');
+          if (btn) btn.textContent = originalText;
+          return;
+        }
+
+        if (res && res.auth_url) {
+          window.location.href = res.auth_url;
+        } else {
+          throw new Error('Backend did not return Notion authorization URL.');
+        }
+      } catch (err) {
+        showNotionAlert(err.message || 'Failed to start Notion connection. Please try again.', 'error');
+        if (btn) btn.textContent = originalText;
+      }
+    }
+
+    document.getElementById('connect-notion-oauth-btn')?.addEventListener('click', initiateNotionConnect);
+    document.getElementById('reconnect-notion-oauth-btn')?.addEventListener('click', initiateNotionConnect);
+
+    // Notion Manual Token Connect & Disconnect handlers
     document.getElementById('connect-notion-btn')?.addEventListener('click', async () => {
       hideNotionAlert();
       const verificationId = localStorage.getItem(storageKey) || localStorage.getItem('peculiar_verification_id');
@@ -974,7 +1052,7 @@
         showNotionAlert(err.message || 'Failed to connect Notion. Please check token.', 'error');
         if (btn) {
           btn.disabled = false;
-          btn.textContent = 'Connect Notion';
+          btn.textContent = 'Save Token';
         }
       }
     });

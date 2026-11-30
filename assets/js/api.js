@@ -362,6 +362,28 @@ class SapticAPI {
       body
     });
   }
+
+  /**
+   * 15. POST /web/notion/start
+   * @param {string} verificationId - Active verification ID
+   * @param {string} [returnUrl] - Return URL after Notion OAuth
+   * @returns {Promise<{auth_url: string, already_connected: boolean}>}
+   */
+  async startNotionConnect(verificationId, returnUrl = null) {
+    if (!verificationId) {
+      throw new Error('Verification ID is required.');
+    }
+    const body = {
+      verification_id: verificationId.trim()
+    };
+    if (returnUrl) {
+      body.return_url = returnUrl;
+    }
+    return await this.request('/web/notion/start', {
+      method: 'POST',
+      body
+    });
+  }
 }
 
 // Instantiate global API client
