@@ -4,26 +4,14 @@
  */
 
 document.addEventListener('DOMContentLoaded', () => {
-  // 1. Initialize Theme (Dark by default, persists in localStorage)
+  // 1. Enforce Light Mode (Periwinkle Cloud & Cobalt per design.md)
   const themeKey = window.CONFIG?.STORAGE_KEYS?.THEME || 'saptic_theme';
-  const savedTheme = localStorage.getItem(themeKey) || localStorage.getItem('peculiar_theme') || 'dark';
-  document.documentElement.setAttribute('data-theme', savedTheme);
-
-  const themeToggle = document.getElementById('theme-toggle');
-  if (themeToggle) {
-    themeToggle.addEventListener('click', () => {
-      const current = document.documentElement.getAttribute('data-theme') || 'dark';
-      const next = current === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      localStorage.setItem(themeKey, next);
-      updateThemeIcon(themeToggle, next);
-    });
-    updateThemeIcon(themeToggle, savedTheme);
-  }
+  document.documentElement.setAttribute('data-theme', 'light');
+  localStorage.setItem(themeKey, 'light');
 
   // 2. Mobile Menu Toggle
   const mobileBtn = document.getElementById('mobile-menu-btn');
-  const navLinks = document.querySelector('.nav-links');
+  const navLinks = document.getElementById('primary-nav-links') || document.querySelector('.nav-links');
   if (mobileBtn && navLinks) {
     mobileBtn.addEventListener('click', () => {
       navLinks.classList.toggle('open');
@@ -39,12 +27,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // 4. Update Navigation Links depending on authentication status
   updateAuthNav();
 });
-
-function updateThemeIcon(btn, theme) {
-  if (!btn) return;
-  btn.innerHTML = theme === 'dark' ? '☀️' : '🌙';
-  btn.setAttribute('title', `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`);
-}
 
 async function checkBackendHealth() {
   const statusDots = document.querySelectorAll('.backend-status-dot');

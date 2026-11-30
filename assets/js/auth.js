@@ -29,8 +29,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function showAlert(message, type = 'error') {
     if (!authAlert) return;
+    const iconSvg = type === 'error'
+      ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+      : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="9 12 11 14 15 10"/></svg>';
     authAlert.className = `alert-box alert-${type}`;
-    authAlert.innerHTML = `<span>${type === 'error' ? '⚠️' : '✅'}</span> <div>${escapeHtml(message)}</div>`;
+    authAlert.innerHTML = `<span class="alert-icon">${iconSvg}</span> <div>${escapeHtml(message)}</div>`;
     authAlert.style.display = 'flex';
   }
 
@@ -128,7 +131,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         startCountdown(result.expires_in_seconds || 600);
-        showAlert('Verification requested! Open your Telegram bot to get the OTP code.', 'success');
+        showAlert('Verification requested. Open your Telegram bot to get the OTP code.', 'success');
         if (otpInput) otpInput.focus();
 
       } catch (err) {
@@ -170,7 +173,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (result && (result.verified === true || result.status === 'success')) {
           localStorage.setItem(window.CONFIG.STORAGE_KEYS.IS_VERIFIED, 'true');
-          showAlert('Verification successful! Taking you to the next step...', 'success');
+          showAlert('Verification successful. Taking you to the next step...', 'success');
           
           // Proceed to Page 3: connect.html (One last step. Start the chat.)
           setTimeout(() => {

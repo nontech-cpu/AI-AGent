@@ -1,40 +1,61 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy Policy — SapticAI</title>
   <meta name="description" content="SapticAI Privacy Policy disclosing data collection, Google API user data usage, Telegram verification, and security practices.">
+  <meta name="theme-color" content="#F2F4FF">
   <link rel="stylesheet" href="assets/css/styles.css">
   <link rel="stylesheet" href="assets/css/responsive.css">
 </head>
 <body>
 
-  <!-- Top Navigation -->
-  <header class="navbar">
-    <div class="container nav-inner">
-      <a href="index.html" class="brand-link" aria-label="SapticAI Home">
-        <span class="brand-icon">✦</span>
-        <span>SapticAI</span>
-      </a>
+  <!-- Floating Top Navigation -->
+  <div class="navbar-wrap">
+    <header class="navbar">
+      <div class="nav-inner">
+        <a href="index.html" class="brand-link" aria-label="SapticAI Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+          </span>
+          <span>SapticAI</span>
+        </a>
 
-      <div class="nav-tagline">
-        A little less chaos. A lot more you.
-      </div>
+        <nav aria-label="Primary navigation">
+          <ul class="nav-links" id="primary-nav-links">
+            <li><a href="index.html" class="nav-link">Overview</a></li>
+            <li><a href="connect.html" class="nav-link">Connect</a></li>
+            <li><a href="privacy.html" class="nav-link active">Privacy</a></li>
+            <li><a href="terms.html" class="nav-link">Terms</a></li>
+          </ul>
+        </nav>
 
-      <div>
-        <a href="index.html" class="badge-beta" style="text-decoration: none;">HOME</a>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-label="Toggle menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="7" x2="20" y2="7"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="17" x2="20" y2="17"/>
+            </svg>
+          </button>
+          <a href="login.html" class="btn btn-primary nav-cta">Get started</a>
+        </div>
       </div>
-    </div>
-  </header>
+    </header>
+  </div>
 
   <!-- Legal Body -->
   <main class="container">
     <article class="legal-content">
+      <div class="section-tag">PRIVACY &amp; DATA PROTECTION</div>
       <h1>Privacy Policy</h1>
       <div class="meta-info">
-        <strong>Effective Date:</strong> October 17, 2026 • 
-        <strong>Production URL:</strong> <code>https://sapticai.shapebytes.com/privacy</code> • 
+        <strong>Effective Date:</strong> October 17, 2026 ·
+        <strong>Production URL:</strong> <code>https://sapticai.shapebytes.com/privacy</code> ·
         <strong>Application:</strong> SapticAI
       </div>
 
@@ -45,41 +66,41 @@
       <h2>1. Information We Collect</h2>
       <p>We collect only the minimum information necessary to provide our multi-channel conversational assistant:</p>
       <ul>
-        <li><strong>Phone Number & OTP Data:</strong> When initiating authentication via our web interface, you provide your phone number. A temporary verification token (expiring in 600 seconds) is generated to match verification requests with our Telegram verification bot (<code>@PeculiarAI_Verify_Bot</code>).</li>
+        <li><strong>Phone Number &amp; OTP Data:</strong> When initiating authentication via our web interface, you provide your phone number. A temporary verification token (expiring in 600 seconds) is generated to match verification requests with our Telegram verification bot (<code>@PeculiarAI_Verify_Bot</code>).</li>
         <li><strong>Telegram Information:</strong> Your Telegram User ID and conversation prompts when interacting with SapticAI bots.</li>
         <li><strong>Conversational Chat Queries:</strong> Text messages and prompts submitted through the web interface (<code>/web/chat</code>) or Telegram bot to generate real-time AI responses.</li>
         <li><strong>Technical Logs:</strong> Server logs including IP addresses, browser user-agent, request timestamps, and response status codes for system performance monitoring, debugging, and abuse prevention.</li>
       </ul>
 
-      <h2>2. Google User Data & OAuth Scopes</h2>
+      <h2>2. Google User Data &amp; OAuth Scopes</h2>
       <p>
         SapticAI offers optional integrations with Google Workspace to facilitate scheduling and email drafting. When you explicitly connect your Google Account, we request access strictly to the following scopes:
       </p>
 
-      <div style="background: rgba(15, 23, 42, 0.6); padding: 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border-color); margin: 1.5rem 0;">
-        <h4 style="color: var(--text-primary); margin-bottom: 0.5rem;">A. Google Calendar Events (<code>calendar.events</code>)</h4>
-        <p style="font-size: 0.95rem; margin-bottom: 0.5rem;">
+      <div class="legal-callout">
+        <h4>A. Google Calendar Events (<code>calendar.events</code>)</h4>
+        <p style="font-size: 14px; margin-bottom: 12px;">
           <strong>Scope URI:</strong> <code>https://www.googleapis.com/auth/calendar.events</code><br>
           <strong>Data Accessed:</strong> Calendar event titles, start/end dates and times, event descriptions, and attendee lists.<br>
           <strong>Purpose:</strong> To check your availability and schedule, update, or organize calendar appointments when you explicitly ask the assistant to schedule an event.
         </p>
 
-        <h4 style="color: var(--text-primary); margin: 1.25rem 0 0.5rem;">B. Gmail Compose (<code>gmail.compose</code>)</h4>
-        <p style="font-size: 0.95rem; margin-bottom: 0.5rem;">
+        <h4>B. Gmail Compose (<code>gmail.compose</code>)</h4>
+        <p style="font-size: 14px; margin-bottom: 12px;">
           <strong>Scope URI:</strong> <code>https://www.googleapis.com/auth/gmail.compose</code><br>
           <strong>Data Accessed:</strong> Outgoing email subject, recipient address, and message body drafted upon your request.<br>
           <strong>Purpose:</strong> To compose email drafts or dispatch messages per your explicit instruction. SapticAI does <em>not</em> read your personal inbox archive or request full mailbox access.
         </p>
 
-        <h4 style="color: var(--text-primary); margin: 1.25rem 0 0.5rem;">C. Basic Identity (<code>openid</code>, <code>userinfo.email</code>)</h4>
-        <p style="font-size: 0.95rem; margin-bottom: 0;">
+        <h4>C. Basic Identity (<code>openid</code>, <code>userinfo.email</code>)</h4>
+        <p style="font-size: 14px; margin-bottom: 0;">
           <strong>Purpose:</strong> To verify your Google account identity and link your authorized integration to your SapticAI profile.
         </p>
       </div>
 
       <h2>3. Google API Limited Use Disclosure</h2>
       <p>
-        SapticAI's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: underline;">Google API Services User Data Policy</a>, including the Limited Use requirements:
+        SapticAI's use and transfer to any other app of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Google API Services User Data Policy</a>, including the Limited Use requirements:
       </p>
       <ul>
         <li><strong>No Selling of Data:</strong> We never sell Google user data to third parties, data brokers, or advertising networks.</li>
@@ -88,7 +109,7 @@
         <li><strong>Human Oversight Restrictions:</strong> Human beings do not read your Google user data unless: (a) you have provided explicit consent for specific troubleshooting, (b) it is necessary for security purposes (such as investigating abuse), or (c) required by applicable law.</li>
       </ul>
 
-      <h2>4. Storage, Encryption & Security</h2>
+      <h2>4. Storage, Encryption &amp; Security</h2>
       <p>
         We employ industry-standard administrative, physical, and technical controls to safeguard user information:
       </p>
@@ -98,27 +119,27 @@
         <li><strong>Ephemeral OTP Verification:</strong> Verification tokens generated during phone authentication expire automatically after 10 minutes (600 seconds) and are permanently invalidated once used.</li>
       </ul>
 
-      <h2>5. Data Retention & Deletion</h2>
+      <h2>5. Data Retention &amp; Deletion</h2>
       <p>
         We retain your information only as long as necessary to provide the active services:
       </p>
       <ul>
-        <li><strong>Session & Chat Data:</strong> Web chat messages are kept temporarily during active sessions. Users can clear local conversation history at any time using the "Clear" button in the dashboard.</li>
-        <li><strong>Disconnection & Revocation:</strong> You can disconnect your Google integration at any time by visiting <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener" style="color: var(--primary); text-decoration: underline;">Google Account Permissions</a>. Upon revocation, our backend will permanently purge your stored tokens upon request.</li>
-        <li><strong>Account Deletion:</strong> To request complete deletion of your associated phone number, chat records, and integration credentials, email us at <a href="mailto:support@sapticai.shapebytes.com" style="color: var(--primary);">support@sapticai.shapebytes.com</a>. Requests are processed within 30 days.</li>
+        <li><strong>Session &amp; Chat Data:</strong> Web chat messages are kept temporarily during active sessions. Users can clear local conversation history at any time using the "Clear" button in the dashboard.</li>
+        <li><strong>Disconnection &amp; Revocation:</strong> You can disconnect your Google integration at any time by visiting <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Google Account Permissions</a>. Upon revocation, our backend will permanently purge your stored tokens upon request.</li>
+        <li><strong>Account Deletion:</strong> To request complete deletion of your associated phone number, chat records, and integration credentials, email us at <a href="mailto:support@sapticai.shapebytes.com">support@sapticai.shapebytes.com</a>. Requests are processed within 30 days.</li>
       </ul>
 
       <h2>6. Third-Party Service Providers</h2>
       <p>We work with trusted infrastructure providers to deliver the SapticAI service:</p>
       <ul>
-        <li><strong>Cloud Hosting & Compute:</strong> Fast server hosting providing API execution and encrypted database persistence.</li>
+        <li><strong>Cloud Hosting &amp; Compute:</strong> Fast server hosting providing API execution and encrypted database persistence.</li>
         <li><strong>Telegram Bot API:</strong> Telegram FZ-LLC for delivering authentication codes and hosting interactive conversational bot interfaces.</li>
         <li><strong>AI Model Inference Providers:</strong> Enterprise AI processing APIs to generate text responses. Prompt data sent to inference providers is processed under zero-data-retention and non-training terms.</li>
       </ul>
 
-      <h2>7. Cookies & Local Storage</h2>
+      <h2>7. Cookies &amp; Local Storage</h2>
       <p>
-        SapticAI does not use third-party tracking cookies or advertising pixels. We utilize standard browser <code>localStorage</code> solely for functional preferences: saving your dark/light theme choice, your local session ID, and your verification state.
+        SapticAI does not use third-party tracking cookies or advertising pixels. We utilize standard browser <code>localStorage</code> solely for functional preferences, saving your local session ID and verification state.
       </p>
 
       <h2>8. Changes to this Privacy Policy</h2>
@@ -126,32 +147,32 @@
         We may update this Privacy Policy periodically to reflect technical enhancements or regulatory changes. The current version will always be maintained at <code>https://sapticai.shapebytes.com/privacy</code> with the effective revision date indicated at the top.
       </p>
 
-      <h2>9. Contact Information & Privacy Requests</h2>
+      <h2>9. Contact Information &amp; Privacy Requests</h2>
       <p>
         If you have any questions, privacy concerns, or wish to exercise your data subject rights, please contact our data protection team:
       </p>
-      <div style="background: rgba(15, 23, 42, 0.6); padding: 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border-color); font-size: 0.95rem;">
+      <div class="legal-callout" style="font-size: 14.5px; margin-bottom: 0;">
         <strong>SapticAI Privacy Team</strong><br>
-        Email: <a href="mailto:support@sapticai.shapebytes.com" style="color: var(--primary);">support@sapticai.shapebytes.com</a><br>
-        Website: <a href="https://sapticai.shapebytes.com" style="color: var(--primary);">https://sapticai.shapebytes.com</a><br>
-        <em>Company Details: [Shapebytes Technologies — Registered entity details to be finalized upon domain configuration]</em>
+        Email: <a href="mailto:support@sapticai.shapebytes.com">support@sapticai.shapebytes.com</a><br>
+        Website: <a href="https://sapticai.shapebytes.com">https://sapticai.shapebytes.com</a><br>
+        <span style="color: var(--text-muted); font-size: 13.5px;">Shapebytes Technologies — Registered entity details to be finalized upon domain configuration</span>
       </div>
     </article>
   </main>
 
   <!-- Footer -->
   <footer class="footer">
-    <div class="container footer-bottom" style="border: none; padding-top: 0;">
-      <div>© 2026 SapticAI • All rights reserved.</div>
-      <div style="display: flex; gap: 1.5rem;">
-        <a href="index.html">Home</a>
-        <a href="terms.html">Terms of Service</a>
-        <a href="contact.html">Contact</a>
+    <div class="container footer-bottom">
+      <div>© 2026 SapticAI</div>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="connect.html">Connect</a>
+        <a href="terms.html">Terms</a>
+        <a href="mailto:support@sapticai.shapebytes.com">Contact</a>
       </div>
     </div>
   </footer>
 
-  <!-- Scripts -->
   <script src="assets/js/config.js"></script>
   <script src="assets/js/api.js"></script>
   <script src="assets/js/app.js"></script>

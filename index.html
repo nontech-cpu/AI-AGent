@@ -3,46 +3,64 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SapticAI — Meet the AI that gets your life</title>
+  <title>SapticAI — Personal AI assistant for schedule and memory</title>
   <meta name="description" content="A personal assistant that remembers the little things, helps you stay on top of meetings and reminders, and lets you talk naturally — not in commands.">
-  <meta name="theme-color" content="#6366f1">
+  <meta name="theme-color" content="#F2F4FF">
   <link rel="stylesheet" href="assets/css/styles.css">
+  <link rel="stylesheet" href="assets/css/responsive.css">
 </head>
 <body>
 
-  <!-- Top Navigation -->
-  <header class="navbar">
-    <div class="container nav-inner">
-      <a href="index.html" class="brand-link" aria-label="SapticAI Home">
-        <span class="brand-icon">✦</span>
-        <span>SapticAI</span>
-      </a>
+  <!-- Floating Top Navigation -->
+  <div class="navbar-wrap">
+    <header class="navbar">
+      <div class="nav-inner">
+        <a href="index.html" class="brand-link" aria-label="SapticAI Home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <path d="M12 7v5l3 2"/>
+            </svg>
+          </span>
+          <span>SapticAI</span>
+        </a>
 
-      <div class="nav-tagline">
-        A little less chaos. A lot more you.
-      </div>
+        <nav aria-label="Primary navigation">
+          <ul class="nav-links" id="primary-nav-links">
+            <li><a href="index.html" class="nav-link active">Overview</a></li>
+            <li><a href="connect.html" class="nav-link">Connect</a></li>
+            <li><a href="privacy.html" class="nav-link">Privacy</a></li>
+            <li><a href="terms.html" class="nav-link">Terms</a></li>
+          </ul>
+        </nav>
 
-      <div>
-        <span class="badge-beta">PRIVATE BETA</span>
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <button type="button" id="mobile-menu-btn" class="mobile-menu-btn" aria-label="Toggle menu" aria-expanded="false">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="7" x2="20" y2="7"/>
+              <line x1="4" y1="12" x2="20" y2="12"/>
+              <line x1="4" y1="17" x2="20" y2="17"/>
+            </svg>
+          </button>
+          <a href="login.html" class="btn btn-primary nav-cta" id="nav-cta-btn">Get started</a>
+        </div>
       </div>
-    </div>
-  </header>
+    </header>
+  </div>
 
   <!-- Hero & Experience Section -->
   <main>
     <div class="container">
-      
+
       <!-- Top Grid: Hero Left + Assistant Glimpse Right -->
       <div class="hero-grid">
-        
+
         <!-- Left Column -->
         <div class="hero-left">
-          <div class="section-tag">✦ YOUR DAY, WITH A LITTLE MORE CLARITY</div>
-          
+          <div class="section-tag">YOUR DAY, WITH MORE CLARITY</div>
+
           <h1 class="hero-heading">
-            Meet the AI<br>
-            that gets <span class="text-gradient-purple">your</span><br>
-            <span class="text-gradient-teal">life.</span>
+            Meet the AI that gets <span class="hero-accent">your life</span>
           </h1>
 
           <p class="hero-subtext">
@@ -50,29 +68,39 @@
           </p>
 
           <div class="hero-actions">
-            <a href="login.html" class="btn btn-primary" id="hero-get-started">Get started →</a>
+            <a href="login.html" class="btn btn-primary" id="hero-get-started">
+              <span>Get started</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"/>
+                <polyline points="12 5 19 12 12 19"/>
+              </svg>
+            </a>
             <a href="#glimpse" class="btn btn-secondary">Explore the experience</a>
           </div>
 
-          <div class="hero-footer-note">
-            Designed to feel personal. Built to ask before taking important actions.
-          </div>
+          <p class="hero-footer-note">
+            Designed to feel personal. Built to confirm before taking important actions.
+          </p>
         </div>
 
         <!-- Right Column (Glimpse Card) -->
         <div class="hero-right" id="glimpse">
           <div class="glimpse-card">
-            <div class="glimpse-tag">A GLIMPSE OF YOUR ASSISTANT</div>
-            
-            <h2 class="glimpse-title">
-              Good afternoon ✨
-            </h2>
-            <p class="glimpse-subtitle">Here's what I can take off your mind today.</p>
+            <div class="glimpse-header">
+              <span class="glimpse-tag">A GLIMPSE OF YOUR ASSISTANT</span>
+              <span class="glimpse-date">Today</span>
+            </div>
+
+            <h2 class="glimpse-title">Daily brief</h2>
+            <p class="glimpse-subtitle">What SapticAI keeps ready across your calendar and reminders</p>
 
             <!-- Nested Item 1 -->
             <div class="glimpse-subcard">
               <div class="glimpse-subcard-title">
-                <span>🕒</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9"/>
+                  <polyline points="12 7 12 12 15 14"/>
+                </svg>
                 <span>Meeting with Deepak</span>
               </div>
               <div class="glimpse-subcard-meta">Today · 5:00 PM</div>
@@ -81,41 +109,76 @@
             <!-- Nested Item 2 -->
             <div class="glimpse-subcard">
               <div class="glimpse-subcard-title">
-                <span style="color: var(--teal-accent);">✓</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2563EB" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
                 <span>Remember the important things</span>
               </div>
-              <div class="glimpse-subcard-meta">Bills, bookings, plans and follow-ups.</div>
+              <div class="glimpse-subcard-meta">Bills, bookings, plans, and follow-ups</div>
             </div>
           </div>
         </div>
 
       </div>
 
-      <!-- Bottom Feature Cards (3 columns) -->
-      <div class="features-grid">
-        <div class="feature-card">
-          <div class="feature-icon">✧</div>
-          <h3 class="feature-title">Talk naturally</h3>
-          <p class="feature-desc">Say what you mean in your own words.</p>
-        </div>
+    </div>
 
-        <div class="feature-card">
-          <div class="feature-icon">🕒</div>
-          <h3 class="feature-title">Stay on top of things</h3>
-          <p class="feature-desc">Meetings, calendar events and reminders.</p>
-        </div>
+    <!-- Bottom Feature Cards (Secondary Misty Periwinkle Band) -->
+    <section class="section-alt" aria-label="Core capabilities">
+      <div class="container">
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+              </svg>
+            </div>
+            <h3 class="feature-title">Talk naturally</h3>
+            <p class="feature-desc">Say what you mean in your own words by voice or text, without rigid commands.</p>
+          </div>
 
-        <div class="feature-card">
-          <div class="feature-icon">⚡</div>
-          <h3 class="feature-title">You stay in control</h3>
-          <p class="feature-desc">Confirm important actions before they happen.</p>
+          <div class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+            </div>
+            <h3 class="feature-title">Stay on top of things</h3>
+            <p class="feature-desc">Keep meetings, calendar events, and recurring reminders organized in one place.</p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                <polyline points="9 12 11 14 15 10"/>
+              </svg>
+            </div>
+            <h3 class="feature-title">You stay in control</h3>
+            <p class="feature-desc">Review and confirm important calendar writes, emails, and deletions before they run.</p>
+          </div>
         </div>
       </div>
-
-    </div>
+    </section>
   </main>
+
+  <footer class="footer">
+    <div class="container footer-bottom">
+      <div>© 2026 SapticAI</div>
+      <div class="footer-links">
+        <a href="login.html">Get started</a>
+        <a href="connect.html">Connect</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+      </div>
+    </div>
+  </footer>
 
   <script src="assets/js/config.js"></script>
   <script src="assets/js/api.js"></script>
+  <script src="assets/js/app.js"></script>
 </body>
 </html>
