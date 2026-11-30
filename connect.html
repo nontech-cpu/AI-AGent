@@ -63,6 +63,24 @@
           </p>
         </div>
 
+        <!-- Session Expired / Re-verify Banner (Auto-revealed when verification session is missing or expired) -->
+        <div id="session-expired-banner" class="alert-box alert-info" style="display: none; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin-bottom: 24px;">
+          <div style="display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 240px;">
+            <span class="alert-icon" style="margin-top: 2px;">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="12" y1="16" x2="12" y2="12"/>
+                <line x1="12" y1="8" x2="12.01" y2="8"/>
+              </svg>
+            </span>
+            <div>
+              <strong style="display: block; font-size: 14.5px; color: var(--text-main); margin-bottom: 2px;">Telegram verification required</strong>
+              <span id="session-expired-text" style="font-size: 13.5px; color: var(--text-secondary);">Verify your phone via Telegram once to connect Google, Notion, GitHub, and email.</span>
+            </div>
+          </div>
+          <a href="login.html" class="btn btn-primary btn-sm" style="white-space: nowrap;">Verify on Telegram →</a>
+        </div>
+
         <!-- Connection Cards (2 Columns) -->
         <div class="connect-cards-grid">
 
@@ -605,6 +623,33 @@
       showGoogleAlert(message || 'Please sign in with Google on this device to authorize access.', 'info');
     }
 
+    function isSessionInvalidError(err) {
+      if (!err) return false;
+      const msg = (err.message || '').toLowerCase();
+      return (
+        msg.includes('verification session not found') ||
+        msg.includes('verification session expired') ||
+        msg.includes('verification session id is required') ||
+        msg.includes('complete telegram verification')
+      );
+    }
+
+    function handleInvalidSession(customMessage) {
+      localStorage.removeItem(storageKey);
+      localStorage.removeItem('peculiar_verification_id');
+      localStorage.removeItem(window.CONFIG?.STORAGE_KEYS?.IS_VERIFIED || 'saptic_is_verified');
+      localStorage.removeItem('peculiar_is_verified');
+      const banner = document.getElementById('session-expired-banner');
+      const bannerText = document.getElementById('session-expired-text');
+      if (banner) banner.style.display = 'flex';
+      if (bannerText && customMessage) bannerText.textContent = customMessage;
+      const emailSubmit = document.getElementById('prepare-email-btn');
+      if (emailSubmit) {
+        emailSubmit.disabled = true;
+        emailSubmit.textContent = 'Telegram verification required';
+      }
+    }
+
     const storageKey = window.CONFIG?.STORAGE_KEYS?.VERIFICATION_ID || 'saptic_verification_id';
 
     // Handle Google connect initiation
@@ -614,7 +659,8 @@
 
       const verificationId = localStorage.getItem(storageKey) || localStorage.getItem('peculiar_verification_id');
       if (!verificationId) {
-        showGoogleAlert('Please verify your Telegram account first to connect Google.', 'error');
+        handleInvalidSession('Verify your phone via Telegram first to connect Google.');
+        showGoogleAlert('Please verify your Telegram account first to connect Google.', 'info');
         return;
       }
 
@@ -641,7 +687,12 @@
           throw new Error('Backend did not return an authorization URL.');
         }
       } catch (err) {
-        showGoogleAlert(err.message || 'Failed to start Google connection. Please try again.', 'error');
+        if (isSessionInvalidError(err)) {
+          handleInvalidSession('Your previous verification session expired. Please verify once via Telegram to continue.');
+          showGoogleAlert('Session expired. Click "Verify on Telegram" above to reconnect.', 'info');
+        } else {
+          showGoogleAlert(err.message || 'Failed to start Google connection. Please try again.', 'error');
+        }
         if (btn) btn.textContent = originalText;
       }
     }
@@ -733,13 +784,7 @@
       }
 
       if (!verificationId) {
-        showEmailAlert('Please verify your Telegram account first to link email.', 'info');
-        showGoogleAlert('Please verify your Telegram account first to connect Google.', 'info');
-        const emailSubmit = document.getElementById('prepare-email-btn');
-        if (emailSubmit) {
-          emailSubmit.disabled = true;
-          emailSubmit.textContent = 'Telegram verification required';
-        }
+        handleInvalidSession('Verify your phone via Telegram once to connect Google, Notion, GitHub, and email.');
         return;
       }
 
@@ -755,6 +800,10 @@
         }
       } catch (e) {
         console.warn('Could not retrieve email status from backend:', e.message);
+        if (isSessionInvalidError(e)) {
+          handleInvalidSession('Your previous verification session expired. Please verify once via Telegram to continue.');
+          return;
+        }
         localStorage.removeItem('saptic_linked_email');
         resetEmailForm();
       }
@@ -937,7 +986,12 @@
         }, 2000);
 
       } catch (err) {
-        showEmailAlert(err.message || 'Failed to prepare verification email. Please try again.', 'error');
+        if (isSessionInvalidError(err)) {
+          handleInvalidSession('Your previous verification session expired. Please verify once via Telegram to continue.');
+          showEmailAlert('Session expired. Click "Verify on Telegram" above to reconnect.', 'info');
+        } else {
+          showEmailAlert(err.message || 'Failed to prepare verification email. Please try again.', 'error');
+        }
         if (submitBtn) {
           submitBtn.disabled = false;
           submitBtn.textContent = 'Prepare verification email';
@@ -1006,7 +1060,12 @@
           throw new Error('Backend did not return Notion authorization URL.');
         }
       } catch (err) {
-        showNotionAlert(err.message || 'Failed to start Notion connection. Please try again.', 'error');
+        if (isSessionInvalidError(err)) {
+          handleInvalidSession('Your previous verification session expired. Please verify once via Telegram to continue.');
+          showNotionAlert('Session expired. Click "Verify on Telegram" above to reconnect.', 'info');
+        } else {
+          showNotionAlert(err.message || 'Failed to start Notion connection. Please try again.', 'error');
+        }
         if (btn) btn.textContent = originalText;
       }
     }
@@ -1104,7 +1163,12 @@
           throw new Error('Backend did not return GitHub authorization URL.');
         }
       } catch (err) {
-        showGithubAlert(err.message || 'Failed to start GitHub connection. Please try again.', 'error');
+        if (isSessionInvalidError(err)) {
+          handleInvalidSession('Your previous verification session expired. Please verify once via Telegram to continue.');
+          showGithubAlert('Session expired. Click "Verify on Telegram" above to reconnect.', 'info');
+        } else {
+          showGithubAlert(err.message || 'Failed to start GitHub connection. Please try again.', 'error');
+        }
         if (btn) btn.textContent = originalText;
       }
     }

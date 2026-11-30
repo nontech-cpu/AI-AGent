@@ -1546,20 +1546,28 @@ async def handle_mail(m):
             # Preserve the existing Telegram notification for Telegram-started linking.
             website_started = False
             try:
-                _init_web_verify_db()
-                with sqlite3.connect(WEB_VERIFY_DB) as conn:
-                    cols = {r[1] for r in conn.execute("PRAGMA table_info(web_email_link_sources)").fetchall()}
-                    if cols:
-                        row = conn.execute(
-                            "SELECT 1 FROM web_email_link_sources WHERE email = ? AND telegram_chat_id = ? AND expires_at > ? LIMIT 1",
-                            (m["sender"].strip().lower(), int(chat_id), __import__("time").time()),
-                        ).fetchone()
-                        website_started = bool(row)
-                        if website_started:
-                            conn.execute("DELETE FROM web_email_link_sources WHERE email = ? AND telegram_chat_id = ?", (m["sender"].strip().lower(), int(chat_id)))
-                            conn.commit()
+                from db import consume_web_email_link_source
+                website_started = consume_web_email_link_source(
+                    m["sender"].strip().lower(), int(chat_id), __import__("time").time()
+                )
             except Exception as exc:
-                print("website email-link source check failed:", repr(exc))
+                print("website email-link source pg check failed:", repr(exc))
+            if not website_started:
+                try:
+                    _init_web_verify_db()
+                    with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                        cols = {r[1] for r in conn.execute("PRAGMA table_info(web_email_link_sources)").fetchall()}
+                        if cols:
+                            row = conn.execute(
+                                "SELECT 1 FROM web_email_link_sources WHERE email = ? AND telegram_chat_id = ? AND expires_at > ? LIMIT 1",
+                                (m["sender"].strip().lower(), int(chat_id), __import__("time").time()),
+                            ).fetchone()
+                            website_started = bool(row)
+                            if website_started:
+                                conn.execute("DELETE FROM web_email_link_sources WHERE email = ? AND telegram_chat_id = ?", (m["sender"].strip().lower(), int(chat_id)))
+                                conn.commit()
+                except Exception as exc:
+                    print("website email-link source check failed:", repr(exc))
             # Website verification emails must never notify the Telegram chat,
             # even if the website-source marker is missing or expired.
             if not website_started and not is_website_verification_mail:
@@ -4418,32 +4426,80 @@ def _create_web_verification(phone, device_id: str = None):
     import time as _time
     token = secrets.token_urlsafe(20).replace("-", "").replace("_", "")[:28]
     otp = f"{secrets.randbelow(1_000_000):06d}"
-    _init_web_verify_db()
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        conn.execute("DELETE FROM web_verifications WHERE (verified = 0 AND created_at < ?) OR (created_at < ?)", (_time.time() - 1800, _time.time() - 86400))
-        conn.execute(
-            "INSERT INTO web_verifications(token, phone, otp_hash, created_at, device_id) VALUES (?, ?, ?, ?, ?)",
-            (token, phone, _otp_digest(token, otp), _time.time(), device_id),
+    now_ts = _time.time()
+    otp_digest = _otp_digest(token, otp)
+
+    # Primary durable store: main database (PostgreSQL in production, SQLite in unit tests)
+    try:
+        from db import create_web_verification_row
+        create_web_verification_row(
+            token=token,
+            phone=phone,
+            otp_hash=otp_digest,
+            created_at=now_ts,
+            device_id=device_id,
+            verified_ttl_seconds=30 * 86400.0,
         )
-        conn.commit()
+    except Exception as exc:
+        print("DB create_web_verification_row error:", repr(exc))
+
+    # Local SQLite mirror for legacy compatibility / unit test fixtures
+    try:
+        _init_web_verify_db()
+        with sqlite3.connect(WEB_VERIFY_DB) as conn:
+            conn.execute(
+                "DELETE FROM web_verifications WHERE (verified = 0 AND created_at < ?) OR (created_at < ?)",
+                (now_ts - 1800, now_ts - 30 * 86400.0),
+            )
+            conn.execute(
+                "INSERT INTO web_verifications(token, phone, otp_hash, created_at, device_id) VALUES (?, ?, ?, ?, ?)",
+                (token, phone, otp_digest, now_ts, device_id),
+            )
+            conn.commit()
+    except Exception as exc:
+        print("SQLite mirror create_web_verification error:", repr(exc))
     return token, otp
 
 
-def _get_web_session_info(verification_id: str, max_age: float = 86400.0) -> dict:
+def _get_web_session_info(verification_id: str, max_age: float = 30 * 86400.0) -> dict:
     """Validate verification_id and return session details: chat_id, phone, device_id."""
     if not verification_id or not isinstance(verification_id, str):
         raise HTTPException(status_code=400, detail="Verification session ID is required")
     token = verification_id.strip()
-    _init_web_verify_db()
     import time as _time
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        row = conn.execute(
-            "SELECT telegram_chat_id, created_at, verified, phone, device_id FROM web_verifications WHERE token = ?",
-            (token,),
-        ).fetchone()
-    if not row:
+
+    row_tuple = None
+    try:
+        from db import get_web_verification_row
+        pg_row = get_web_verification_row(token)
+        if pg_row:
+            row_tuple = (
+                pg_row.get("telegram_chat_id"),
+                float(pg_row.get("created_at") or 0),
+                int(pg_row.get("verified") or 0),
+                pg_row.get("phone"),
+                pg_row.get("device_id"),
+            )
+    except Exception as exc:
+        print("DB _get_web_session_info error:", repr(exc))
+
+    # Fallback / test fixture read from local SQLite if missing or unverified in main DB
+    if not row_tuple or not row_tuple[2]:
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                s_row = conn.execute(
+                    "SELECT telegram_chat_id, created_at, verified, phone, device_id FROM web_verifications WHERE token = ?",
+                    (token,),
+                ).fetchone()
+                if s_row and (not row_tuple or s_row[2]):
+                    row_tuple = s_row
+        except Exception as exc:
+            print("SQLite fallback _get_web_session_info error:", repr(exc))
+
+    if not row_tuple:
         raise HTTPException(status_code=400, detail="Verification session not found. Please verify again.")
-    chat_id_str, created_at, verified, phone, dev_id = row
+    chat_id_str, created_at, verified, phone, dev_id = row_tuple
     if _time.time() - created_at > max_age:
         raise HTTPException(status_code=400, detail="Verification session expired. Please verify again.")
     if not verified or not chat_id_str:
@@ -4455,7 +4511,7 @@ def _get_web_session_info(verification_id: str, max_age: float = 86400.0) -> dic
     }
 
 
-def _resolve_web_session(verification_id: str, max_age: float = 86400.0) -> int:
+def _resolve_web_session(verification_id: str, max_age: float = 30 * 86400.0) -> int:
     """Validate verification_id and return the associated telegram_chat_id as int."""
     return _get_web_session_info(verification_id, max_age=max_age)["chat_id"]
 
@@ -4466,29 +4522,68 @@ async def _send_web_otp_to_telegram(chat_id, token):
     if not OTP_BOT_TOKEN:
         print("TELEGRAM_OTP_BOT_TOKEN is not configured")
         return
-    _init_web_verify_db()
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        row = conn.execute(
-            "SELECT created_at, verified FROM web_verifications WHERE token = ?",
-            (token,),
-        ).fetchone()
-        if not row or row[1] or _time.time() - row[0] > 600:
-            await _send_otp_bot_message(chat_id, "This website verification link has expired. Return to the website and request a new code.")
-            return
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
-        if "otp_delivery" not in cols:
-            conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+
+    created_at = None
+    verified = 0
+    otp = None
+
+    try:
+        from db import get_web_verification_row, consume_web_verification_otp
+        pg_row = get_web_verification_row(token)
+        if pg_row:
+            created_at = float(pg_row.get("created_at") or 0)
+            verified = int(pg_row.get("verified") or 0)
+            otp = pg_row.get("otp_delivery")
+    except Exception as exc:
+        print("DB _send_web_otp_to_telegram read error:", repr(exc))
+
+    if created_at is None or not otp:
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                row = conn.execute(
+                    "SELECT created_at, verified FROM web_verifications WHERE token = ?",
+                    (token,),
+                ).fetchone()
+                if row:
+                    created_at = row[0]
+                    verified = row[1]
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+                    if "otp_delivery" not in cols:
+                        conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+                        conn.commit()
+                    delivery = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
+                    otp = delivery[0] if delivery else None
+        except Exception as exc:
+            print("SQLite _send_web_otp_to_telegram read error:", repr(exc))
+
+    if created_at is None or verified or _time.time() - created_at > 600:
+        await _send_otp_bot_message(chat_id, "This website verification link has expired. Return to the website and request a new code.")
+        return
+    if not otp:
+        await _send_otp_bot_message(chat_id, "This verification request is no longer valid. Please request a new code from the website.")
+        return
+
+    try:
+        from db import consume_web_verification_otp
+        consume_web_verification_otp(token, int(chat_id))
+    except Exception as exc:
+        print("DB consume_web_verification_otp error:", repr(exc))
+
+    try:
+        _init_web_verify_db()
+        with sqlite3.connect(WEB_VERIFY_DB) as conn:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+            if "otp_delivery" not in cols:
+                conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+            conn.execute(
+                "UPDATE web_verifications SET telegram_chat_id = ?, otp_delivery = NULL WHERE token = ?",
+                (str(chat_id), token),
+            )
             conn.commit()
-        delivery = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
-        otp = delivery[0] if delivery else None
-        if not otp:
-            await _send_otp_bot_message(chat_id, "This verification request is no longer valid. Please request a new code from the website.")
-            return
-        conn.execute(
-            "UPDATE web_verifications SET telegram_chat_id = ?, otp_delivery = NULL WHERE token = ?",
-            (str(chat_id), token),
-        )
-        conn.commit()
+    except Exception:
+        pass
+
     await _send_otp_bot_message(
         chat_id,
         f"Your temporary SapticAI website verification code is: {otp}\n\nEnter it on the website within 10 minutes. This is a Telegram-delivered test code, not an SMS."
@@ -4576,15 +4671,22 @@ async def web_verification_start(request: Request):
     if not OTP_BOT_USERNAME:
         raise HTTPException(status_code=503, detail="Set TELEGRAM_OTP_BOT_USERNAME in .env")
     token, otp = _create_web_verification(phone, device_id=device_id)
-    _init_web_verify_db()
-    import time as _time
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        # Store the delivery code only until the Telegram deep link is opened; it is cleared on delivery.
-        cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
-        if "otp_delivery" not in cols:
-            conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
-        conn.execute("UPDATE web_verifications SET otp_delivery = ? WHERE token = ?", (otp, token))
-        conn.commit()
+    try:
+        from db import set_web_verification_otp_delivery
+        set_web_verification_otp_delivery(token, otp)
+    except Exception as exc:
+        print("DB set_web_verification_otp_delivery error:", repr(exc))
+    try:
+        _init_web_verify_db()
+        with sqlite3.connect(WEB_VERIFY_DB) as conn:
+            # Store the delivery code only until the Telegram deep link is opened; it is cleared on delivery.
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+            if "otp_delivery" not in cols:
+                conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+            conn.execute("UPDATE web_verifications SET otp_delivery = ? WHERE token = ?", (otp, token))
+            conn.commit()
+    except Exception:
+        pass
     return {"verification_id": token, "telegram_url": f"https://t.me/{OTP_BOT_USERNAME}?start=verify_{token}", "expires_in_seconds": 600}
 
 
@@ -4600,42 +4702,89 @@ async def web_verification_verify(request: Request):
     device_id = str(body.get("device_id", "")).strip() or request.headers.get("X-Device-Id", "").strip() or None
     if not token or not re.fullmatch(r"\d{6}", otp):
         raise HTTPException(status_code=400, detail="Enter the 6-digit code")
-    _init_web_verify_db()
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        row = conn.execute("SELECT otp_hash, created_at, telegram_chat_id, attempts, verified, phone, device_id FROM web_verifications WHERE token = ?", (token,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=400, detail="Verification request not found")
-        otp_hash, created_at, chat_id, attempts, verified, phone, saved_device_id = row
-        active_device_id = device_id or saved_device_id
-        if verified:
-            if chat_id and active_device_id:
-                try:
-                    ensure_user(int(chat_id))
-                    with engine.connect() as u_conn:
-                        u_row = u_conn.execute(
-                            text("SELECT id FROM users WHERE telegram_chat_id = :chat_id"),
-                            {"chat_id": int(chat_id)},
-                        ).first()
-                    if u_row:
-                        from db import record_device_session
-                        record_device_session(int(u_row[0]), phone=phone, device_id=active_device_id)
-                except Exception as exc:
-                    print("Error recording device session on verified check:", repr(exc))
-            return {"verified": True}
-        if _time.time() - created_at > 600:
-            raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
-        if not chat_id:
-            raise HTTPException(status_code=400, detail="Open the Telegram bot link and press Start to receive your code")
-        if attempts >= 5:
-            raise HTTPException(status_code=429, detail="Too many attempts. Request a new code.")
-        if not secrets.compare_digest(otp_hash, _otp_digest(token, otp)):
-            conn.execute("UPDATE web_verifications SET attempts = attempts + 1 WHERE token = ?", (token,))
+
+    row = None
+    try:
+        from db import get_web_verification_row
+        pg_row = get_web_verification_row(token)
+        if pg_row:
+            row = (
+                pg_row.get("otp_hash"),
+                float(pg_row.get("created_at") or 0),
+                pg_row.get("telegram_chat_id"),
+                int(pg_row.get("attempts") or 0),
+                int(pg_row.get("verified") or 0),
+                pg_row.get("phone"),
+                pg_row.get("device_id"),
+            )
+    except Exception as exc:
+        print("DB web_verification_verify read error:", repr(exc))
+
+    if not row or not row[2]:
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                s_row = conn.execute(
+                    "SELECT otp_hash, created_at, telegram_chat_id, attempts, verified, phone, device_id FROM web_verifications WHERE token = ?",
+                    (token,),
+                ).fetchone()
+                if s_row and (not row or s_row[2]):
+                    row = s_row
+        except Exception as exc:
+            print("SQLite web_verification_verify read error:", repr(exc))
+
+    if not row:
+        raise HTTPException(status_code=400, detail="Verification request not found")
+    otp_hash, created_at, chat_id, attempts, verified, phone, saved_device_id = row
+    active_device_id = device_id or saved_device_id
+    if verified:
+        if chat_id and active_device_id:
+            try:
+                ensure_user(int(chat_id))
+                with engine.connect() as u_conn:
+                    u_row = u_conn.execute(
+                        text("SELECT id FROM users WHERE telegram_chat_id = :chat_id"),
+                        {"chat_id": int(chat_id)},
+                    ).first()
+                if u_row:
+                    from db import record_device_session
+                    record_device_session(int(u_row[0]), phone=phone, device_id=active_device_id)
+            except Exception as exc:
+                print("Error recording device session on verified check:", repr(exc))
+        return {"verified": True}
+    if _time.time() - created_at > 600:
+        raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
+    if not chat_id:
+        raise HTTPException(status_code=400, detail="Open the Telegram bot link and press Start to receive your code")
+    if attempts >= 5:
+        raise HTTPException(status_code=429, detail="Too many attempts. Request a new code.")
+    if not secrets.compare_digest(otp_hash, _otp_digest(token, otp)):
+        try:
+            from db import increment_web_verification_attempts
+            increment_web_verification_attempts(token)
+        except Exception:
+            pass
+        try:
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                conn.execute("UPDATE web_verifications SET attempts = attempts + 1 WHERE token = ?", (token,))
+                conn.commit()
+        except Exception:
+            pass
+        raise HTTPException(status_code=400, detail="Incorrect code")
+
+    try:
+        from db import mark_web_verification_verified
+        mark_web_verification_verified(token, device_id=device_id)
+    except Exception as exc:
+        print("DB mark_web_verification_verified error:", repr(exc))
+    try:
+        with sqlite3.connect(WEB_VERIFY_DB) as conn:
+            conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
+            if device_id:
+                conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
             conn.commit()
-            raise HTTPException(status_code=400, detail="Incorrect code")
-        conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
-        if device_id:
-            conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
-        conn.commit()
+    except Exception:
+        pass
 
     if chat_id and active_device_id:
         try:
@@ -4697,20 +4846,28 @@ async def web_email_link_start(request: Request):
 
     # Mark this pending link as website-originated so verification is reported
     # on the website rather than sent as an unsolicited Telegram message.
-    with sqlite3.connect(WEB_VERIFY_DB) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS web_email_link_sources (
-            email TEXT NOT NULL,
-            telegram_chat_id INTEGER NOT NULL,
-            verification_id TEXT NOT NULL,
-            expires_at REAL NOT NULL,
-            PRIMARY KEY (email, telegram_chat_id)
-        )""")
-        import time as _time
-        conn.execute(
-            "INSERT OR REPLACE INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at) VALUES (?, ?, ?, ?)",
-            (addr, chat_id, verification_id, _time.time() + 3600),
-        )
-        conn.commit()
+    import time as _time
+    try:
+        from db import record_web_email_link_source
+        record_web_email_link_source(addr, int(chat_id), verification_id, _time.time() + 3600)
+    except Exception as exc:
+        print("DB record_web_email_link_source error:", repr(exc))
+    try:
+        with sqlite3.connect(WEB_VERIFY_DB) as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS web_email_link_sources (
+                email TEXT NOT NULL,
+                telegram_chat_id INTEGER NOT NULL,
+                verification_id TEXT NOT NULL,
+                expires_at REAL NOT NULL,
+                PRIMARY KEY (email, telegram_chat_id)
+            )""")
+            conn.execute(
+                "INSERT OR REPLACE INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at) VALUES (?, ?, ?, ?)",
+                (addr, chat_id, verification_id, _time.time() + 3600),
+            )
+            conn.commit()
+    except Exception:
+        pass
 
     from urllib.parse import quote
     subject = "Verify my email for SapticAI"

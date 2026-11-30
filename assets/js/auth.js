@@ -112,6 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentVerificationId = result.verification_id;
 
         localStorage.setItem(window.CONFIG.STORAGE_KEYS.VERIFICATION_ID, currentVerificationId);
+        localStorage.removeItem('peculiar_verification_id');
         localStorage.setItem(window.CONFIG.STORAGE_KEYS.PHONE_NUMBER, fullPhoneNumber);
 
         if (telegramBotLink && result.telegram_url) {

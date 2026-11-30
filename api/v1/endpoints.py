@@ -94,19 +94,27 @@ async def get_current_chat_id(
             elif raw.startswith("demo_"):
                 cid = 999999999
             else:
-                # Check web_verifications SQLite table if token exists
+                # Check persistent DB web_verifications table first, then local SQLite fallback
                 try:
-                    import sqlite3
-                    db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
-                    with sqlite3.connect(db_path) as conn:
-                        row = conn.execute(
-                            "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
-                            (raw,)
-                        ).first()
-                        if row and row[0]:
-                            cid = int(row[0])
+                    from db import get_web_verification_row
+                    pg_row = get_web_verification_row(raw)
+                    if pg_row and pg_row.get("verified") and pg_row.get("telegram_chat_id"):
+                        cid = int(pg_row["telegram_chat_id"])
                 except Exception:
                     pass
+                if not cid:
+                    try:
+                        import sqlite3
+                        db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+                        with sqlite3.connect(db_path) as conn:
+                            row = conn.execute(
+                                "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
+                                (raw,)
+                            ).fetchone()
+                            if row and row[0]:
+                                cid = int(row[0])
+                    except Exception:
+                        pass
 
     if not cid:
         raise HTTPException(

@@ -512,6 +512,8 @@ def wipe_all_user_memories(chat_id: int):
         ("DELETE FROM google_tokens WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM email_links WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM user_device_sessions WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM web_verifications WHERE telegram_chat_id = :cs", {"cs": str(chat_id)}),
+        ("DELETE FROM web_email_link_sources WHERE telegram_chat_id = :c", {"c": chat_id}),
         ("DELETE FROM pending_actions WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM processed_user_emails WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM oauth_states WHERE chat_id = :c", {"c": chat_id}),
@@ -2807,6 +2809,229 @@ def check_device_authorization(user_id: int, device_id: str, max_days: int = 365
         "google_email": None,
         "message": "No active Google connection found for this account."
     }
+
+
+_WEB_VERIFICATIONS_TABLE_READY = False
+
+
+def _init_web_verifications_tables():
+    """Ensure persistent web_verifications and web_email_link_sources tables exist in main DB (PostgreSQL/SQLite)."""
+    global _WEB_VERIFICATIONS_TABLE_READY
+    if _WEB_VERIFICATIONS_TABLE_READY:
+        return
+    try:
+        is_pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS web_verifications (
+                        token TEXT PRIMARY KEY,
+                        phone TEXT NOT NULL,
+                        otp_hash TEXT NOT NULL,
+                        created_at DOUBLE PRECISION NOT NULL,
+                        telegram_chat_id TEXT,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        verified INTEGER NOT NULL DEFAULT 0,
+                        device_id TEXT,
+                        otp_delivery TEXT
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_web_verif_chat ON web_verifications(telegram_chat_id);
+                    CREATE TABLE IF NOT EXISTS web_email_link_sources (
+                        email TEXT NOT NULL,
+                        telegram_chat_id BIGINT NOT NULL,
+                        verification_id TEXT NOT NULL,
+                        expires_at DOUBLE PRECISION NOT NULL,
+                        PRIMARY KEY (email, telegram_chat_id)
+                    );
+                """))
+            else:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS web_verifications (
+                        token TEXT PRIMARY KEY,
+                        phone TEXT NOT NULL,
+                        otp_hash TEXT NOT NULL,
+                        created_at REAL NOT NULL,
+                        telegram_chat_id TEXT,
+                        attempts INTEGER NOT NULL DEFAULT 0,
+                        verified INTEGER NOT NULL DEFAULT 0,
+                        device_id TEXT,
+                        otp_delivery TEXT
+                    )
+                """))
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS web_email_link_sources (
+                        email TEXT NOT NULL,
+                        telegram_chat_id INTEGER NOT NULL,
+                        verification_id TEXT NOT NULL,
+                        expires_at REAL NOT NULL,
+                        PRIMARY KEY (email, telegram_chat_id)
+                    )
+                """))
+        _WEB_VERIFICATIONS_TABLE_READY = True
+    except Exception as exc:
+        print("init_web_verifications_tables error:", repr(exc))
+
+
+def create_web_verification_row(
+    token: str,
+    phone: str,
+    otp_hash: str,
+    created_at: float,
+    device_id: Optional[str] = None,
+    verified_ttl_seconds: float = 30 * 86400.0,
+):
+    """Create a persistent web verification challenge and prune expired records."""
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "DELETE FROM web_verifications "
+                    "WHERE (verified = 0 AND created_at < :u_exp) OR (created_at < :v_exp)"
+                ),
+                {
+                    "u_exp": created_at - 1800.0,
+                    "v_exp": created_at - float(verified_ttl_seconds),
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO web_verifications (token, phone, otp_hash, created_at, device_id) "
+                    "VALUES (:tok, :ph, :oh, :ts, :did)"
+                ),
+                {"tok": token, "ph": phone, "oh": otp_hash, "ts": created_at, "did": device_id},
+            )
+    except Exception as exc:
+        print("create_web_verification_row error:", repr(exc))
+
+
+def set_web_verification_otp_delivery(token: str, otp: Optional[str]):
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE web_verifications SET otp_delivery = :otp WHERE token = :tok"),
+                {"otp": otp, "tok": token},
+            )
+    except Exception as exc:
+        print("set_web_verification_otp_delivery error:", repr(exc))
+
+
+def get_web_verification_row(token: str) -> Optional[dict]:
+    if not token:
+        return None
+    _init_web_verifications_tables()
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT token, phone, otp_hash, created_at, telegram_chat_id, "
+                    "attempts, verified, device_id, otp_delivery "
+                    "FROM web_verifications WHERE token = :tok"
+                ),
+                {"tok": token},
+            ).mappings().first()
+            return dict(row) if row else None
+    except Exception as exc:
+        print("get_web_verification_row error:", repr(exc))
+        return None
+
+
+def consume_web_verification_otp(token: str, chat_id: int):
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE web_verifications "
+                    "SET telegram_chat_id = :cid, otp_delivery = NULL "
+                    "WHERE token = :tok"
+                ),
+                {"cid": str(chat_id), "tok": token},
+            )
+    except Exception as exc:
+        print("consume_web_verification_otp error:", repr(exc))
+
+
+def increment_web_verification_attempts(token: str):
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE web_verifications SET attempts = attempts + 1 WHERE token = :tok"),
+                {"tok": token},
+            )
+    except Exception as exc:
+        print("increment_web_verification_attempts error:", repr(exc))
+
+
+def mark_web_verification_verified(token: str, device_id: Optional[str] = None):
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            if device_id:
+                conn.execute(
+                    text(
+                        "UPDATE web_verifications SET verified = 1, device_id = :did WHERE token = :tok"
+                    ),
+                    {"did": device_id, "tok": token},
+                )
+            else:
+                conn.execute(
+                    text("UPDATE web_verifications SET verified = 1 WHERE token = :tok"),
+                    {"tok": token},
+                )
+    except Exception as exc:
+        print("mark_web_verification_verified error:", repr(exc))
+
+
+def record_web_email_link_source(email: str, chat_id: int, verification_id: str, expires_at: float):
+    _init_web_verifications_tables()
+    try:
+        is_pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(
+                    text("""
+                        INSERT INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at)
+                        VALUES (:em, :cid, :vid, :exp)
+                        ON CONFLICT (email, telegram_chat_id)
+                        DO UPDATE SET verification_id = EXCLUDED.verification_id, expires_at = EXCLUDED.expires_at
+                    """),
+                    {"em": email, "cid": int(chat_id), "vid": verification_id, "exp": float(expires_at)},
+                )
+            else:
+                conn.execute(
+                    text("""
+                        INSERT OR REPLACE INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at)
+                        VALUES (:em, :cid, :vid, :exp)
+                    """),
+                    {"em": email, "cid": int(chat_id), "vid": verification_id, "exp": float(expires_at)},
+                )
+    except Exception as exc:
+        print("record_web_email_link_source error:", repr(exc))
+
+
+def consume_web_email_link_source(email: str, chat_id: int, now_ts: float) -> bool:
+    _init_web_verifications_tables()
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT 1 FROM web_email_link_sources "
+                    "WHERE email = :em AND telegram_chat_id = :cid AND expires_at > :now_ts LIMIT 1"
+                ),
+                {"em": email, "cid": int(chat_id), "now_ts": float(now_ts)},
+            ).first()
+            if row:
+                conn.execute(
+                    text("DELETE FROM web_email_link_sources WHERE email = :em AND telegram_chat_id = :cid"),
+                    {"em": email, "cid": int(chat_id)},
+                )
+                return True
+    except Exception as exc:
+        print("consume_web_email_link_source error:", repr(exc))
+    return False
 
 
 def _init_processed_user_emails_table():

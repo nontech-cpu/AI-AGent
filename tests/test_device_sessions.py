@@ -151,3 +151,74 @@ def test_web_google_status_device_isolation(client):
         assert data3["connected"] is False
         assert data3["email"] is None
         assert data3["requires_relogin"] is False
+
+
+def test_web_verification_session_survives_ephemeral_sqlite_wipe(client):
+    """
+    Regression test for Render ephemeral disk restarts:
+    Verifies that a completed /web/verification/verify session persists in main DB (db.engine)
+    and continues to work for Google, Notion, GitHub, and Email endpoints even if the local
+    SQLite mirror file is completely wiped.
+    """
+    from db import consume_web_verification_otp, get_web_verification_row, engine
+    from sqlalchemy import text
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS email_links (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                code TEXT NOT NULL,
+                verified INTEGER NOT NULL DEFAULT 0,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS user_integrations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                service TEXT NOT NULL,
+                api_key_enc TEXT NOT NULL,
+                config_json TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, service)
+            )
+        """))
+    chat_id = 888111099
+    ensure_user(chat_id)
+
+    res_start = client.post("/web/verification/start", json={"phone": "+919000000099", "device_id": "render_ephemeral_dev"})
+    assert res_start.status_code == 200
+    token = res_start.json()["verification_id"]
+
+    # Retrieve generated OTP from DB & simulate Telegram bot /start delivery
+    row = get_web_verification_row(token)
+    assert row is not None
+    otp = row["otp_delivery"]
+    assert otp is not None and len(otp) == 6
+    consume_web_verification_otp(token, chat_id)
+
+    # Complete OTP verification via HTTP endpoint
+    res_ver = client.post("/web/verification/verify", json={"verification_id": token, "otp": otp, "device_id": "render_ephemeral_dev"})
+    assert res_ver.status_code == 200
+    assert res_ver.json()["verified"] is True
+
+    # Simulate Render container restart / redeploy wiping local SQLite file completely
+    verify_db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+    with sqlite3.connect(verify_db_path) as conn:
+        conn.execute("DELETE FROM web_verifications WHERE token = ?", (token,))
+        conn.commit()
+
+    # All connect portal endpoints MUST still resolve the session from main DB without returning 400 not found
+    res_email = client.post("/web/email-link/status", json={"verification_id": token})
+    assert res_email.status_code == 200
+
+    res_int = client.post("/web/integrations/status", json={"verification_id": token})
+    assert res_int.status_code == 200
+
+    async def mock_valid_conn(cid):
+        return False, None
+
+    with patch("main.get_valid_google_connection_by_chat_id", side_effect=mock_valid_conn):
+        res_g = client.post("/web/google/status", json={"verification_id": token, "device_id": "render_ephemeral_dev"})
+        assert res_g.status_code == 200
