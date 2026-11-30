@@ -3,7 +3,7 @@
  * Strictly Light Mode · Editorial Serif + Geometric Sans
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
   /* Periwinkle Cloud & Cobalt Palette */
@@ -63,8 +63,8 @@
   --radius-full: 9999px;
 
   /* Typography */
-  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
   --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: var(--font-sans);
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 
   /* Motion */
@@ -158,11 +158,20 @@ code,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: var(--radius-full);
-  background: var(--badge-bg);
-  color: var(--primary);
+  background: #0A0C10;
+  border: 1px solid var(--border-card);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .nav-links {
@@ -247,15 +256,15 @@ main {
   border-radius: var(--radius-full);
 }
 
-/* Editorial Display Headlines (Instrument Serif) */
+/* Editorial Display Headlines (Clean Normal Sans-Serif) */
 .hero-heading,
 .auth-title,
 .email-heading,
 .legal-content h1 {
-  font-family: var(--font-display);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.08;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.12;
   color: var(--text-main);
 }
 
@@ -279,7 +288,7 @@ main {
 }
 
 .hero-heading {
-  font-size: 64px;
+  font-size: 52px;
   margin-bottom: 24px;
 }
 
@@ -335,11 +344,11 @@ main {
 }
 
 .glimpse-title {
-  font-family: var(--font-display);
-  font-size: 32px;
-  font-weight: 400;
+  font-family: var(--font-sans);
+  font-size: 26px;
+  font-weight: 600;
   letter-spacing: -0.02em;
-  line-height: 1.12;
+  line-height: 1.2;
   color: var(--text-main);
   margin-bottom: 8px;
 }
@@ -453,7 +462,7 @@ main {
 }
 
 .auth-title {
-  font-size: 52px;
+  font-size: 44px;
   margin-bottom: 16px;
 }
 
@@ -682,11 +691,11 @@ main {
 }
 
 .connect-card-title {
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.12;
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
   color: var(--text-main);
   margin-bottom: 8px;
 }
@@ -714,7 +723,7 @@ main {
 }
 
 .email-heading {
-  font-size: 36px;
+  font-size: 28px;
   margin-bottom: 8px;
 }
 
@@ -893,7 +902,7 @@ main {
 }
 
 .legal-content h1 {
-  font-size: 44px;
+  font-size: 34px;
   margin-bottom: 12px;
 }
 
@@ -906,11 +915,11 @@ main {
 }
 
 .legal-content h2 {
-  font-family: var(--font-display);
-  font-size: 28px;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-family: var(--font-sans);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
   margin: 32px 0 12px;
   color: var(--text-main);
 }
