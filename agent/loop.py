@@ -676,7 +676,19 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
 
     raw_pref_lang = (pref.get("reply_language") or "").strip().lower()
     has_explicit_lang_lock = bool(raw_pref_lang and raw_pref_lang not in ("auto", "none"))
-    user_pref_lang = raw_pref_lang or "english"
+    if has_explicit_lang_lock:
+        user_pref_lang = raw_pref_lang
+    else:
+        from lang import detect_text_language
+        det_turn = (detect_text_language(user_text or "") or "").strip().lower()
+        if "hindi" in det_turn and "hinglish" not in det_turn:
+            user_pref_lang = "hindi"
+        elif det_turn == "hinglish":
+            user_pref_lang = "hinglish"
+        elif det_turn:
+            user_pref_lang = det_turn
+        else:
+            user_pref_lang = "english"
 
     if len(all_turns) > 6:
         older_turns = all_turns[:-6]

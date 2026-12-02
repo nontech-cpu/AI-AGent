@@ -2,7 +2,10 @@
 <html lang="en" data-theme="azure">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>SapticAI — Interactive Companion App</title>
   <link rel="icon" type="image/png" href="assets/img/sapticai-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -122,6 +125,7 @@
       color: var(--ink-primary);
       -webkit-font-smoothing: antialiased;
       overflow: hidden;
+      overscroll-behavior-y: contain;
     }
 
     body {
@@ -157,16 +161,37 @@
       transition: background 280ms var(--ease);
     }
 
-    @media (max-width: 480px) {
-      body { background: var(--bg-shell); }
-      .phone-frame {
-        max-width: 100vw;
-        height: 100vh;
-        max-height: 100vh;
-        border-radius: 0;
-        border: none;
-        box-shadow: none;
-      }
+    /* Instagram-style Pull-to-Refresh Indicator */
+    .ptr-indicator {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 0;
+      opacity: 0;
+      overflow: hidden;
+      color: var(--brand-primary);
+      font-size: 12px;
+      font-weight: 700;
+      transition: height 200ms var(--ease), opacity 180ms var(--ease);
+      user-select: none;
+    }
+    .ptr-indicator.pulling { transition: none; }
+    .ptr-indicator.refreshing {
+      height: 48px;
+      opacity: 1;
+    }
+    .ptr-ring {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2.4px solid hsla(var(--brand-h), 85%, 58%, 0.25);
+      border-top-color: var(--brand-primary);
+      transition: transform 80ms linear;
+      flex-shrink: 0;
+    }
+    .ptr-indicator.refreshing .ptr-ring {
+      animation: sapticSpin 0.65s linear infinite;
     }
 
     /* Status Bar */
@@ -1441,6 +1466,48 @@
       font-weight: 700;
       color: #059669;
     }
+
+    @media (max-width: 640px) {
+      body { background: var(--bg-shell); }
+      .phone-frame {
+        width: 100vw;
+        max-width: 100vw;
+        height: 100dvh;
+        max-height: 100dvh;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+      .status-bar { display: none; }
+      .top-bar {
+        padding: max(10px, env(safe-area-inset-top)) 16px 8px;
+      }
+      .main-scroll {
+        padding: 6px 16px calc(108px + env(safe-area-inset-bottom));
+        overscroll-behavior-y: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      .liquid-dock-wrap {
+        left: 10px;
+        right: 10px;
+        bottom: calc(10px + env(safe-area-inset-bottom));
+      }
+      .field-input, .field-select, .chat-input, textarea, input, select {
+        font-size: 16px !important;
+      }
+      .modal-sheet {
+        padding: 18px 16px calc(22px + env(safe-area-inset-bottom));
+        max-height: 88dvh;
+        overflow-y: auto;
+      }
+    }
+
+    @media (max-width: 375px) {
+      .glass-circle-btn { width: 36px; height: 36px; }
+      .top-actions { gap: 6px; }
+      .page-h1 { font-size: 25px; }
+      .dock-tab { font-size: 9px; }
+    }
   </style>
 </head>
 <body>
@@ -1461,13 +1528,16 @@
 
     <!-- Persistent Top Header -->
     <header class="top-bar">
-      <div class="brand-cluster" onclick="switchTab('dashboard')" title="Back to Dashboard">
-        <div class="brand-avatar">
-          <img src="assets/img/sapticai-logo.png" alt="SapticAI Logo">
-        </div>
-        <div class="brand-meta">
-          <span class="brand-name">SapticAI</span>
-          <span class="sync-status" id="header-sync-status"><span class="sync-dot"></span> Connecting...</span>
+      <div style="display:flex; align-items:center; gap:8px; min-width:0;">
+        <button type="button" id="header-back-btn" class="glass-circle-btn" style="display:none; width:36px; height:36px; flex-shrink:0;" onclick="handleAppBackAction(false)" aria-label="Back" title="Back">←</button>
+        <div class="brand-cluster" onclick="switchTab('dashboard')" title="Back to Dashboard">
+          <div class="brand-avatar">
+            <img src="assets/img/sapticai-logo.png" alt="SapticAI Logo">
+          </div>
+          <div class="brand-meta">
+            <span class="brand-name">SapticAI</span>
+            <span class="sync-status" id="header-sync-status"><span class="sync-dot"></span> Connecting...</span>
+          </div>
         </div>
       </div>
 
@@ -1519,6 +1589,10 @@
 
     <!-- MAIN CONTENT AREA (5 Bottom Tabs) -->
     <main class="main-scroll" id="main-scroll">
+      <div id="ptr-indicator" class="ptr-indicator" aria-live="polite">
+        <span class="ptr-ring" id="ptr-ring"></span>
+        <span id="ptr-label">Pull down to refresh</span>
+      </div>
 
       <!-- ===============================================================
            TAB 1: DASHBOARD
@@ -2469,12 +2543,36 @@
       });
     }
 
-    function switchTab(tabId) {
+    const _tabHistoryStack = ['dashboard'];
+
+    function _pushNavHistory(tag) {
+      try {
+        if (window.history && window.history.pushState) {
+          window.history.pushState({ sapticNav: tag, ts: Date.now() }, '');
+        }
+      } catch (_) {}
+    }
+
+    function _syncHeaderBackButton() {
+      const btn = document.getElementById('header-back-btn');
+      if (btn) btn.style.display = state.activeTab && state.activeTab !== 'dashboard' ? 'inline-flex' : 'none';
+    }
+
+    function switchTab(tabId, fromBack = false) {
+      const prevTab = state.activeTab;
       state.activeTab = tabId;
       try { localStorage.setItem('saptic_ui_active_tab', tabId); } catch (_) {}
       document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
       document.getElementById(`tab-${tabId}`)?.classList.add('active');
       document.querySelectorAll('.dock-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      if (!fromBack && prevTab && prevTab !== tabId) {
+        if (_tabHistoryStack[_tabHistoryStack.length - 1] !== tabId) {
+          _tabHistoryStack.push(tabId);
+          if (_tabHistoryStack.length > 15) _tabHistoryStack.shift();
+        }
+        if (tabId !== 'dashboard') _pushNavHistory(`tab:${tabId}`);
+      }
+      _syncHeaderBackButton();
       const sc = document.getElementById('main-scroll');
       if (sc) {
         if (tabId === 'chat') scrollChatToBottom(false);
@@ -2490,10 +2588,170 @@
       if (menu && trig && !menu.contains(e.target) && !trig.contains(e.target)) menu.classList.remove('open');
     });
 
-    function openOverlay(id) { document.getElementById(id)?.classList.add('open'); }
+    function openOverlay(id) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('open')) {
+        el.classList.add('open');
+        _pushNavHistory(`overlay:${id}`);
+      }
+    }
     function closeOverlay(id) { document.getElementById(id)?.classList.remove('open'); }
-    function openModal(id) { document.getElementById(id)?.classList.add('open'); }
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains('open')) {
+        el.classList.add('open');
+        if (id !== 'modal-auth') _pushNavHistory(`modal:${id}`);
+      }
+    }
     function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
+
+    function handleAppBackAction(fromPopstate = false) {
+      const menu = document.getElementById('kebab-menu');
+      if (menu && menu.classList.contains('open')) {
+        menu.classList.remove('open');
+        return true;
+      }
+      const closableModals = ['modal-wipe', 'modal-security-code', 'modal-cloudy-bubble', 'modal-list', 'modal-reminder', 'modal-event', 'modal-task'];
+      for (const mId of closableModals) {
+        const m = document.getElementById(mId);
+        if (m && m.classList.contains('open')) {
+          closeModal(mId);
+          return true;
+        }
+      }
+      const authModal = document.getElementById('modal-auth');
+      const authCloseBtn = document.getElementById('auth-close-btn');
+      if (authModal && authModal.classList.contains('open') && authCloseBtn && authCloseBtn.style.display !== 'none') {
+        closeModal('modal-auth');
+        return true;
+      }
+      const overlays = ['screen-settings', 'screen-integrations', 'screen-supersaptic', 'screen-capture'];
+      for (const oId of overlays) {
+        const ov = document.getElementById(oId);
+        if (ov && ov.classList.contains('open')) {
+          if (oId === 'screen-capture' && typeof stopMicIfActive === 'function') stopMicIfActive();
+          closeOverlay(oId);
+          return true;
+        }
+      }
+      if (state.activeTab && state.activeTab !== 'dashboard') {
+        if (_tabHistoryStack.length > 1) _tabHistoryStack.pop();
+        const prev = _tabHistoryStack[_tabHistoryStack.length - 1] || 'dashboard';
+        switchTab(prev === state.activeTab ? 'dashboard' : prev, true);
+        return true;
+      }
+      if (!fromPopstate) showToast('You are on Dashboard');
+      return false;
+    }
+
+    function initMobileBackNavigation() {
+      try {
+        window.history.replaceState({ sapticNav: 'root' }, '');
+      } catch (_) {}
+      window.addEventListener('popstate', () => {
+        const handled = handleAppBackAction(true);
+        if (!handled && state.activeTab !== 'dashboard') {
+          switchTab('dashboard', true);
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') handleAppBackAction(false);
+      });
+    }
+
+    function initPullToRefresh() {
+      const sc = document.getElementById('main-scroll');
+      const ind = document.getElementById('ptr-indicator');
+      const lbl = document.getElementById('ptr-label');
+      const ring = document.getElementById('ptr-ring');
+      if (!sc || !ind || !lbl || !ring) return;
+
+      let startY = 0;
+      let startX = 0;
+      let pulling = false;
+      let pullDist = 0;
+      let refreshing = false;
+      const THRESHOLD = 64;
+
+      const resetPtr = () => {
+        pulling = false;
+        pullDist = 0;
+        ind.classList.remove('pulling');
+        if (!refreshing) {
+          ind.style.height = '0px';
+          ind.style.opacity = '0';
+          lbl.textContent = 'Pull down to refresh';
+          ring.style.transform = 'rotate(0deg)';
+        }
+      };
+
+      const startPull = (x, y) => {
+        if (refreshing || state.activeTab === 'chat' || sc.scrollTop > 1) {
+          pulling = false;
+          return;
+        }
+        startX = x;
+        startY = y;
+        pullDist = 0;
+        pulling = true;
+      };
+
+      const movePull = (x, y, evt) => {
+        if (!pulling || refreshing) return;
+        const dy = y - startY;
+        const dx = x - startX;
+        if (dy <= 0 || sc.scrollTop > 1 || Math.abs(dx) > Math.abs(dy) + 12) {
+          if (dy <= 0) resetPtr();
+          return;
+        }
+        if (dy > 8 && evt && evt.cancelable) evt.preventDefault();
+        // Smooth rubber-band damping
+        pullDist = Math.min(92, Math.round(dy * 0.55));
+        ind.classList.add('pulling');
+        ind.style.height = `${pullDist}px`;
+        ind.style.opacity = String(Math.min(1, pullDist / 42));
+        ring.style.transform = `rotate(${pullDist * 4}deg)`;
+        lbl.textContent = pullDist >= THRESHOLD ? 'Release to sync cloud feed ↑' : 'Pull down to refresh ↓';
+      };
+
+      const endPull = async () => {
+        if (!pulling || refreshing) return;
+        const shouldRefresh = pullDist >= THRESHOLD;
+        pulling = false;
+        ind.classList.remove('pulling');
+        if (!shouldRefresh) {
+          resetPtr();
+          return;
+        }
+        refreshing = true;
+        ind.classList.add('refreshing');
+        ind.style.height = '48px';
+        ind.style.opacity = '1';
+        lbl.textContent = 'Syncing cloud feed...';
+        try {
+          if (typeof forceSyncAllNow === 'function') await forceSyncAllNow();
+          else await fetchSyncSnapshot();
+          lbl.textContent = 'Feed updated ✓';
+        } catch (_) {
+          lbl.textContent = 'Sync checked';
+        } finally {
+          setTimeout(() => {
+            refreshing = false;
+            ind.classList.remove('refreshing');
+            resetPtr();
+          }, 420);
+        }
+      };
+
+      sc.addEventListener('touchstart', (e) => {
+        if (e.touches && e.touches.length === 1) startPull(e.touches[0].clientX, e.touches[0].clientY);
+      }, { passive: true });
+      sc.addEventListener('touchmove', (e) => {
+        if (e.touches && e.touches.length === 1) movePull(e.touches[0].clientX, e.touches[0].clientY, e);
+      }, { passive: false });
+      sc.addEventListener('touchend', endPull, { passive: true });
+      sc.addEventListener('touchcancel', resetPtr, { passive: true });
+    }
 
     /* =========================================================================
        AUTH & ONBOARDING + 8-DIGIT CODE ISSUANCE
@@ -3802,8 +4060,7 @@
         state.pendingAuthPhone = null;
       }
       try {
-        if (typeof renderAllViews === 'function') renderAllViews();
-        if (typeof renderChat === 'function') renderChat();
+        if (typeof renderAll === 'function') renderAll();
         if (typeof applyCloudPreferencesToUi === 'function') applyCloudPreferencesToUi();
       } catch (_) {}
     }
@@ -4232,9 +4489,11 @@
     });
     if (document.getElementById('new-event-date')) document.getElementById('new-event-date').value = todayDateStr;
     if (document.getElementById('new-rem-date')) document.getElementById('new-rem-date').value = todayDateStr;
-    switchTab(state.activeTab || 'dashboard');
+    switchTab(state.activeTab || 'dashboard', true);
     setCalendarMode(state.calendarMode || 'events');
     renderAll();
+    initMobileBackNavigation();
+    initPullToRefresh();
     bootstrapApp();
   </script>
 </body>

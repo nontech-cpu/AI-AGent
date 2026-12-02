@@ -229,7 +229,14 @@ class CreateReminderArgs(BaseModel):
             "(e.g. '1 hour' -> 60, '1 hour ki meeting' -> 60, '30 min' -> 30, '2 hours' -> 120, '45 min' -> 45)."
         )
     )
-    category: Optional[str] = Field("appointments", description="Category of reminder.")
+    category: Optional[str] = Field(
+        None,
+        description=(
+            "Semantic category matching the reminder: 'habits' (coffee, tea, water, routine, reading, meditation), "
+            "'health' (gym, medicine, workout, walk, yoga, sleep), 'food' (meals, breakfast, lunch, dinner, groceries), "
+            "'work', 'study', 'bills', 'travel', 'personal', or 'appointments' (ONLY meetings, calls, doctor visits, interviews)."
+        ),
+    )
     recurrence: Optional[str] = Field("none", description="Recurrence pattern: 'daily' (for roj, daily, har din, jbtk m na khu), 'weekly', or 'none'.")
     force: Optional[bool] = Field(False, description="Set to true if user explicitly confirmed or insists to schedule despite a time conflict or tight schedule.")
     request_quote: Optional[str] = Field(None, description="Exact words from the user's message requesting this reminder.")
@@ -865,7 +872,15 @@ TOOL_DEFINITIONS = [
                         "description": "24-hour HH:MM time (e.g. '23:00' for 11pm, '15:00' for 3 baje). Required when user specifies a time."
                     },
                     "duration_minutes": {"type": ["integer", "null"], "description": "Duration in minutes (e.g. 30, 60)."},
-                    "category": {"type": ["string", "null"], "description": "Category e.g. appointments, bills, work."},
+                    "category": {
+                        "type": ["string", "null"],
+                        "description": (
+                            "Semantic category: 'habits' (coffee, tea, water, routine, reading, meditation), "
+                            "'health' (gym, medicine, workout, sleep), 'food' (meals, groceries), "
+                            "'work', 'study', 'bills', 'travel', 'personal', or 'appointments' (ONLY actual meetings, calls, doctor visits, interviews). "
+                            "NEVER use 'appointments' for daily habits like drinking coffee or water."
+                        ),
+                    },
                     "recurrence": {"type": ["string", "null"], "description": "'daily' (roj/har din), 'weekly', or 'none'."},
                     "force": {"type": ["boolean", "null"], "description": "True to override conflict warning if user confirmed."},
                     "request_quote": {"type": "string", "description": "Exact words from user message requesting this reminder."}
@@ -2009,6 +2024,109 @@ def validate_request_quote(chat_id: int, quote: Optional[str], user_context: Opt
         return True
 
     return False
+
+async def _resolve_smart_reminder_category_and_bubble(
+    chat_id: int,
+    title: str,
+    requested_category: Optional[str],
+) -> tuple[str, Optional[str]]:
+    """
+    Semantically matches a reminder to either the user's custom Cloudy Bubble (e.g. 'coffee', 'habits')
+    or the most accurate lifestyle/work category instead of defaulting everything to 'appointments'.
+    """
+    req_cat = (requested_category or "").strip().lower()
+    title_low = (title or "").strip().lower()
+    title_tokens = set(re.findall(r"[a-z0-9]+", title_low))
+
+    custom_bubbles: List[Dict[str, str]] = []
+    matched_bubble_slug: Optional[str] = None
+    try:
+        with db.engine.connect() as conn:
+            u_row = conn.execute(
+                db.text("SELECT id FROM users WHERE telegram_chat_id = :c"),
+                {"c": db.canonical_chat_id(chat_id)},
+            ).first()
+            if u_row:
+                for r in conn.execute(
+                    db.text("SELECT slug, name FROM memory_bubbles WHERE user_id = :u"),
+                    {"u": int(u_row[0])},
+                ).fetchall():
+                    s = str(r[0] or "").strip().lower()
+                    n = str(r[1] or "").strip()
+                    if s and s != "everything":
+                        custom_bubbles.append({"slug": s, "name": n})
+    except Exception:
+        custom_bubbles = []
+
+    for b in custom_bubbles:
+        b_tokens = set(re.findall(r"[a-z0-9]+", f"{b['slug']} {b['name']}".lower()))
+        if req_cat and req_cat == b["slug"]:
+            matched_bubble_slug = b["slug"]
+            break
+        if title_tokens & b_tokens:
+            matched_bubble_slug = b["slug"]
+            break
+
+    if matched_bubble_slug and req_cat in ("", "appointments", "appointment", "reminder", "general", "other"):
+        return matched_bubble_slug, matched_bubble_slug
+
+    non_generic = {"habits", "habit", "health", "food", "work", "study", "bills", "finance", "travel", "personal", "orders", "banking"}
+    if req_cat in non_generic:
+        norm = "habits" if req_cat == "habit" else ("finance" if req_cat == "bills" else req_cat)
+        return norm, matched_bubble_slug
+
+    if any(k in title_low for k in ("meeting", "call ", "call with", "appointment", "doctor", "dentist", "interview", "standup", "sync with", "zoom", "google meet")):
+        return "appointments", matched_bubble_slug
+
+    try:
+        from llm import _chat_json
+        bubble_names = ", ".join(f"{b['slug']} ({b['name']})" for b in custom_bubbles[:15]) or "none"
+        cls_prompt = (
+            "Classify this reminder into the most accurate category and optional matching custom user bubble.\n"
+            f"Reminder Title: {title}\n"
+            f"Custom User Bubbles: {bubble_names}\n"
+            "Allowed Categories: habits, health, food, work, study, bills, travel, personal, appointments.\n"
+            "Rules:\n"
+            "- Daily drinks/routines/self-care like coffee, tea, water, reading, meditation -> 'habits' (or matching custom bubble).\n"
+            "- Gym, exercise, medicine, checkup -> 'health'.\n"
+            "- Breakfast, lunch, dinner, snacks, groceries -> 'food'.\n"
+            "- Coding, project, client deliverable, PR -> 'work'.\n"
+            "- Exam, homework, studying -> 'study'.\n"
+            "- Payments, rent, EMI, electricity -> 'bills'.\n"
+            "- Flights, trains, packing, hotels -> 'travel'.\n"
+            "- Only meetings, phone calls, doctor visits, interviews -> 'appointments'.\n"
+            'Return strict JSON: {"category": "<one_category>", "matched_bubble_slug": "<slug_or_null>"}'
+        )
+        cls_res = await asyncio.wait_for(
+            _chat_json([{"role": "user", "content": cls_prompt}]),
+            timeout=3.5,
+        )
+        if isinstance(cls_res, dict):
+            cand_b = str(cls_res.get("matched_bubble_slug") or "").strip().lower()
+            if cand_b and any(b["slug"] == cand_b for b in custom_bubbles):
+                matched_bubble_slug = cand_b
+            cand_cat = str(cls_res.get("category") or "").strip().lower()
+            if cand_cat in {"habits", "health", "food", "work", "study", "bills", "finance", "travel", "personal", "appointments"}:
+                return (matched_bubble_slug or cand_cat), matched_bubble_slug
+    except Exception:
+        pass
+
+    if any(k in title_low for k in ("coffee", "tea", "chai", "water", "hydrate", "meditat", "read", "journal", "vitamin", "skincare", "habit", "routine")):
+        return (matched_bubble_slug or "habits"), matched_bubble_slug
+    if any(k in title_low for k in ("gym", "workout", "medicine", "pill", "tablet", "yoga", "walk", "run", "sleep")):
+        return (matched_bubble_slug or "health"), matched_bubble_slug
+    if any(k in title_low for k in ("breakfast", "lunch", "dinner", "snack", "grocer", "meal", "cook")):
+        return (matched_bubble_slug or "food"), matched_bubble_slug
+    if any(k in title_low for k in ("bill", "pay", "rent", "emi", "recharge", "invoice")):
+        return (matched_bubble_slug or "bills"), matched_bubble_slug
+    if any(k in title_low for k in ("flight", "train", "bus", "ticket", "hotel", "trip", "pack")):
+        return (matched_bubble_slug or "travel"), matched_bubble_slug
+    if any(k in title_low for k in ("study", "exam", "homework", "assignment", "revision", "lecture")):
+        return (matched_bubble_slug or "study"), matched_bubble_slug
+    if any(k in title_low for k in ("deploy", "code", "pr ", "review", "deck", "client", "project", "report", "work")):
+        return (matched_bubble_slug or "work"), matched_bubble_slug
+    return (matched_bubble_slug or "personal"), matched_bubble_slug
+
 
 async def execute_tool(chat_id: int, tool_name: str, arguments: dict, user_context: Optional[dict] = None) -> dict:
     """
@@ -3270,13 +3388,17 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "next_options": ["confirm_with_force", "choose_different_time", "cancel"]
                 }
 
+            resolved_category, matched_bubble_slug = await _resolve_smart_reminder_category_and_bubble(
+                chat_id, clean_title, args.category
+            )
+
             # If matched existing ID, update it cleanly
             if matched_id:
                 db.update_memory_item_full(chat_id, matched_id, title=clean_title, due_date=d_val, due_time=t_val, duration_minutes=dur_mins, recurrence=recurrence)
                 item_id = matched_id
                 rescheduled = True
             else:
-                item_id = db.save_memory(chat_id, args.category or 'appointments', clean_title, amount=None, due_date=d_val, due_time=t_val, duration_minutes=dur_mins, recurrence=recurrence)
+                item_id = db.save_memory(chat_id, resolved_category, clean_title, amount=None, due_date=d_val, due_time=t_val, duration_minutes=dur_mins, recurrence=recurrence)
                 rescheduled = False
 
             # Add reminders
@@ -3347,6 +3469,8 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 "tool_name": "create_reminder",
                 "status": "success",
                 "title": clean_title,
+                "category": resolved_category,
+                "matched_bubble": matched_bubble_slug,
                 "due_date": args.due_date,
                 "due_time": args.due_time,
                 "duration_minutes": dur_mins,
@@ -3356,6 +3480,8 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 "facts": {
                     "item_id": item_id,
                     "title": clean_title,
+                    "category": resolved_category,
+                    "matched_bubble": matched_bubble_slug,
                     "due_date": args.due_date,
                     "due_time": args.due_time,
                     "duration_minutes": dur_mins,

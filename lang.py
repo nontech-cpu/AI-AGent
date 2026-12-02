@@ -50,23 +50,19 @@ def detect_text_language(message):
     if not tokens:
         return None
 
-    # Check for Hinglish
+    # Check for unambiguous Hinglish tokens only (NEVER common English words like 'to', 'the', 'or', 'me')
     extended_hinglish = HINGLISH_WORDS | {
-        "bhy", "bhai", "mekro", "merko", "mereko", "merse", "hindi", "kro", "baat", "mujhe", "mujh", "tu", "teri", "tera",
-        "tere", "k", "ke", "ki", "ko", "se", "ne", "me", "mein", "par", "pe", "ab", "abhi",
-        "bna", "bnaa", "banao", "bhejo", "bhej", "de", "dede", "dena", "daal", "daalkr",
+        "bhy", "bhai", "mekro", "merko", "mereko", "merse", "kro", "baat", "mujhe", "mujh", "tu", "teri", "tera",
+        "tere", "mein", "abhi", "bna", "bnaa", "banao", "bhejo", "bhej", "dede", "dena", "daal", "daalkr",
         "kr", "krde", "krdo", "karna", "karo", "rhe", "rha", "rhi", "aaya", "aayi", "aaye",
-        "pta", "smjh", "smjha", "bol", "bta", "btaa", "bata", "batao", "ka", "ki", "h", "hai",
-        "hain", "tha", "thi", "the", "toh", "to", "bhi", "aur", "or", "kuch", "sab", "sarre",
-        "sarra", "saare", "dono", "ek", "do", "teen", "chaar", "paanch", "chhe", "kya", "kyu",
-        "kyun", "kaise", "kisko", "kaha", "kahan", "kitna", "kitne", "kitni"
+        "pta", "smjh", "smjha", "bta", "btaa", "bata", "batao", "hain", "toh", "kuch", "sab", "sarre",
+        "sarra", "saare", "dono", "chaar", "paanch", "chhe", "kya", "kyu", "kyun", "kaise", "kisko",
+        "kaha", "kahan", "kitna", "kitne", "kitni", "yaar", "dost", "chhodo", "rhne", "rehne", "lgya", "lga", "lagao",
     }
     if tokens & extended_hinglish:
         return "Hinglish"
 
-    if len(tokens) >= 2:
-        return "English"
-    return "Hinglish"
+    return "English"
 
 
 def language_from_whisper(name):

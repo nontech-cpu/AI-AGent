@@ -134,21 +134,39 @@ def _resolve_effective_user_lang(
     draft_reply: str = "",
     explicit_lang_lock: bool = False
 ) -> str:
-    """Resolves effective reply language while respecting explicit user preference locks."""
+    """
+    Resolves effective reply language strictly from explicit lock OR user_query script/language.
+    NEVER lets Hinglish drift in draft_reply override a pure English user_query.
+    """
     clean_lang = (user_lang or "english").strip().lower()
     if explicit_lang_lock and clean_lang not in ("auto", "none", ""):
         return clean_lang
-    if clean_lang == "english":
-        combined_text = f" {user_query} {draft_reply} ".lower()
-        hinglish_cues = (
-            " kar diya ", " laga do ", " kripya ", " karo ", " bhai ", " maine ",
-            " aaj ", " kal ", " kaisa ", " hai ", " hain ", " hata ", " bhej ",
-            " kya ", " tha ", " aapka ", " pichla ", " ka ", " kaise ", " ke ",
-            " ki ", " ko ", " mein ", " me ", " konse "
-        )
-        if any(cue in combined_text for cue in hinglish_cues):
+    try:
+        from lang import detect_text_language
+        det = (detect_text_language(user_query or "") or "").strip().lower()
+        if "hindi" in det and "hinglish" not in det:
+            return "hindi"
+        if det == "hinglish":
             return "hinglish"
-    return clean_lang
+        if det == "english":
+            return "english"
+        if det:
+            return det
+    except Exception:
+        pass
+    return "english" if clean_lang in ("auto", "none", "") else clean_lang
+
+
+_HINGLISH_LEAK_RE = re.compile(
+    r"\b(?:bhai|bhay|kar\s+diya|kr\s+diya|krdiya|laga\s+diya|lga\s+diya|karo|kro|maine|aapka|aapko|kya|kyu|kyun|kaise|nahi|nahin|rakh\s+diya|bhej\s+diya)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_hinglish_leak_in_english(draft_reply: str) -> bool:
+    if not draft_reply:
+        return False
+    return bool(_HINGLISH_LEAK_RE.search(draft_reply))
 
 
 def _has_verified_route_or_web_evidence(
@@ -682,5 +700,17 @@ async def verify_and_ground_reply(
         )
         revised = rewritten or get_i18n_string("ticket_booking_unavailable", lang=eff_lang)
         return False, revised, violations
+
+    if eff_lang == "english" and _has_hinglish_leak_in_english(draft_reply):
+        violations.append("Hinglish phrase leaked into an English turn")
+        rewritten = await rewrite_reply_with_grounding(
+            draft_reply,
+            "Translate/rewrite this exact grounded reply into 100% pure, crisp, natural ENGLISH. Remove all Hindi/Hinglish words such as 'bhai', 'kar diya', 'hai', 'krdiya', etc. Preserve exact verified facts, times, and titles.",
+            evidence_text,
+            user_query,
+            "english",
+        )
+        if rewritten and not _has_hinglish_leak_in_english(rewritten):
+            return False, rewritten, violations
 
     return True, sanitize_regional_scripts(draft_reply), violations

@@ -101,7 +101,7 @@ OPERATING PRINCIPLES:
           * `wrong_concept`: Clear explanation of the mistake or incorrect behavior (e.g. 'Replying in Devanagari Hindi font' or 'Auto-saving receipt without asking').
           * `correct_rule`: The permanent rule learned to avoid this mistake (e.g. 'Always use Roman Hinglish script for Indian languages, never Devanagari Hindi' or 'Always present confirmation card before logging expenses').
           * `category`: 'communication_style', 'tool_behavior', 'preference', or 'factual_correction'.
-        - Acknowledge warmly, concisely and clearly in ChatGPT/Claude style (e.g. '✅ Samajh gaya bhai! Maine ye rule permanently note kar liya hai — aage se X nahi hoga.').
+        - Acknowledge warmly and concisely in the user's active language (e.g. 'Got it — I've permanently noted that rule so it won't happen again.').
         - STRICT BAN: NEVER just give a plain conversational apology ('Haan sorry aage se dhyan rakhunga') without calling `learn_user_correction`. If you do not call the tool, the rule will NOT be saved in memory!
 
 3. Temporal Correctness & Schedule Management:
@@ -167,7 +167,7 @@ def get_unified_prompt_context(chat_id: int) -> Dict[str, Any]:
     gh_str = "GitHub: not connected"
     notion_str = "Notion: not connected"
     rules_str = "None defined"
-    user_lang = "hinglish"
+    user_lang = "auto"
     today_sched = {"calendar_events": [], "reminders": [], "commitments": []}
     tomorrow_sched = {"calendar_events": [], "reminders": [], "commitments": []}
     lists_str = "None created yet."
@@ -189,7 +189,7 @@ def get_unified_prompt_context(chat_id: int) -> Dict[str, Any]:
             except Exception:
                 u_row = conn.execute(
                     db.text("""
-                        SELECT u.id, 'User' as first_name, '' as username, COALESCE(u.language, 'hinglish') as language,
+                        SELECT u.id, 'User' as first_name, '' as username, COALESCE(u.language, 'auto') as language,
                                gt.email as google_email, gt.refresh_token_enc
                         FROM users u
                         LEFT JOIN google_tokens gt ON gt.user_id = u.id
@@ -359,7 +359,20 @@ async def build_runtime_system_prompt(
     tomorrow_d = today_d + timedelta(days=1)
     weekday = now_user.strftime("%A")
     now_user_str = now_user.strftime("%I:%M %p, %A, %d %B %Y")
-    user_lang = u_ctx.get("user_lang") or "hinglish"
+    raw_pref_lang = (pref.get("reply_language") or "").strip().lower()
+    has_explicit_lock = bool(raw_pref_lang and raw_pref_lang not in ("auto", "none"))
+    if has_explicit_lock:
+        user_lang = raw_pref_lang
+    else:
+        from lang import detect_text_language
+        det = (detect_text_language(user_text or "") or "").strip().lower()
+        if "hindi" in det and "hinglish" not in det:
+            user_lang = "hindi"
+        elif det:
+            user_lang = det
+        else:
+            db_lang = (u_ctx.get("user_lang") or "auto").strip().lower()
+            user_lang = "english" if db_lang in ("en", "english", "auto", "none", "") else db_lang
     LANGUAGE_NAMES = {
         "english": "English",
         "hinglish": "Roman Hinglish (Hindi/English mix in Latin alphabet A-Z)",
@@ -383,11 +396,12 @@ async def build_runtime_system_prompt(
     }
 
     if user_lang == "english":
-        lang_style = "Natural English"
+        lang_style = "English"
         lang_mandate = (
-            "Language Preference: The user's preferred language is English. Respond in fluent, natural English. "
-            "However, if the user explicitly asks to stop speaking English or switch to another language (e.g. 'english mt kro baat', 'hindi me bolo', 'speak in Hinglish'), "
-            "immediately call `set_user_preference` (or `set_user_language`) with `reply_language` set to their requested language and respond in that language."
+            "STRICT LANGUAGE RULE: Respond 100% in fluent, natural English. "
+            "Do NOT use Hinglish/Hindi words (like 'bhai', 'kar diya', 'hai', 'kro', 'krdiya') or Devanagari script. "
+            "EXCEPTION: Only if the user explicitly asks to switch languages (e.g. 'hindi me bolo', 'speak in Hinglish'), "
+            "call `set_user_preference` / `set_user_language` and switch."
         )
     elif user_lang and user_lang not in ("hinglish", "auto", "default", "none"):
         lang_name = LANGUAGE_NAMES.get(user_lang, str(user_lang).title())

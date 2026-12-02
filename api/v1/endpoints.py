@@ -3063,16 +3063,38 @@ class WipeConfirmReq(BaseModel):
     confirm: bool = Field(False)
 
 
-def _infer_cloudy_slug(category: Optional[str], title: str = "") -> str:
-    txt = f"{category or ''} {title}".lower()
-    if any(k in txt for k in ("bill", "pay", "upi", "invoice", "bank", "expense", "rent", "chatgpt", "subscription")):
+def _infer_cloudy_slug(category: Optional[str], title: str = "", bubbles_meta: Optional[List[Dict[str, Any]]] = None) -> str:
+    import re as _re
+    cat_low = (category or "").strip().lower()
+    title_low = (title or "").strip().lower()
+
+    # 1. Respect user's custom Cloudy Bubbles first (direct category slug or title word overlap)
+    if bubbles_meta:
+        title_tokens = set(_re.findall(r"[a-z0-9]+", title_low))
+        for b in bubbles_meta:
+            b_slug = str(b.get("slug") or "").strip().lower()
+            b_name = str(b.get("name") or "").strip().lower()
+            if not b_slug or b_slug == "everything":
+                continue
+            if cat_low and cat_low == b_slug:
+                return b_slug
+            b_tokens = set(_re.findall(r"[a-z0-9]+", f"{b_slug} {b_name}"))
+            if title_tokens & b_tokens:
+                return b_slug
+
+    txt = f"{cat_low} {title_low}"
+    if any(k in txt for k in ("bill", "pay", "upi", "invoice", "bank", "expense", "rent", "chatgpt", "subscription", "finance", "emi")):
         return "finance"
     if any(k in txt for k in ("flight", "train", "hotel", "trip", "travel", "ticket", "goa", "tokyo", "airport")):
         return "travel"
-    if any(k in txt for k in ("doctor", "med", "gym", "water", "health", "bp", "workout", "sleep")):
+    if any(k in txt for k in ("doctor", "med", "gym", "health", "bp", "workout", "sleep", "yoga")):
         return "health"
-    if any(k in txt for k in ("meeting", "deck", "code", "github", "notion", "client", "project", "work", "review", "sprint")):
+    if any(k in txt for k in ("habit", "habits", "routine", "coffee", "tea", "chai", "water", "hydrate", "meditat", "read", "journal", "vitamin", "skincare", "food", "breakfast", "lunch", "dinner")):
+        return "habits"
+    if any(k in txt for k in ("meeting", "deck", "code", "github", "notion", "client", "project", "work", "review", "sprint", "study")):
         return "work"
+    if any(k in txt for k in ("personal", "family", "home", "birthday", "errand", "appointment", "appointments")):
+        return "personal"
     return "everything"
 
 
@@ -3091,10 +3113,12 @@ def _build_cloudy_graph(
 
     defaults = [
         ("everything", "Everything", "#6366F1", "Inbox"),
+        ("habits", "Habits & Lifestyle", "#8B5CF6", "Sparkles"),
         ("work", "Work & Projects", "#3B82F6", "Briefcase"),
         ("travel", "Travel & Transit", "#EC4899", "Plane"),
         ("health", "Health & Fitness", "#10B981", "Heart"),
         ("finance", "Finance & Bills", "#F59E0B", "CreditCard"),
+        ("personal", "Personal & Plans", "#0EA5E9", "User"),
     ]
 
     try:
@@ -3213,7 +3237,7 @@ def _build_cloudy_graph(
     # 2. Live Synced Reminders & Calendar items (memory_items)
     for row in raw_items:
         cat, title, amt, d_val, t_val = row[0], row[1], row[2], row[3], row[4]
-        slug = _infer_cloudy_slug(cat, title)
+        slug = _infer_cloudy_slug(cat, title, bubbles_meta)
         if slug not in clusters:
             slug = "everything"
         meta_bits = []
@@ -3407,10 +3431,12 @@ def _build_cloudy_graph_from_data(
     """Assembles unified Cloudy clusters in memory without additional DB roundtrips."""
     defaults = [
         ("everything", "Everything", "#6366F1", "Inbox"),
+        ("habits", "Habits & Lifestyle", "#8B5CF6", "Sparkles"),
         ("work", "Work & Projects", "#3B82F6", "Briefcase"),
         ("travel", "Travel & Transit", "#EC4899", "Plane"),
         ("health", "Health & Fitness", "#10B981", "Heart"),
         ("finance", "Finance & Bills", "#F59E0B", "CreditCard"),
+        ("personal", "Personal & Plans", "#0EA5E9", "User"),
     ]
     existing_slugs = {str(b.get("slug", "")).lower() for b in bubbles_meta}
     merged_meta = list(bubbles_meta)
@@ -3458,7 +3484,7 @@ def _build_cloudy_graph_from_data(
 
     for row in raw_items:
         cat, title, amt, d_val, t_val = row[0], row[1], row[2], row[3], row[4]
-        slug = _infer_cloudy_slug(cat, title)
+        slug = _infer_cloudy_slug(cat, title, bubbles_meta)
         if slug not in clusters:
             slug = "everything"
         meta_bits = []
