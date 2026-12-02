@@ -130,3 +130,87 @@ def test_admin_login_bruteforce_rate_limit_and_disable_toggle(monkeypatch):
     monkeypatch.setenv("ENABLE_ADMIN_PANEL", "false")
     assert client.get("/admin").status_code == 404
     assert client.get("/api/v1/admin/auth/status").status_code == 404
+
+
+def test_strict_one_to_one_phone_telegram_isolation(monkeypatch):
+    """
+    Ensure two different phone numbers can NEVER share or leak the same Telegram account,
+    chat history, reminders, or memories.
+    """
+    from unittest.mock import AsyncMock, patch
+    from datetime import datetime
+    import main
+
+    monkeypatch.setenv("ALLOW_UNVERIFIED_CHAT_ID", "false")
+    monkeypatch.setenv("TELEGRAM_OTP_BOT_TOKEN", "123456:TEST_OTP")
+    monkeypatch.setenv("TELEGRAM_OTP_BOT_USERNAME", "TestVerifyBot")
+
+    CHAT_A = 911000111
+    CHAT_B = 911000222
+    PHONE_A = "+919800011111"
+    PHONE_B = "+919800022222"
+    db.ensure_user(CHAT_A)
+    db.ensure_user(CHAT_B)
+    db.give_consent(CHAT_A)
+    db.give_consent(CHAT_B)
+    db.save_memory(CHAT_A, "reminder", "User A Secret Reminder", amount=0.0, due_date=datetime.now().date(), due_time="18:00:00")
+
+    sent_msgs = []
+    async def fake_send_otp(cid, msg, reply_markup=None):
+        sent_msgs.append((int(cid), msg, reply_markup))
+
+    with patch("main._send_otp_bot_message", new=fake_send_otp):
+        # 1. Start OTP for PHONE_A
+        r_start = client.post("/web/verification/start", json={"phone": PHONE_A})
+        assert r_start.status_code == 200
+        tok_a = r_start.json()["verification_id"]
+        otp_a = db.get_web_verification_row(tok_a)["otp_delivery"]
+
+        # Telegram user opens link -> bot asks for native request_contact check
+        r_wh = client.post("/telegram/otp-webhook", json={"message": {"chat": {"id": CHAT_A}, "text": f"/start verify_{tok_a}"}})
+        assert r_wh.status_code == 200
+        assert sent_msgs[-1][2] and sent_msgs[-1][2]["keyboard"][0][0]["request_contact"] is True
+
+        # Mismatched contact (PHONE_B shared for PHONE_A request) -> blocked, no OTP
+        r_bad_c = client.post("/telegram/otp-webhook", json={
+            "message": {"chat": {"id": CHAT_A}, "contact": {"user_id": CHAT_A, "phone_number": PHONE_B}}
+        })
+        assert r_bad_c.status_code == 200
+        assert "mismatch" in sent_msgs[-1][1].lower()
+        assert db.get_web_verification_row(tok_a)["otp_delivery"] is None
+
+        # 2. Fresh OTP for PHONE_A + matching contact -> delivers OTP & binds PHONE_A <-> CHAT_A
+        tok_a2 = client.post("/web/verification/start", json={"phone": PHONE_A}).json()["verification_id"]
+        otp_a2 = db.get_web_verification_row(tok_a2)["otp_delivery"]
+        client.post("/telegram/otp-webhook", json={"message": {"chat": {"id": CHAT_A}, "text": f"/start verify_{tok_a2}"}})
+        client.post("/telegram/otp-webhook", json={
+            "message": {"chat": {"id": CHAT_A}, "contact": {"user_id": CHAT_A, "phone_number": PHONE_A}}
+        })
+        assert otp_a2 in sent_msgs[-1][1]
+
+        ver_a = client.post("/web/verification/verify", json={"verification_id": tok_a2, "otp": otp_a2})
+        assert ver_a.status_code == 200
+        sess_a = client.post("/api/v1/auth/session", json={"verification_id": tok_a2}).json()
+        assert sess_a["chat_id"] == CHAT_A
+
+        # 3. Same Telegram CHAT_A attempts login for PHONE_B -> must be BLOCKED (no leak!)
+        tok_leak = client.post("/web/verification/start", json={"phone": PHONE_B}).json()["verification_id"]
+        client.post("/telegram/otp-webhook", json={"message": {"chat": {"id": CHAT_A}, "text": f"/start verify_{tok_leak}"}})
+        assert "mismatch" in sent_msgs[-1][1].lower()
+        assert db.get_web_verification_row(tok_leak)["otp_delivery"] is None
+
+        # 4. Separate Telegram CHAT_B verifies with PHONE_B -> gets completely isolated empty workspace
+        tok_b = client.post("/web/verification/start", json={"phone": PHONE_B}).json()["verification_id"]
+        otp_b = db.get_web_verification_row(tok_b)["otp_delivery"]
+        client.post("/telegram/otp-webhook", json={"message": {"chat": {"id": CHAT_B}, "text": f"/start verify_{tok_b}"}})
+        client.post("/telegram/otp-webhook", json={
+            "message": {"chat": {"id": CHAT_B}, "contact": {"user_id": CHAT_B, "phone_number": PHONE_B}}
+        })
+        assert otp_b in sent_msgs[-1][1]
+        assert client.post("/web/verification/verify", json={"verification_id": tok_b, "otp": otp_b}).status_code == 200
+
+        sess_b = client.post("/api/v1/auth/session", json={"verification_id": tok_b}).json()
+        assert sess_b["chat_id"] == CHAT_B
+        snap_b = client.get("/api/v1/sync/snapshot", headers={"Authorization": f"Bearer {sess_b['token']}"}).json()
+        assert all("User A Secret Reminder" not in (r.get("title") or "") for r in snap_b["reminders"]["reminders"])
+

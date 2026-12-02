@@ -96,6 +96,10 @@ async def _resolve_verified_token_chat_id(raw_token: str) -> Optional[int]:
         pg_row = await asyncio.to_thread(get_web_verification_row, raw_token)
         if pg_row and pg_row.get("verified") and pg_row.get("telegram_chat_id"):
             cid_val = int(pg_row["telegram_chat_id"])
+            req_phone = pg_row.get("phone")
+            bound_phone = await asyncio.to_thread(db.get_user_phone_by_chat_id, cid_val)
+            if bound_phone and req_phone and db.normalize_phone_10(bound_phone) != db.normalize_phone_10(req_phone):
+                return None
             _VERIFIED_TOKEN_CACHE[raw_token] = cid_val
             return cid_val
     except Exception:

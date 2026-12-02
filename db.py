@@ -3062,18 +3062,63 @@ def get_web_verification_row(token: str) -> Optional[dict]:
         return None
 
 
-def consume_web_verification_otp(token: str, chat_id: int):
+def normalize_phone_10(phone: Optional[str]) -> str:
+    """Extract canonical last-10 digits for consistent 1:1 phone matching."""
+    import re as _re
+    digits = _re.sub(r"\D", "", (phone or "").strip())
+    return digits[-10:] if len(digits) >= 10 else digits
+
+
+def get_user_phone_by_chat_id(chat_id: int) -> Optional[str]:
+    """Return the verified phone number bound to this account, if any."""
+    cid = canonical_chat_id(chat_id)
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT phone_number FROM users WHERE telegram_chat_id = :c"),
+                {"c": cid},
+            ).first()
+            return row[0] if row and row[0] else None
+    except Exception:
+        return None
+
+
+def get_chat_id_by_phone(phone_number: Optional[str]) -> Optional[int]:
+    """Return the telegram_chat_id owning this phone number, if already bound 1:1."""
+    d10 = normalize_phone_10(phone_number)
+    if not d10 or len(d10) < 10:
+        return None
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT telegram_chat_id, phone_number FROM users WHERE phone_number IS NOT NULL")
+            ).fetchall()
+            for r in rows:
+                if normalize_phone_10(r[1]) == d10:
+                    return int(r[0])
+    except Exception:
+        pass
+    return None
+
+
+def consume_web_verification_otp(token: str, chat_id: Optional[int]):
     _init_web_verifications_tables()
     try:
         with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "UPDATE web_verifications "
-                    "SET telegram_chat_id = :cid, otp_delivery = NULL "
-                    "WHERE token = :tok"
-                ),
-                {"cid": str(chat_id), "tok": token},
-            )
+            if chat_id is None:
+                conn.execute(
+                    text("UPDATE web_verifications SET otp_delivery = NULL WHERE token = :tok"),
+                    {"tok": token},
+                )
+            else:
+                conn.execute(
+                    text(
+                        "UPDATE web_verifications "
+                        "SET telegram_chat_id = :cid, otp_delivery = NULL "
+                        "WHERE token = :tok"
+                    ),
+                    {"cid": str(chat_id), "tok": token},
+                )
     except Exception as exc:
         print("consume_web_verification_otp error:", repr(exc))
 

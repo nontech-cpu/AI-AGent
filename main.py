@@ -4528,54 +4528,7 @@ def _resolve_web_session(verification_id: str, max_age: float = 30 * 86400.0) ->
     return _get_web_session_info(verification_id, max_age=max_age)["chat_id"]
 
 
-async def _send_web_otp_to_telegram(chat_id, token):
-    """Deliver the temporary code through the separate OTP bot only."""
-    import time as _time
-    if not OTP_BOT_TOKEN:
-        print("TELEGRAM_OTP_BOT_TOKEN is not configured")
-        return
-
-    created_at = None
-    verified = 0
-    otp = None
-
-    try:
-        from db import get_web_verification_row, consume_web_verification_otp
-        pg_row = get_web_verification_row(token)
-        if pg_row:
-            created_at = float(pg_row.get("created_at") or 0)
-            verified = int(pg_row.get("verified") or 0)
-            otp = pg_row.get("otp_delivery")
-    except Exception as exc:
-        print("DB _send_web_otp_to_telegram read error:", repr(exc))
-
-    if created_at is None or not otp:
-        try:
-            _init_web_verify_db()
-            with sqlite3.connect(WEB_VERIFY_DB) as conn:
-                row = conn.execute(
-                    "SELECT created_at, verified FROM web_verifications WHERE token = ?",
-                    (token,),
-                ).fetchone()
-                if row:
-                    created_at = row[0]
-                    verified = row[1]
-                    cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
-                    if "otp_delivery" not in cols:
-                        conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
-                        conn.commit()
-                    delivery = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
-                    otp = delivery[0] if delivery else None
-        except Exception as exc:
-            print("SQLite _send_web_otp_to_telegram read error:", repr(exc))
-
-    if created_at is None or verified or _time.time() - created_at > 600:
-        await _send_otp_bot_message(chat_id, "This website verification link has expired. Return to the website and request a new code.")
-        return
-    if not otp:
-        await _send_otp_bot_message(chat_id, "This verification request is no longer valid. Please request a new code from the website.")
-        return
-
+async def _deliver_verified_otp_to_telegram(chat_id: int, token: str, otp: str, remove_keyboard: bool = False):
     try:
         from db import consume_web_verification_otp
         consume_web_verification_otp(token, int(chat_id))
@@ -4596,19 +4549,181 @@ async def _send_web_otp_to_telegram(chat_id, token):
     except Exception:
         pass
 
+    markup = {"remove_keyboard": True} if remove_keyboard else None
     await _send_otp_bot_message(
         chat_id,
-        f"Your temporary SapticAI website verification code is: {otp}\n\nEnter it on the website within 10 minutes. This is a Telegram-delivered test code, not an SMS."
+        f"Your SapticAI verification code is: {otp}\n\nEnter it on the website within 10 minutes.",
+        reply_markup=markup,
     )
 
 
-async def _send_otp_bot_message(chat_id, message):
+async def _send_web_otp_to_telegram(chat_id, token):
+    """Deliver the temporary code after verifying 1:1 Telegram phone ownership."""
+    import time as _time
+    if not OTP_BOT_TOKEN:
+        print("TELEGRAM_OTP_BOT_TOKEN is not configured")
+        return
+
+    created_at = None
+    verified = 0
+    otp = None
+    requested_phone = None
+
+    try:
+        from db import get_web_verification_row
+        pg_row = get_web_verification_row(token)
+        if pg_row:
+            created_at = float(pg_row.get("created_at") or 0)
+            verified = int(pg_row.get("verified") or 0)
+            otp = pg_row.get("otp_delivery")
+            requested_phone = pg_row.get("phone")
+    except Exception as exc:
+        print("DB _send_web_otp_to_telegram read error:", repr(exc))
+
+    if created_at is None or not otp:
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                row = conn.execute(
+                    "SELECT created_at, verified, phone FROM web_verifications WHERE token = ?",
+                    (token,),
+                ).fetchone()
+                if row:
+                    created_at = row[0]
+                    verified = row[1]
+                    requested_phone = requested_phone or row[2]
+                    cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+                    if "otp_delivery" not in cols:
+                        conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+                        conn.commit()
+                    delivery = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
+                    otp = delivery[0] if delivery else None
+        except Exception as exc:
+            print("SQLite _send_web_otp_to_telegram read error:", repr(exc))
+
+    if created_at is None or verified or _time.time() - created_at > 600:
+        await _send_otp_bot_message(chat_id, "This website verification link has expired. Return to the website and request a new code.")
+        return
+    if not otp:
+        await _send_otp_bot_message(chat_id, "This verification request is no longer valid. Please request a new code from the website.")
+        return
+
+    req_d10 = db.normalize_phone_10(requested_phone)
+    bound_phone = db.get_user_phone_by_chat_id(int(chat_id))
+    owner_cid = db.get_chat_id_by_phone(requested_phone)
+
+    if bound_phone and db.normalize_phone_10(bound_phone) != req_d10:
+        db.consume_web_verification_otp(token, None)
+        await _send_otp_bot_message(
+            chat_id,
+            f"Security mismatch: this Telegram account is linked to {bound_phone}, not {requested_phone or 'that number'}. "
+            "Please open the verification link from the Telegram account registered to the entered phone number.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    if owner_cid and int(owner_cid) != int(db.canonical_chat_id(int(chat_id))):
+        db.consume_web_verification_otp(token, None)
+        await _send_otp_bot_message(
+            chat_id,
+            "Security block: that phone number is already linked to a different Telegram account.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    if bound_phone and db.normalize_phone_10(bound_phone) == req_d10:
+        await _deliver_verified_otp_to_telegram(int(chat_id), token, otp)
+        return
+
+    # First-time verification for this Telegram account: require Telegram-native contact check
+    db.ensure_user(int(chat_id))
+    db.set_state(int(chat_id), "otp_pending_contact", {"token": token, "phone": requested_phone or ""})
+    await _send_otp_bot_message(
+        chat_id,
+        f"One-time phone check: tap 'Share My Phone Number to Verify' below to confirm your Telegram number matches {requested_phone} and get your 6-digit OTP.",
+        reply_markup={
+            "keyboard": [[{"text": "Share My Phone Number to Verify", "request_contact": True}]],
+            "one_time_keyboard": True,
+            "resize_keyboard": True,
+        },
+    )
+
+
+async def _handle_otp_contact_verification(chat_id: int, contact: dict):
+    st, st_data = db.get_state(int(chat_id))
+    if st != "otp_pending_contact" or not isinstance(st_data, dict):
+        await _send_otp_bot_message(
+            chat_id,
+            "No active verification request found. Please start login on the website first.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    token = st_data.get("token")
+    requested_phone = st_data.get("phone") or ""
+    db.set_state(int(chat_id), None, None)
+
+    contact_uid = contact.get("user_id")
+    contact_phone = contact.get("phone_number") or ""
+    if contact_uid is not None and int(contact_uid) != int(chat_id):
+        db.consume_web_verification_otp(token, None)
+        await _send_otp_bot_message(
+            chat_id,
+            "Security block: you must share your own Telegram contact card, not someone else's.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    if db.normalize_phone_10(contact_phone) != db.normalize_phone_10(requested_phone):
+        db.consume_web_verification_otp(token, None)
+        await _send_otp_bot_message(
+            chat_id,
+            f"Phone number mismatch: website requested {requested_phone}, but your Telegram SIM number is {contact_phone}. "
+            f"To log in as {requested_phone}, open the link on that number's Telegram app.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    ok, err_msg = db.set_user_phone_number(int(chat_id), contact_phone)
+    if not ok:
+        db.consume_web_verification_otp(token, None)
+        await _send_otp_bot_message(
+            chat_id,
+            f"Phone binding blocked: {err_msg}",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    pg_row = db.get_web_verification_row(token)
+    otp = pg_row.get("otp_delivery") if pg_row else None
+    if not otp:
+        try:
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                r = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
+                otp = r[0] if r else None
+        except Exception:
+            otp = None
+    if not otp:
+        await _send_otp_bot_message(
+            chat_id,
+            "That verification request expired. Click Resend OTP on the website to get a fresh code.",
+            reply_markup={"remove_keyboard": True},
+        )
+        return
+
+    await _deliver_verified_otp_to_telegram(int(chat_id), token, otp, remove_keyboard=True)
+
+
+async def _send_otp_bot_message(chat_id, message, reply_markup: dict = None):
     if not OTP_BOT_TOKEN:
         raise HTTPException(status_code=503, detail="Set TELEGRAM_OTP_BOT_TOKEN in .env")
+    payload = {"chat_id": chat_id, "text": message}
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
     async with httpx.AsyncClient(timeout=10) as client:
         response = await client.post(
             f"https://api.telegram.org/bot{OTP_BOT_TOKEN}/sendMessage",
-            json={"chat_id": chat_id, "text": message},
+            json=payload,
         )
         response.raise_for_status()
         data = response.json()
@@ -4768,6 +4883,19 @@ async def web_verification_verify(request: Request):
         raise HTTPException(status_code=400, detail="Verification request not found")
     otp_hash, created_at, chat_id, attempts, verified, phone, saved_device_id = row
     active_device_id = device_id or saved_device_id
+    if chat_id and phone:
+        bound_phone = db.get_user_phone_by_chat_id(int(chat_id))
+        if bound_phone and db.normalize_phone_10(bound_phone) != db.normalize_phone_10(phone):
+            raise HTTPException(
+                status_code=403,
+                detail="Phone number mismatch: this Telegram account belongs to a different phone number.",
+            )
+        owner_cid = db.get_chat_id_by_phone(phone)
+        if owner_cid and int(owner_cid) != int(db.canonical_chat_id(int(chat_id))):
+            raise HTTPException(
+                status_code=403,
+                detail="This phone number is already linked to a different Telegram account.",
+            )
     if verified:
         if chat_id and active_device_id:
             try:
@@ -4844,6 +4972,11 @@ async def web_verification_verify(request: Request):
             except Exception as exc:
                 print("Error recording device session on verify:", repr(exc))
 
+        if chat_id and phone and not db.get_user_phone_by_chat_id(int(chat_id)):
+            try:
+                db.set_user_phone_number(int(chat_id), phone)
+            except Exception:
+                pass
         try:
             if chat_id:
                 from db import ensure_user_security_code
@@ -6172,7 +6305,15 @@ async def telegram_otp_webhook(request: Request):
     text_value = message.get("text", "").strip()
     chat = message.get("chat") or {}
     chat_id = chat.get("id")
-    if not chat_id or not text_value:
+    if not chat_id:
+        return {"ok": True}
+    if message.get("contact"):
+        try:
+            await _handle_otp_contact_verification(int(chat_id), message["contact"])
+        except Exception as exc:
+            print("OTP bot contact verification error:", repr(exc))
+        return {"ok": True}
+    if not text_value:
         return {"ok": True}
     match = re.fullmatch(r"/start(?:@\w+)?\s+verify_([A-Za-z0-9]{10,40})", text_value)
     if match:

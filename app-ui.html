@@ -2182,8 +2182,11 @@
 
         <div id="auth-step-otp" style="display:none;">
           <div class="glass-card" style="padding:10px 12px; margin-bottom:10px;">
-            <div class="item-sub" style="margin-bottom:6px;">Open the SapticAI Telegram bot to get your 6-digit login OTP:</div>
-            <a id="auth-tg-link" href="https://t.me/PeculiarAI_Verify_Bot" target="_blank" class="btn-mini primary" style="display:inline-block; text-decoration:none;">Open Telegram Bot ↗</a>
+            <div class="item-sub" style="margin-bottom:6px;">Open the SapticAI Telegram bot, tap <strong>Share My Phone Number to Verify</strong> (first login), and copy your 6-digit OTP:</div>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <a id="auth-tg-link" href="https://t.me/PeculiarAI_Verify_Bot" target="_blank" class="btn-mini primary" style="display:inline-block; text-decoration:none;">Open Telegram Bot ↗</a>
+              <button type="button" id="auth-resend-btn" class="btn-mini" disabled onclick="resendInAppOtp(this)">Resend OTP (10s)</button>
+            </div>
           </div>
           <label class="field-label">Enter 6-digit Telegram OTP</label>
           <input type="text" id="auth-otp-input" class="field-input" maxlength="6" placeholder="000000" style="text-align:center; font-size:18px; letter-spacing:0.25em;">
@@ -2336,8 +2339,9 @@
 
     async function apiFetch(path, opts = {}) {
       const headers = { 'Accept': 'application/json', ...(opts.headers || {}) };
+      const isPublicAuthPath = path.startsWith('/web/') || path.startsWith('/api/v1/auth/session');
       if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
-      if (state.chatId) headers['X-Chat-Id'] = String(state.chatId);
+      if (state.chatId && !isPublicAuthPath) headers['X-Chat-Id'] = String(state.chatId);
       const rawBody = opts.body;
       let serializedBody = rawBody;
       if (rawBody && typeof rawBody === 'object' && !(rawBody instanceof FormData)) {
@@ -2345,7 +2349,7 @@
         serializedBody = JSON.stringify(rawBody);
       }
       const sep = path.includes('?') ? '&' : '?';
-      const url = `${API_BASE}${path}${state.chatId && path.startsWith('/api/') ? `${sep}chat_id=${encodeURIComponent(state.chatId)}` : ''}`;
+      const url = `${API_BASE}${path}${state.chatId && path.startsWith('/api/') && !isPublicAuthPath ? `${sep}chat_id=${encodeURIComponent(state.chatId)}` : ''}`;
       const method = (opts.method || 'GET').toUpperCase();
       const timeoutMs = opts.timeoutMs || (path.includes('/chat/') ? 65000 : 25000);
       const maxAttempts = (method === 'GET' || opts.retryOnNetworkError) ? 2 : 1;
@@ -2449,6 +2453,22 @@
       return labels;
     }
 
+    function scrollChatToBottom(smooth = false) {
+      const sc = document.getElementById('main-scroll');
+      if (!sc) return;
+      const run = () => {
+        try {
+          sc.scrollTo({ top: sc.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+        } catch (_) {
+          sc.scrollTop = sc.scrollHeight;
+        }
+      };
+      requestAnimationFrame(() => {
+        run();
+        setTimeout(run, 45);
+      });
+    }
+
     function switchTab(tabId) {
       state.activeTab = tabId;
       try { localStorage.setItem('saptic_ui_active_tab', tabId); } catch (_) {}
@@ -2456,7 +2476,10 @@
       document.getElementById(`tab-${tabId}`)?.classList.add('active');
       document.querySelectorAll('.dock-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
       const sc = document.getElementById('main-scroll');
-      if (sc) sc.scrollTop = 0;
+      if (sc) {
+        if (tabId === 'chat') scrollChatToBottom(false);
+        else sc.scrollTop = 0;
+      }
     }
 
     function toggleKebab() { document.getElementById('kebab-menu').classList.toggle('open'); }
@@ -2549,6 +2572,33 @@
       });
     }
 
+    let _otpResendInterval = null;
+    function stopOtpResendTimer() {
+      if (_otpResendInterval) {
+        clearInterval(_otpResendInterval);
+        _otpResendInterval = null;
+      }
+    }
+
+    function startOtpResendTimer(seconds = 10) {
+      stopOtpResendTimer();
+      const btn = document.getElementById('auth-resend-btn');
+      if (!btn) return;
+      let rem = seconds;
+      btn.disabled = true;
+      btn.textContent = `Resend OTP (${rem}s)`;
+      _otpResendInterval = setInterval(() => {
+        rem--;
+        if (rem <= 0) {
+          stopOtpResendTimer();
+          btn.disabled = false;
+          btn.textContent = 'Resend OTP ↻';
+        } else {
+          btn.textContent = `Resend OTP (${rem}s)`;
+        }
+      }, 1000);
+    }
+
     async function startInAppOtp(btn) {
       const phone = document.getElementById('auth-phone-input')?.value.trim();
       const msgEl = document.getElementById('auth-msg');
@@ -2563,13 +2613,19 @@
           method: 'POST',
           body: { phone }
         });
+        state.pendingAuthPhone = phone;
         state.pendingVerificationId = res.verification_id;
         localStorage.setItem('saptic_verification_id', res.verification_id);
         const link = document.getElementById('auth-tg-link');
         if (link && res.telegram_url) link.href = res.telegram_url;
+        const otpInp = document.getElementById('auth-otp-input');
+        if (otpInp) otpInp.value = '';
+        const errEl = document.getElementById('auth-otp-msg');
+        if (errEl) errEl.textContent = '';
         document.getElementById('auth-step-phone').style.display = 'none';
         document.getElementById('auth-step-otp').style.display = 'block';
         if (msgEl) msgEl.textContent = '';
+        startOtpResendTimer(10);
       } catch (err) {
         if (msgEl) msgEl.textContent = err.message || 'Verification start failed';
       } finally {
@@ -2577,7 +2633,38 @@
       }
     }
 
+    async function resendInAppOtp(btn) {
+      const phone = state.pendingAuthPhone || document.getElementById('auth-phone-input')?.value.trim();
+      const errEl = document.getElementById('auth-otp-msg');
+      if (!phone || phone.length < 7) {
+        resetAuthToPhone();
+        return;
+      }
+      setBtnBusy(btn || 'auth-resend-btn', true, 'Sending...');
+      try {
+        const res = await apiFetch('/web/verification/start', {
+          method: 'POST',
+          body: { phone }
+        });
+        state.pendingVerificationId = res.verification_id;
+        localStorage.setItem('saptic_verification_id', res.verification_id);
+        const link = document.getElementById('auth-tg-link');
+        if (link && res.telegram_url) link.href = res.telegram_url;
+        const otpInp = document.getElementById('auth-otp-input');
+        if (otpInp) otpInp.value = '';
+        if (errEl) errEl.textContent = '';
+        showToast('New OTP link ready — open Telegram bot');
+        startOtpResendTimer(10);
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || 'Could not resend OTP';
+        startOtpResendTimer(10);
+      } finally {
+        setBtnBusy(btn || 'auth-resend-btn', false);
+      }
+    }
+
     function resetAuthToPhone() {
+      stopOtpResendTimer();
       document.getElementById('auth-step-otp').style.display = 'none';
       document.getElementById('auth-step-phone').style.display = 'block';
     }
@@ -2589,18 +2676,22 @@
         if (errEl) errEl.textContent = 'Enter the 6-digit OTP from Telegram.';
         return;
       }
+      const verId = state.pendingVerificationId;
       setBtnBusy(btn || 'auth-verify-btn', true, 'Verifying...');
       try {
-        if (errEl) errEl.innerHTML = '<span class="saptic-spin"></span>Verifying Telegram OTP &amp; loading workspace...';
+        if (errEl) errEl.innerHTML = '<span class="saptic-spin"></span>Verifying Telegram OTP &amp; isolating workspace...';
         const vres = await apiFetch('/web/verification/verify', {
           method: 'POST',
-          body: { verification_id: state.pendingVerificationId, otp }
+          body: { verification_id: verId, otp }
         });
-        state.verificationId = state.pendingVerificationId;
+        resetClientSessionState(true);
+        stopOtpResendTimer();
+        state.verificationId = verId;
+        localStorage.setItem('saptic_verification_id', verId);
         localStorage.setItem('saptic_is_verified', 'true');
         const sess = await apiFetch('/api/v1/auth/session', {
           method: 'POST',
-          body: { chat_id: vres.chat_id || null, verification_id: state.verificationId }
+          body: { chat_id: vres.chat_id || null, verification_id: verId }
         });
         closeModal('modal-auth');
         applySessionResponse({ ...sess, security_code: vres.security_code || sess.security_code }, true);
@@ -2618,6 +2709,7 @@
     async function quickConnectSession(btn) {
       setBtnBusy(btn || 'auth-quick-btn', true, 'Starting Demo...');
       try {
+        resetClientSessionState(true);
         const sess = await apiFetch('/api/v1/auth/session', {
           method: 'POST',
           body: { demo: true }
@@ -3672,15 +3764,55 @@
       }
     }
 
-    function logoutAppAccount() {
-      localStorage.removeItem('saptic_chat_id');
-      localStorage.removeItem('saptic_app_token');
-      localStorage.removeItem('saptic_verification_id');
-      localStorage.removeItem('saptic_is_verified');
+    function resetClientSessionState(preservePendingAuth = false) {
+      [
+        'saptic_chat_id',
+        'saptic_app_token',
+        'saptic_verification_id',
+        'peculiar_verification_id',
+        'saptic_is_verified',
+        'saptic_chat_history',
+        'saptic_user_phone',
+        'saptic_ui_active_tab',
+      ].forEach(k => {
+        try { localStorage.removeItem(k); } catch (_) {}
+      });
       state.chatId = null;
       state.token = null;
+      state.verificationId = null;
+      state.syncVersion = 0;
+      state.dashboard = {};
+      state.tasks = [];
+      state.events = [];
+      state.reminders = [];
+      state.lists = [];
+      state.bubbles = [];
+      state.integrations = [];
       state.messages = [];
+      state.userProfile = null;
+      state.preferences = {};
+      state.openLoops = [];
+      state.rules = [];
+      state.unlockedSecurityCode = null;
+      state.pendingWipeConfirmToken = null;
+      state.pendingIssuedCode = null;
+      state.chatPendingAction = null;
+      if (!preservePendingAuth) {
+        state.pendingVerificationId = null;
+        state.pendingAuthPhone = null;
+      }
+      try {
+        if (typeof renderAllViews === 'function') renderAllViews();
+        if (typeof renderChat === 'function') renderChat();
+        if (typeof applyCloudPreferencesToUi === 'function') applyCloudPreferencesToUi();
+      } catch (_) {}
+    }
+
+    function logoutAppAccount() {
+      stopOtpResendTimer();
+      resetClientSessionState(false);
       closeOverlay('screen-settings');
+      resetAuthToPhone();
       document.getElementById('auth-close-btn').style.display = 'none';
       openModal('modal-auth');
       setSyncBadge('Signed out', false);
@@ -3911,6 +4043,9 @@
           </div>
         `;
       }).join('');
+      if (state.activeTab === 'chat') {
+        scrollChatToBottom(false);
+      }
     }
 
     function renderCalendar() {
