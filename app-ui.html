@@ -1992,7 +1992,8 @@
               <div class="section-label">Connected Account</div>
               <div class="item-sub" id="settings-account-meta" style="margin-top:3px;">Checking active session...</div>
             </div>
-            <div style="display:flex; gap:6px;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+              <button type="button" class="btn-mini" onclick="unlinkPhoneFromAccount(this)" title="Release phone number to switch Telegram account">Unlink Phone</button>
               <button type="button" class="btn-mini" onclick="openModal('modal-auth')">Switch</button>
               <button type="button" class="btn-mini" style="color:#DC2626;" onclick="logoutAppAccount()">Log Out</button>
             </div>
@@ -2458,6 +2459,9 @@
       let data = {};
       try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
       if (!res.ok) {
+        if (res.status === 401 && !isPublicAuthPath && !path.startsWith('/api/v1/auth/logout') && state.token) {
+          handleRemoteSessionRevoked();
+        }
         const err = new Error(data.detail || data.message || `HTTP ${res.status}`);
         err.status = res.status;
         err.data = data;
@@ -2831,11 +2835,49 @@
     }
 
     let _otpResendInterval = null;
+    let _otpStatusPollTimer = null;
     function stopOtpResendTimer() {
       if (_otpResendInterval) {
         clearInterval(_otpResendInterval);
         _otpResendInterval = null;
       }
+    }
+    function stopOtpStatusPoll() {
+      if (_otpStatusPollTimer) {
+        clearInterval(_otpStatusPollTimer);
+        _otpStatusPollTimer = null;
+      }
+    }
+    function startOtpStatusPoll(verId) {
+      stopOtpStatusPoll();
+      if (!verId) return;
+      _otpStatusPollTimer = setInterval(async () => {
+        if (!document.getElementById('modal-auth')?.classList.contains('open')) {
+          stopOtpStatusPoll();
+          return;
+        }
+        if (state.pendingVerificationId !== verId) {
+          stopOtpStatusPoll();
+          return;
+        }
+        try {
+          const st = await apiFetch(`/web/verification/status?verification_id=${encodeURIComponent(verId)}`);
+          const msgEl = document.getElementById('auth-otp-msg');
+          if (!msgEl) return;
+          if (st.status === 'blocked') {
+            stopOtpStatusPoll();
+            msgEl.style.color = '#DC2626';
+            msgEl.textContent = st.message || 'Verification blocked on Telegram.';
+          } else if (st.status === 'otp_sent') {
+            msgEl.style.color = '#059669';
+            msgEl.textContent = st.message || 'OTP sent to your Telegram! Enter the 6-digit code below.';
+          } else if (st.status === 'expired') {
+            stopOtpStatusPoll();
+            msgEl.style.color = '#DC2626';
+            msgEl.textContent = st.message || 'Code expired. Tap Resend OTP.';
+          }
+        } catch (_) {}
+      }, 2500);
     }
 
     function startOtpResendTimer(seconds = 10) {
@@ -2884,6 +2926,7 @@
         document.getElementById('auth-step-otp').style.display = 'block';
         if (msgEl) msgEl.textContent = '';
         startOtpResendTimer(10);
+        startOtpStatusPoll(res.verification_id);
       } catch (err) {
         if (msgEl) msgEl.textContent = err.message || 'Verification start failed';
       } finally {
@@ -2910,9 +2953,10 @@
         if (link && res.telegram_url) link.href = res.telegram_url;
         const otpInp = document.getElementById('auth-otp-input');
         if (otpInp) otpInp.value = '';
-        if (errEl) errEl.textContent = '';
+        if (errEl) { errEl.style.color = '#DC2626'; errEl.textContent = ''; }
         showToast('New OTP link ready — open Telegram bot');
         startOtpResendTimer(10);
+        startOtpStatusPoll(res.verification_id);
       } catch (err) {
         if (errEl) errEl.textContent = err.message || 'Could not resend OTP';
         startOtpResendTimer(10);
@@ -2923,6 +2967,7 @@
 
     function resetAuthToPhone() {
       stopOtpResendTimer();
+      stopOtpStatusPoll();
       document.getElementById('auth-step-otp').style.display = 'none';
       document.getElementById('auth-step-phone').style.display = 'block';
     }
@@ -2944,6 +2989,7 @@
         });
         resetClientSessionState(true);
         stopOtpResendTimer();
+        stopOtpStatusPoll();
         state.verificationId = verId;
         localStorage.setItem('saptic_verification_id', verId);
         localStorage.setItem('saptic_is_verified', 'true');
@@ -4065,15 +4111,57 @@
       } catch (_) {}
     }
 
-    function logoutAppAccount() {
+    let _revokingSession = false;
+    function handleRemoteSessionRevoked() {
+      if (_revokingSession || !state.token) return;
+      _revokingSession = true;
+      try {
+        clearInterval(_pulseTimer);
+        stopOtpResendTimer();
+        stopOtpStatusPoll();
+        resetClientSessionState(false);
+        ['screen-settings', 'screen-integrations', 'screen-supersaptic', 'screen-capture'].forEach(closeOverlay);
+        resetAuthToPhone();
+        const closeBtn = document.getElementById('auth-close-btn');
+        if (closeBtn) closeBtn.style.display = 'none';
+        openModal('modal-auth');
+        setSyncBadge('Signed out', false);
+        showToast('Signed out — session ended on another device');
+      } finally {
+        setTimeout(() => { _revokingSession = false; }, 1000);
+      }
+    }
+
+    async function unlinkPhoneFromAccount(btnEl) {
+      if (!window.confirm('Unlink your phone number from this Telegram account so you can link a different Telegram account?')) return;
+      setBtnBusy(btnEl, true, 'Unlinking...');
+      try {
+        const res = await apiFetch('/api/v1/user/unlink-phone', { method: 'POST' });
+        showToast(res.message || 'Phone number unlinked');
+        await fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Could not unlink phone');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function logoutAppAccount() {
+      if (state.token) {
+        try {
+          await apiFetch('/api/v1/auth/logout', { method: 'POST' });
+        } catch (_) {}
+      }
+      clearInterval(_pulseTimer);
       stopOtpResendTimer();
+      stopOtpStatusPoll();
       resetClientSessionState(false);
       closeOverlay('screen-settings');
       resetAuthToPhone();
       document.getElementById('auth-close-btn').style.display = 'none';
       openModal('modal-auth');
       setSyncBadge('Signed out', false);
-      showToast('Logged out cleanly');
+      showToast('Logged out across all devices');
     }
 
     async function toggleWebPreference(key) {

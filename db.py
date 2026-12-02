@@ -1,4 +1,5 @@
 import os
+import time as pytime
 import json
 import logging
 import contextvars
@@ -3101,6 +3102,72 @@ def get_chat_id_by_phone(phone_number: Optional[str]) -> Optional[int]:
     return None
 
 
+_SESSION_VERSION_CACHE: Dict[int, tuple] = {}
+
+
+def get_user_session_version(chat_id: int) -> int:
+    """Return active session_version epoch for this user (cached briefly on Postgres for fast pulse)."""
+    _init_mentions_and_dispatches_tables()
+    cid = canonical_chat_id(chat_id)
+    now_t = pytime.time()
+    if engine.dialect.name == "postgresql":
+        cached = _SESSION_VERSION_CACHE.get(cid)
+        if cached and (now_t - cached[1]) < 2.0:
+            return int(cached[0])
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT session_version FROM users WHERE telegram_chat_id = :c"),
+                {"c": cid},
+            ).first()
+            sv = int(row[0]) if row and row[0] is not None else 1
+            _SESSION_VERSION_CACHE[cid] = (sv, now_t)
+            return sv
+    except Exception:
+        return 1
+
+
+def bump_user_session_version(chat_id: int) -> int:
+    """Revoke all existing bearer sessions across all devices for this user."""
+    _init_mentions_and_dispatches_tables()
+    _init_web_verifications_tables()
+    cid = canonical_chat_id(chat_id)
+    ensure_user(cid)
+    new_sv = 2
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE users SET session_version = COALESCE(session_version, 1) + 1 WHERE telegram_chat_id = :c"),
+                {"c": cid},
+            )
+            row = conn.execute(
+                text("SELECT session_version FROM users WHERE telegram_chat_id = :c"),
+                {"c": cid},
+            ).first()
+            new_sv = int(row[0]) if row and row[0] is not None else 2
+            conn.execute(
+                text("UPDATE web_verifications SET verified = 0 WHERE telegram_chat_id = :cs"),
+                {"cs": str(cid)},
+            )
+    except Exception as exc:
+        logger.warning(f"bump_user_session_version error for {cid}: {exc}")
+    _SESSION_VERSION_CACHE[cid] = (new_sv, pytime.time())
+    return new_sv
+
+
+def revoke_web_verifications_for_chat(chat_id: int) -> None:
+    """Also invalidate local SQLite mirror verifications during logout."""
+    try:
+        import os, sqlite3
+        db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+        if os.path.exists(db_path):
+            with sqlite3.connect(db_path) as conn:
+                conn.execute("UPDATE web_verifications SET verified = 0 WHERE telegram_chat_id = ?", (str(canonical_chat_id(chat_id)),))
+                conn.commit()
+    except Exception:
+        pass
+
+
 def consume_web_verification_otp(token: str, chat_id: Optional[int]):
     _init_web_verifications_tables()
     try:
@@ -4608,6 +4675,7 @@ def _init_mentions_and_dispatches_tables():
                 conn.execute(text("""
                     ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(32);
                     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_config JSONB;
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER DEFAULT 1;
                     CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username)) WHERE username IS NOT NULL AND username != '';
 
                     CREATE TABLE IF NOT EXISTS directed_dispatches (
@@ -4649,6 +4717,10 @@ def _init_mentions_and_dispatches_tables():
                     pass
                 try:
                     conn.execute(text("ALTER TABLE users ADD COLUMN avatar_config TEXT;"))
+                except Exception:
+                    pass
+                try:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN session_version INTEGER DEFAULT 1;"))
                 except Exception:
                     pass
                 conn.execute(text("""

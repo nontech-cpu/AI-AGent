@@ -85,7 +85,12 @@ async def _resolve_verified_token_chat_id(raw_token: str) -> Optional[int]:
     if raw_token.startswith("sapp_"):
         decoded = decode_user_token(raw_token)
         if decoded and decoded.get("cid") is not None:
-            return int(decoded["cid"])
+            cid_val = int(decoded["cid"])
+            tok_sv = int(decoded.get("sv", 1))
+            cur_sv = await asyncio.to_thread(db.get_user_session_version, cid_val)
+            if tok_sv != cur_sv:
+                return None
+            return cid_val
         return None
 
     if raw_token in _VERIFIED_TOKEN_CACHE:
@@ -395,7 +400,8 @@ async def create_app_session(body: SessionLoginRequest, authorization: Optional[
 
     persona, consent, cats, sec_info = await asyncio.to_thread(_load_session_bundle)
     prof_info = await asyncio.to_thread(db.get_user_profile, cid)
-    token = issue_user_token(cid)
+    sv = await asyncio.to_thread(db.get_user_session_version, cid)
+    token = issue_user_token(cid, session_version=sv)
 
     return SessionResponse(
         token=token,
@@ -409,6 +415,31 @@ async def create_app_session(body: SessionLoginRequest, authorization: Optional[
         avatar_config=prof_info.get("avatar_config") or {},
         message="Session active. Connected to SapticAI Mobile Backend."
     )
+
+
+@router.post("/auth/logout", summary="Revoke Sessions Across All Devices")
+async def logout_all_sessions(chat_id: int = Depends(get_current_chat_id)):
+    """Revokes all active web/mobile bearer sessions for this user across all devices."""
+    new_sv = await asyncio.to_thread(db.bump_user_session_version, chat_id)
+    await asyncio.to_thread(db.revoke_web_verifications_for_chat, chat_id)
+    can_cid = db.canonical_chat_id(chat_id)
+    for k, v in list(_VERIFIED_TOKEN_CACHE.items()):
+        try:
+            if int(v) == can_cid or int(v) == int(chat_id):
+                _VERIFIED_TOKEN_CACHE.pop(k, None)
+        except Exception:
+            pass
+    _invalidate_all_app_caches(chat_id)
+    return {"status": "ok", "logged_out": True, "session_version": new_sv, "message": "Signed out from all active devices."}
+
+
+@router.post("/user/unlink-phone", summary="Unlink Verified Phone Number")
+async def unlink_phone_endpoint(chat_id: int = Depends(get_current_chat_id)):
+    """Allows an authenticated user to unlink their phone number if switching Telegram accounts."""
+    ok, msg = await asyncio.to_thread(db.unlink_user_phone_number, chat_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"status": "ok", "message": msg}
 
 
 @router.get("/auth/me", summary="Get Current Mobile User Profile")

@@ -177,7 +177,7 @@ def test_strict_one_to_one_phone_telegram_isolation(monkeypatch):
         })
         assert r_bad_c.status_code == 200
         assert "mismatch" in sent_msgs[-1][1].lower()
-        assert db.get_web_verification_row(tok_a)["otp_delivery"] is None
+        assert str(db.get_web_verification_row(tok_a)["otp_delivery"]).startswith("BLOCKED:")
 
         # 2. Fresh OTP for PHONE_A + matching contact -> delivers OTP & binds PHONE_A <-> CHAT_A
         tok_a2 = client.post("/web/verification/start", json={"phone": PHONE_A}).json()["verification_id"]
@@ -197,7 +197,7 @@ def test_strict_one_to_one_phone_telegram_isolation(monkeypatch):
         tok_leak = client.post("/web/verification/start", json={"phone": PHONE_B}).json()["verification_id"]
         client.post("/telegram/otp-webhook", json={"message": {"chat": {"id": CHAT_A}, "text": f"/start verify_{tok_leak}"}})
         assert "mismatch" in sent_msgs[-1][1].lower()
-        assert db.get_web_verification_row(tok_leak)["otp_delivery"] is None
+        assert str(db.get_web_verification_row(tok_leak)["otp_delivery"]).startswith("BLOCKED:")
 
         # 4. Separate Telegram CHAT_B verifies with PHONE_B -> gets completely isolated empty workspace
         tok_b = client.post("/web/verification/start", json={"phone": PHONE_B}).json()["verification_id"]
@@ -213,4 +213,21 @@ def test_strict_one_to_one_phone_telegram_isolation(monkeypatch):
         assert sess_b["chat_id"] == CHAT_B
         snap_b = client.get("/api/v1/sync/snapshot", headers={"Authorization": f"Bearer {sess_b['token']}"}).json()
         assert all("User A Secret Reminder" not in (r.get("title") or "") for r in snap_b["reminders"]["reminders"])
+
+        # 5. Live /web/verification/status reports blocked reason on mismatch
+        st_blk = client.get(f"/web/verification/status?verification_id={tok_leak}").json()
+        assert st_blk["status"] == "blocked"
+        assert "linked to" in st_blk["message"].lower()
+
+        # 6. Cross-device instant logout revokes ALL existing sapp_ tokens immediately
+        tok_a_device2 = client.post("/api/v1/auth/session", json={"verification_id": tok_a2}).json()["token"]
+        assert client.get("/api/v1/sync/pulse", headers={"Authorization": f"Bearer {tok_a_device2}"}).status_code == 200
+        assert client.post("/api/v1/auth/logout", headers={"Authorization": f"Bearer {sess_a['token']}"}).status_code == 200
+        assert client.get("/api/v1/sync/pulse", headers={"Authorization": f"Bearer {tok_a_device2}"}).status_code == 401
+        assert client.get("/api/v1/sync/snapshot", headers={"Authorization": f"Bearer {sess_a['token']}"}).status_code == 401
+
+        # 7. Unlink phone allows authenticated user to intentionally switch Telegram account
+        tok_b_fresh = client.post("/api/v1/auth/session", json={"verification_id": tok_b}).json()["token"]
+        assert client.post("/api/v1/user/unlink-phone", headers={"Authorization": f"Bearer {tok_b_fresh}"}).status_code == 200
+        assert db.get_user_phone_by_chat_id(CHAT_B) is None
 

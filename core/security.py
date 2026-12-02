@@ -86,12 +86,13 @@ def _app_signing_secret() -> bytes:
     return sec.encode("utf-8")
 
 
-def issue_user_token(chat_id: int, scope: str = "app", ttl_seconds: int = 2592000) -> str:
-    """Issue a signed HMAC-SHA256 user session Bearer token (`sapp_...`)."""
+def issue_user_token(chat_id: int, scope: str = "app", ttl_seconds: int = 2592000, session_version: int = 1) -> str:
+    """Issue a signed HMAC-SHA256 user session Bearer token (`sapp_...`) bound to session_version."""
     now = int(time.time())
     payload = {
         "cid": int(chat_id),
         "scope": scope,
+        "sv": int(session_version),
         "iat": now,
         "exp": now + ttl_seconds,
         "jti": secrets.token_hex(8),
