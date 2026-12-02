@@ -45,11 +45,11 @@ if raw_db_url.startswith("sqlite"):
 else:
     engine = create_engine(
         raw_db_url,
-        pool_size=10,
-        max_overflow=20,
+        pool_size=15,
+        max_overflow=25,
         pool_timeout=20,
-        pool_recycle=300,
-        pool_pre_ping=True
+        pool_recycle=90,
+        pool_pre_ping=False
     )
 
 
@@ -187,12 +187,16 @@ def get_user_language(chat_id):
     return None
 
 
+_USER_PREF_CACHE: dict = {}
+
+
 def set_user_language(chat_id, lang: str):
     chat_id = canonical_chat_id(chat_id)
     ensure_user(chat_id)
     clean_lang = normalize_language_code(lang)
     import time as _t
     _USER_LANG_CACHE[chat_id] = {"ts": _t.time(), "lang": clean_lang}
+    _USER_PREF_CACHE.pop(chat_id, None)
     try:
         with engine.begin() as conn:
             conn.execute(
@@ -210,6 +214,7 @@ def set_user_preference(chat_id, reply_language: str, tone: str = "concise"):
     clean_tone = str(tone or "concise").strip().lower()
     import time as _t
     _USER_LANG_CACHE[chat_id] = {"ts": _t.time(), "lang": clean_lang}
+    _USER_PREF_CACHE[chat_id] = {"ts": _t.time(), "data": {"reply_language": clean_lang, "tone": clean_tone}}
     try:
         with engine.begin() as conn:
             conn.execute(
@@ -226,6 +231,9 @@ def get_user_preference(chat_id):
     chat_id = canonical_chat_id(chat_id)
     import time as _t
     now_ts = _t.time()
+    cached_p = _USER_PREF_CACHE.get(chat_id)
+    if cached_p and (now_ts - cached_p["ts"] < 60.0):
+        return cached_p["data"]
     try:
         with engine.connect() as conn:
             row = conn.execute(
@@ -236,7 +244,9 @@ def get_user_preference(chat_id):
                 lang = normalize_language_code(row[0]) if row[0] else "hinglish"
                 tone = (str(row[1]).strip() if row[1] else "concise")
                 _USER_LANG_CACHE[chat_id] = {"ts": now_ts, "lang": lang}
-                return {"reply_language": lang, "tone": tone}
+                data = {"reply_language": lang, "tone": tone}
+                _USER_PREF_CACHE[chat_id] = {"ts": now_ts, "data": data}
+                return data
     except Exception as exc:
         print("get_user_preference error:", exc)
     return {"reply_language": "hinglish", "tone": "concise"}
@@ -306,6 +316,8 @@ def save_memory(chat_id, category, title, amount, due_date, due_time, duration_m
             {"cat": category, "t": title, "a": amount, "d": d,
              "tm": tm, "dur": dur, "rec": rec, "c": chat_id},
         ).first()
+    if row:
+        bump_user_sync_version(chat_id, source="memory_item")
     return row[0] if row else None
 
 
@@ -476,6 +488,10 @@ def delete_user(chat_id):
 
 def wipe_all_user_memories(chat_id: int):
     chat_id = canonical_chat_id(chat_id)
+    try:
+        clear_pending_chat_turns(chat_id)
+    except Exception:
+        pass
     """
     Master Privacy Wipe: Clears all user_facts, memory_items, reminders,
     chat_logs, contact_memories, smart_lists, board_cards, user_rules,
@@ -518,15 +534,28 @@ def wipe_all_user_memories(chat_id: int):
         ("DELETE FROM processed_user_emails WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM oauth_states WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM turn_traces WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM shared_bubble_members WHERE owner_user_id = :u OR shared_with_chat_id = :c", {"u": uid, "c": chat_id}),
+        ("DELETE FROM memory_bubbles WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM user_expenses WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_travel_bookings WHERE chat_id = :c", {"c": chat_id}),
         ("UPDATE users SET state = NULL, state_data = NULL, persona = NULL, consented_at = NULL WHERE id = :u", {"u": uid}),
     ]
 
-    for sql, params in deletions:
-        try:
-            with engine.begin() as conn:
-                conn.execute(text(sql), params)
-        except Exception as e:
-            logger.warning(f"wipe_all_user_memories non-fatal error executing '{sql}': {e}")
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as base_conn:
+            ac_conn = base_conn.execution_options(isolation_level="AUTOCOMMIT")
+            for sql, params in deletions:
+                try:
+                    ac_conn.execute(text(sql), params)
+                except Exception as e:
+                    logger.warning(f"wipe_all_user_memories non-fatal error executing '{sql}': {e}")
+    else:
+        for sql, params in deletions:
+            try:
+                with engine.begin() as conn:
+                    conn.execute(text(sql), params)
+            except Exception as e:
+                logger.warning(f"wipe_all_user_memories non-fatal error executing '{sql}': {e}")
 
     try:
         from state.active_context import clear_active_context
@@ -552,6 +581,11 @@ def wipe_all_user_memories(chat_id: int):
     except Exception:
         pass
 
+    bump_user_sync_version(chat_id, source="privacy_wipe")
+    try:
+        _SECURITY_CODE_MEMORY.pop(chat_id, None)
+    except Exception:
+        pass
     return True
 
 
@@ -1101,14 +1135,14 @@ def remove_email_link(chat_id):
 
 # ---------- Dynamic User Identity Mapping (Phase 3) ----------
 # Replaced hardcoded dictionary with dynamic database-backed identity_links table
-_IDENTITY_LINKS_CACHE = {}
+_IDENTITY_LINKS_CACHE = None
 _IDENTITY_LINKS_CACHE_EXPIRY = 0.0
 
 def get_identity_links() -> dict:
     global _IDENTITY_LINKS_CACHE, _IDENTITY_LINKS_CACHE_EXPIRY
     import time as _t
     now_ts = _t.time()
-    if _IDENTITY_LINKS_CACHE and now_ts < _IDENTITY_LINKS_CACHE_EXPIRY:
+    if _IDENTITY_LINKS_CACHE is not None and now_ts < _IDENTITY_LINKS_CACHE_EXPIRY:
         return _IDENTITY_LINKS_CACHE
 
     links = {}
@@ -1136,7 +1170,7 @@ def get_identity_links() -> dict:
         _IDENTITY_LINKS_CACHE_EXPIRY = now_ts + 60.0  # 60s TTL cache
     except Exception:
         pass
-    return links
+    return _IDENTITY_LINKS_CACHE if _IDENTITY_LINKS_CACHE is not None else links
 
 def link_user_identities(source_chat_id: int, canonical_chat_id: int, label: str = "linked_account"):
     """Persist identity link in database and invalidate cache."""
@@ -1668,6 +1702,8 @@ def create_board_card(chat_id, title, description="", status="queue", priority="
             ),
             {"t": title, "desc": description, "st": status, "pri": priority, "due": due_date, "c": chat_id},
         ).first()
+    if row:
+        bump_user_sync_version(chat_id, source="board_create")
     return row[0] if row else None
 
 
@@ -1680,7 +1716,10 @@ def move_board_card(chat_id, card_id, new_status):
             ),
             {"st": new_status, "cid": card_id, "c": chat_id},
         )
-    return (result.rowcount or 0) > 0
+    ok = (result.rowcount or 0) > 0
+    if ok:
+        bump_user_sync_version(chat_id, source="board_move")
+    return ok
 
 
 def delete_board_card(chat_id, card_id):
@@ -1691,7 +1730,10 @@ def delete_board_card(chat_id, card_id):
             ),
             {"cid": card_id, "c": chat_id},
         )
-    return (result.rowcount or 0) > 0
+    ok = (result.rowcount or 0) > 0
+    if ok:
+        bump_user_sync_version(chat_id, source="board_delete")
+    return ok
 
 
 # ---------- Phase 2: Persistent Smart Lists ----------
@@ -1743,6 +1785,8 @@ def create_smart_list(chat_id, name, category="general"):
             ),
             {"n": name.strip(), "cat": category, "c": chat_id},
         ).first()
+    if row:
+        bump_user_sync_version(chat_id, source="smart_list_create")
     return row[0] if row else None
 
 
@@ -1775,7 +1819,8 @@ def create_smart_list_with_items(chat_id, name, category="general", items=None):
             ).first()
             if item_row:
                 created.append({"id": item_row[0], "title": it_clean, "checked": False})
-        return list_id, created
+    bump_user_sync_version(chat_id, source="smart_list_create")
+    return list_id, created
 
 
 def add_smart_list_item(chat_id, list_id, title, quantity=None):
@@ -1798,6 +1843,8 @@ def add_smart_list_item(chat_id, list_id, title, quantity=None):
             ),
             {"lid": list_id, "t": title.strip(), "q": quantity},
         ).first()
+    if row:
+        bump_user_sync_version(chat_id, source="smart_list_item")
     return row[0] if row else None
 
 
@@ -1852,6 +1899,7 @@ def toggle_smart_list_item(chat_id, item_id, checked=None):
             text("UPDATE smart_list_items SET checked = :chk WHERE id = :item_id"),
             {"chk": new_val, "item_id": item_id},
         )
+    bump_user_sync_version(chat_id, source="smart_list_toggle")
     return True
 
 
@@ -1865,19 +1913,32 @@ def delete_smart_list_item(chat_id, item_id):
             ),
             {"item_id": item_id, "c": chat_id},
         )
-    return (res.rowcount or 0) > 0
+    ok = (res.rowcount or 0) > 0
+    if ok:
+        bump_user_sync_version(chat_id, source="smart_list_item_delete")
+    return ok
 
 
 def delete_smart_list(chat_id, list_id):
     chat_id = canonical_chat_id(chat_id)
     with engine.begin() as conn:
+        conn.execute(
+            text(
+                "DELETE FROM smart_list_items WHERE list_id = :lid AND list_id IN "
+                "(SELECT l.id FROM smart_lists l JOIN users u ON u.id = l.user_id WHERE u.telegram_chat_id = :c)"
+            ),
+            {"lid": list_id, "c": chat_id},
+        )
         res = conn.execute(
             text(
                 "DELETE FROM smart_lists WHERE id = :lid AND user_id = (SELECT id FROM users WHERE telegram_chat_id = :c)"
             ),
             {"lid": list_id, "c": chat_id},
         )
-    return (res.rowcount or 0) > 0
+    ok = (res.rowcount or 0) > 0
+    if ok:
+        bump_user_sync_version(chat_id, source="smart_list_delete")
+    return ok
 
 
 def find_or_create_smart_list(chat_id, name, category="general"):
@@ -2169,6 +2230,69 @@ def _ensure_chat_logs_channel_column():
         pass
 
 
+_OPTIMISTIC_CHAT_BUFFER = {}
+
+
+def _chat_buffer_key(chat_id: int, channel: Optional[str]) -> tuple:
+    chan = (channel or "telegram").strip().lower()
+    grp = "app_web" if chan in ("app", "web") else chan
+    return (canonical_chat_id(chat_id), grp)
+
+
+def record_pending_chat_turn(chat_id: int, user_msg: str, assistant_msg: str, channel: str = "app"):
+    """Write-through short-TTL buffer so immediate snapshot/history polls never drop a just-completed turn while Neon writes flush."""
+    import time as _pytime
+    cid = canonical_chat_id(chat_id)
+    now_ts = _pytime.time()
+    key = _chat_buffer_key(cid, channel)
+    buf = [e for e in _OPTIMISTIC_CHAT_BUFFER.get(key, []) if e.get("exp", 0) > now_ts]
+    u_txt = str(user_msg or "").strip()
+    a_txt = str(assistant_msg or "").strip()
+    if u_txt:
+        buf.append({"role": "user", "text": u_txt, "exp": now_ts + 45.0})
+    if a_txt and 'Bataiye, main aapki kya madad karun' not in a_txt:
+        buf.append({"role": "assistant", "text": a_txt, "exp": now_ts + 45.0})
+    _OPTIMISTIC_CHAT_BUFFER[key] = buf[-20:]
+    for k in list(_CHAT_HISTORY_CACHE.keys()):
+        if k[0] == cid:
+            _CHAT_HISTORY_CACHE.pop(k, None)
+
+
+def clear_pending_chat_turns(chat_id: int):
+    cid = canonical_chat_id(chat_id)
+    for k in list(_OPTIMISTIC_CHAT_BUFFER.keys()):
+        if k[0] == cid:
+            _OPTIMISTIC_CHAT_BUFFER.pop(k, None)
+    for k in list(_CHAT_HISTORY_CACHE.keys()):
+        if k[0] == cid:
+            _CHAT_HISTORY_CACHE.pop(k, None)
+
+
+def merge_pending_chat_history(chat_id: int, rows: list, channel: Optional[str] = "app") -> list:
+    """Appends any recent buffered messages not yet visible in Postgres chat_logs tail."""
+    import time as _pytime
+    now_ts = _pytime.time()
+    key = _chat_buffer_key(chat_id, channel)
+    buf = [e for e in _OPTIMISTIC_CHAT_BUFFER.get(key, []) if e.get("exp", 0) > now_ts]
+    if not buf:
+        _OPTIMISTIC_CHAT_BUFFER.pop(key, None)
+        return rows
+    _OPTIMISTIC_CHAT_BUFFER[key] = buf
+    merged = list(rows or [])
+    # Find largest suffix of `merged` matching prefix of `buf` so we never duplicate committed entries
+    pairs_buf = [(e["role"], e["text"]) for e in buf]
+    pairs_db = [(r.get("role"), (r.get("text") or r.get("message") or "").strip()) for r in merged]
+    overlap = 0
+    max_k = min(len(pairs_db), len(pairs_buf))
+    for k in range(max_k, 0, -1):
+        if pairs_db[-k:] == pairs_buf[:k]:
+            overlap = k
+            break
+    for e in buf[overlap:]:
+        merged.append({"role": e["role"], "text": e["text"]})
+    return merged
+
+
 def log_chat_message(chat_id, role, message, channel="telegram"):
     chat_id = canonical_chat_id(chat_id)
     """Saves a conversation turn permanently in PostgreSQL, preventing immediate duplicates and tagged by channel."""
@@ -2275,7 +2399,7 @@ def get_recent_chat_history(chat_id, limit=15, channel=None):
             if cleaned and cleaned[-1]["role"] == role and cleaned[-1]["text"] == msg:
                 continue
             cleaned.append({"role": role, "text": msg})
-        res = cleaned[-limit:]
+        res = merge_pending_chat_history(chat_id, cleaned, channel=chan)[-limit:]
         _CHAT_HISTORY_CACHE[ck] = {"exp": now_ts + 45.0, "data": res}
         return res
     except Exception as exc:
@@ -2288,6 +2412,7 @@ get_chat_history_turns = get_recent_chat_history
 def clear_chat_history(chat_id):
     """Deletes recent conversation logs for a user."""
     try:
+        clear_pending_chat_turns(chat_id)
         with engine.begin() as conn:
             conn.execute(
                 text(
@@ -3585,9 +3710,13 @@ def _init_user_corrections_table():
         print("init_user_corrections_table error:", repr(exc))
 
 
+_USER_CORRECTIONS_CACHE: dict = {}
+
+
 def save_user_correction(chat_id: int, wrong_concept: str, correction_rule: str = "", category: str = "general", correct_rule: str = None) -> bool:
     """Saves or updates a permanent correction taught by the user so the bot never repeats the mistake."""
     chat_id = canonical_chat_id(chat_id)
+    _USER_CORRECTIONS_CACHE.pop(chat_id, None)
     actual_rule = str(correction_rule or correct_rule or "").strip()
     if not wrong_concept or not actual_rule:
         return False
@@ -3669,6 +3798,7 @@ def delete_user_correction(chat_id: int, query: str) -> int:
                 """),
                 {"cid": chat_id, "pat": pattern}
             )
+            _USER_CORRECTIONS_CACHE.pop(chat_id, None)
             return res.rowcount or 0
     except Exception as exc:
         print("delete_user_correction error:", repr(exc))
@@ -3677,7 +3807,12 @@ def delete_user_correction(chat_id: int, query: str) -> int:
 
 def get_user_corrections(chat_id: int, limit: int = 15):
     """Retrieves all active user corrections for prompt injection."""
+    import time as _t
     chat_id = canonical_chat_id(chat_id)
+    now_ts = _t.time()
+    cached = _USER_CORRECTIONS_CACHE.get(chat_id)
+    if cached and limit <= 15 and (now_ts - cached["ts"] < 60.0):
+        return cached["data"][:limit]
     _init_user_corrections_table()
     try:
         with engine.connect() as conn:
@@ -3688,9 +3823,9 @@ def get_user_corrections(chat_id: int, limit: int = 15):
                     WHERE chat_id = :cid AND status = 'active'
                     ORDER BY id DESC LIMIT :lim
                 """),
-                {"cid": chat_id, "lim": limit}
+                {"cid": chat_id, "lim": max(limit, 15)}
             ).fetchall()
-            return [
+            out = [
                 {
                     "id": r[0],
                     "wrong_concept": r[1],
@@ -3700,6 +3835,8 @@ def get_user_corrections(chat_id: int, limit: int = 15):
                 }
                 for r in rows
             ]
+            _USER_CORRECTIONS_CACHE[chat_id] = {"ts": now_ts, "data": out}
+            return out[:limit]
     except Exception as exc:
         print("get_user_corrections error:", repr(exc))
         return []
@@ -4024,30 +4161,53 @@ def save_bubble_memory(
                     "tags": tags_json,
                     "emb": str(embedding)
                 }).fetchone()
-                return res[0] if res else None
+                mid = res[0] if res else None
+                if mid:
+                    bump_user_sync_version(chat_id, source="cloudy_memory")
+                return mid
             else:
-                stmt = text("""
+                stmt_sql = """
                     INSERT INTO memories (
                         user_id, memory_type, content, title, url, image_url,
                         ocr_extracted_text, ai_summary, bubble_slug, tags, status
                     ) VALUES (
                         :uid, :mtype, :content, :title, :url, :image_url,
-                        :ocr, :summary, :bubble, :tags, 'active'
+                        :ocr, :summary, :bubble, {tags_expr}, 'active'
                     )
-                """)
-                res = conn.execute(stmt, {
-                    "uid": uid,
-                    "mtype": memory_type,
-                    "content": clean_content,
-                    "title": title or (clean_content[:60] if clean_content else "Asset Note"),
-                    "url": url,
-                    "image_url": image_url,
-                    "ocr": ocr_extracted_text,
-                    "summary": ai_summary,
-                    "bubble": bubble_slug.lower(),
-                    "tags": tags_json
-                })
-                return res.lastrowid or 1
+                """
+                if is_postgres:
+                    stmt = text(stmt_sql.format(tags_expr="CAST(:tags AS jsonb)") + " RETURNING id")
+                    res = conn.execute(stmt, {
+                        "uid": uid,
+                        "mtype": memory_type,
+                        "content": clean_content,
+                        "title": title or (clean_content[:60] if clean_content else "Asset Note"),
+                        "url": url,
+                        "image_url": image_url,
+                        "ocr": ocr_extracted_text,
+                        "summary": ai_summary,
+                        "bubble": bubble_slug.lower(),
+                        "tags": tags_json
+                    }).fetchone()
+                    mid = res[0] if res else None
+                else:
+                    stmt = text(stmt_sql.format(tags_expr=":tags"))
+                    res = conn.execute(stmt, {
+                        "uid": uid,
+                        "mtype": memory_type,
+                        "content": clean_content,
+                        "title": title or (clean_content[:60] if clean_content else "Asset Note"),
+                        "url": url,
+                        "image_url": image_url,
+                        "ocr": ocr_extracted_text,
+                        "summary": ai_summary,
+                        "bubble": bubble_slug.lower(),
+                        "tags": tags_json
+                    })
+                    mid = res.lastrowid or 1
+                if mid:
+                    bump_user_sync_version(chat_id, source="cloudy_memory")
+                return mid
     except Exception as exc:
         logger.error(f"save_bubble_memory error: {exc}")
         return None
@@ -4606,47 +4766,151 @@ def unlink_user_phone_number(chat_id: int) -> tuple[bool, str]:
 
 
 
+_FEEDBACK_TABLE_INITIALIZED = False
+
+
+def save_user_feedback(chat_id: int, category: str, rating: int, message: str, platform: str = "mobile") -> dict:
+    """Persists user feedback cleanly to PostgreSQL/SQLite user_feedback table."""
+    global _FEEDBACK_TABLE_INITIALIZED
+    cid = canonical_chat_id(chat_id)
+    ensure_user(cid)
+    if not _FEEDBACK_TABLE_INITIALIZED:
+        try:
+            is_pg = engine.dialect.name == "postgresql"
+            with engine.begin() as conn:
+                if is_pg:
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS user_feedback (
+                            id SERIAL PRIMARY KEY,
+                            chat_id BIGINT NOT NULL,
+                            category VARCHAR(64) DEFAULT 'general',
+                            rating INTEGER DEFAULT 5,
+                            message TEXT NOT NULL,
+                            platform VARCHAR(32) DEFAULT 'mobile',
+                            created_at TIMESTAMPTZ DEFAULT NOW()
+                        )
+                    """))
+                else:
+                    conn.execute(text("""
+                        CREATE TABLE IF NOT EXISTS user_feedback (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            chat_id INTEGER NOT NULL,
+                            category TEXT DEFAULT 'general',
+                            rating INTEGER DEFAULT 5,
+                            message TEXT NOT NULL,
+                            platform TEXT DEFAULT 'mobile',
+                            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                        )
+                    """))
+            _FEEDBACK_TABLE_INITIALIZED = True
+        except Exception as exc:
+            print("user_feedback table init error:", exc)
+    clean_msg = str(message or "").strip()[:2000]
+    clean_cat = str(category or "general").strip().lower()[:64]
+    clean_plat = str(platform or "mobile").strip().lower()[:32]
+    clean_rating = max(1, min(5, int(rating or 5)))
+    fb_id = None
+    with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            fb_id = conn.execute(
+                text("INSERT INTO user_feedback (chat_id, category, rating, message, platform) VALUES (:c, :cat, :r, :m, :p) RETURNING id"),
+                {"c": cid, "cat": clean_cat, "r": clean_rating, "m": clean_msg, "p": clean_plat}
+            ).scalar()
+        else:
+            res = conn.execute(
+                text("INSERT INTO user_feedback (chat_id, category, rating, message, platform) VALUES (:c, :cat, :r, :m, :p)"),
+                {"c": cid, "cat": clean_cat, "r": clean_rating, "m": clean_msg, "p": clean_plat}
+            )
+            fb_id = getattr(res, "lastrowid", None)
+    return {"id": fb_id, "status": "received", "rating": clean_rating, "category": clean_cat}
+
+
 def update_avatar_config(chat_id: int, avatar_config: dict) -> dict:
-    """Saves user's Reddit-style avatar styling configuration."""
+    """Merges and saves user's 3D/Reddit-style avatar styling configuration."""
     _init_mentions_and_dispatches_tables()
     cid = canonical_chat_id(chat_id)
     ensure_user(cid)
     import json
-    cfg_data = json.dumps(avatar_config) if isinstance(avatar_config, dict) else str(avatar_config)
+    existing = {}
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT avatar_config FROM users WHERE telegram_chat_id = :c"), {"c": cid}).first()
+        if row and row[0]:
+            try:
+                existing = json.loads(row[0]) if isinstance(row[0], str) else dict(row[0])
+            except Exception:
+                existing = {}
+    updates = avatar_config if isinstance(avatar_config, dict) else {}
+    merged = {**existing, **{k: v for k, v in updates.items() if v is not None}}
+    cfg_data = json.dumps(merged)
     with engine.begin() as conn:
         conn.execute(
             text("UPDATE users SET avatar_config = :cfg WHERE telegram_chat_id = :c"),
             {"cfg": cfg_data, "c": cid}
         )
-    return avatar_config
+    try:
+        bump_user_sync_version(cid, source="avatar_update")
+    except Exception:
+        pass
+    return merged
+
+
+def ensure_default_username(chat_id: int, first_name: str = "") -> str:
+    """Assigns a deterministic unique handle if user doesn't have one yet (e.g. neerav_4821)."""
+    import re, hashlib
+    _init_mentions_and_dispatches_tables()
+    cid = canonical_chat_id(chat_id)
+    base = re.sub(r"[^a-z0-9_]", "", (first_name or "saptic").strip().lower())[:12] or "saptic"
+    if len(base) < 3:
+        base = "saptic"
+    tag = str(int(hashlib.md5(str(cid).encode("utf-8")).hexdigest()[:6], 16) % 9000 + 1000)
+    candidate = f"{base}_{tag}"
+    avail, _ = check_username_available(candidate, exclude_chat_id=cid)
+    if not avail:
+        candidate = f"saptic_{abs(cid) % 100000}_{tag[:2]}"
+    with engine.begin() as conn:
+        conn.execute(
+            text("UPDATE users SET username = :u WHERE telegram_chat_id = :c AND (username IS NULL OR username = '')"),
+            {"u": candidate, "c": cid}
+        )
+    return candidate
 
 
 def get_user_profile(chat_id: int) -> dict:
-    """Returns profile with username, phone, and avatar configuration."""
+    """Returns profile with unique public ID, username, phone, and avatar configuration."""
     _init_mentions_and_dispatches_tables()
     cid = canonical_chat_id(chat_id)
     ensure_user(cid)
     import json
     with engine.connect() as conn:
         row = conn.execute(
-            text("SELECT id, telegram_chat_id, username, first_name, phone_number, avatar_config FROM users WHERE telegram_chat_id = :c"),
+            text("SELECT id, telegram_chat_id, username, first_name, phone_number, avatar_config, language, persona FROM users WHERE telegram_chat_id = :c"),
             {"c": cid}
         ).mappings().first()
         if not row:
-            return {"chat_id": cid, "username": None, "avatar_config": {}}
+            return {"chat_id": cid, "public_uid": f"SAPTIC-{abs(cid) % 10000:04d}", "username": None, "avatar_config": {}}
         av_cfg = row["avatar_config"]
         if isinstance(av_cfg, str):
             try:
                 av_cfg = json.loads(av_cfg)
             except Exception:
                 av_cfg = {}
+        uname = row["username"]
+        if not uname:
+            try:
+                uname = ensure_default_username(cid, row["first_name"] or "")
+            except Exception:
+                uname = f"saptic_{abs(cid) % 10000:04d}"
+        pub_uid = f"SAPTIC-{int(row['id']):04d}"
         return {
             "id": row["id"],
+            "public_uid": pub_uid,
             "chat_id": row["telegram_chat_id"],
-            "username": row["username"],
+            "username": uname,
             "first_name": row["first_name"] or "",
             "phone_number": row["phone_number"] or "",
-            "avatar_config": av_cfg or {}
+            "avatar_config": av_cfg or {},
+            "reply_language": normalize_language_code(row["language"] or "hinglish"),
+            "tone": row["persona"] or "concise",
         }
 
 
@@ -5361,3 +5625,351 @@ def get_user_travel_bookings(
     with engine.connect() as conn:
         rows = conn.execute(text(sql), params).mappings().all()
         return [dict(r) for r in rows]
+
+
+# ===========================================================================
+# Instant Cross-Surface Sync Version Tracker & Security Vault (8-Digit Code)
+# ===========================================================================
+
+_SYNC_STATE_TABLE_READY = False
+_SECURITY_VAULT_TABLE_READY = False
+_SYNC_VERSION_MEMORY: Dict[int, Dict[str, Any]] = {}
+_SECURITY_CODE_MEMORY: Dict[int, Dict[str, Any]] = {}
+
+
+def _init_user_sync_state_table():
+    global _SYNC_STATE_TABLE_READY
+    if _SYNC_STATE_TABLE_READY:
+        return
+    try:
+        is_pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_sync_state (
+                        chat_id BIGINT PRIMARY KEY,
+                        version BIGINT NOT NULL DEFAULT 1,
+                        last_source TEXT DEFAULT 'init',
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+            else:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_sync_state (
+                        chat_id INTEGER PRIMARY KEY,
+                        version INTEGER NOT NULL DEFAULT 1,
+                        last_source TEXT DEFAULT 'init',
+                        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+        _SYNC_STATE_TABLE_READY = True
+    except Exception as exc:
+        logger.warning(f"_init_user_sync_state_table error: {exc}")
+
+
+def bump_user_sync_version(chat_id: int, source: str = "system") -> int:
+    """Atomically increments per-user sync version so all surfaces refresh instantaneously."""
+    import time as _pytime
+    import threading as _threading
+    cid = canonical_chat_id(chat_id)
+    now_ms = int(_pytime.time() * 1000)
+    prev = _SYNC_VERSION_MEMORY.get(cid, {}).get("version", 0)
+    next_ver = max(prev + 1, now_ms)
+    _SYNC_VERSION_MEMORY[cid] = {"version": next_ver, "last_source": source, "ts": now_ms}
+
+    def _persist_sync():
+        try:
+            _init_user_sync_state_table()
+            with engine.begin() as conn:
+                conn.execute(
+                    text("""
+                        INSERT INTO user_sync_state (chat_id, version, last_source, updated_at)
+                        VALUES (:cid, :ver, :src, CURRENT_TIMESTAMP)
+                        ON CONFLICT (chat_id) DO UPDATE
+                        SET version = CASE
+                            WHEN user_sync_state.version >= EXCLUDED.version THEN user_sync_state.version + 1
+                            ELSE EXCLUDED.version
+                        END,
+                        last_source = EXCLUDED.last_source,
+                        updated_at = CURRENT_TIMESTAMP
+                    """),
+                    {"cid": cid, "ver": next_ver, "src": str(source)[:64]}
+                )
+        except Exception as exc:
+            logger.debug(f"bump_user_sync_version fallback for {cid}: {exc}")
+
+    if engine.dialect.name == "sqlite":
+        _persist_sync()
+    else:
+        _threading.Thread(target=_persist_sync, daemon=True).start()
+    return next_ver
+
+
+def get_user_sync_version(chat_id: int) -> Dict[str, Any]:
+    """Returns latest per-user sync version & mutation source (fast in-process cache + DB backing)."""
+    cid = canonical_chat_id(chat_id)
+    mem = _SYNC_VERSION_MEMORY.get(cid)
+    if mem:
+        return {"version": mem["version"], "last_source": mem.get("last_source", "sync"), "updated_at": None}
+    _init_user_sync_state_table()
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT version, last_source, updated_at FROM user_sync_state WHERE chat_id = :cid"),
+                {"cid": cid}
+            ).first()
+            if row:
+                ver = int(row[0])
+                _SYNC_VERSION_MEMORY[cid] = {"version": ver, "last_source": row[1] or "sync"}
+                return {
+                    "version": ver,
+                    "last_source": row[1] or "sync",
+                    "updated_at": row[2].isoformat() if hasattr(row[2], "isoformat") else str(row[2]),
+                }
+    except Exception as exc:
+        logger.debug(f"get_user_sync_version fallback for {cid}: {exc}")
+    v = bump_user_sync_version(cid, source="init")
+    return {"version": v, "last_source": "init", "updated_at": None}
+
+
+def _init_security_vault_table():
+    global _SECURITY_VAULT_TABLE_READY
+    if _SECURITY_VAULT_TABLE_READY:
+        return
+    try:
+        is_pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            if is_pg:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_security_vault (
+                        chat_id BIGINT PRIMARY KEY,
+                        code_hash TEXT NOT NULL,
+                        code_enc TEXT NOT NULL,
+                        challenge_hash TEXT,
+                        challenge_expires_at DOUBLE PRECISION,
+                        challenge_attempts INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                        rotated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+            else:
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS user_security_vault (
+                        chat_id INTEGER PRIMARY KEY,
+                        code_hash TEXT NOT NULL,
+                        code_enc TEXT NOT NULL,
+                        challenge_hash TEXT,
+                        challenge_expires_at REAL,
+                        challenge_attempts INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        rotated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                    )
+                """))
+        _SECURITY_VAULT_TABLE_READY = True
+    except Exception as exc:
+        logger.warning(f"_init_security_vault_table error: {exc}")
+
+
+def _hash_security_secret(chat_id: int, secret_val: str, purpose: str = "code") -> str:
+    import hashlib
+    return hashlib.sha256(f"saptic_{purpose}_v1:{chat_id}:{secret_val.strip()}".encode("utf-8")).hexdigest()
+
+
+def _encrypt_vault_secret(plaintext: str) -> str:
+    try:
+        import crypto
+        return crypto.encrypt_aes256_gcm(plaintext)
+    except Exception:
+        import base64
+        return "b64$" + base64.urlsafe_b64encode(plaintext.encode("utf-8")).decode("ascii")
+
+
+def _decrypt_vault_secret(stored: str) -> str:
+    if not stored:
+        return ""
+    if stored.startswith("b64$"):
+        import base64
+        try:
+            return base64.urlsafe_b64decode(stored[4:].encode("ascii")).decode("utf-8")
+        except Exception:
+            return ""
+    try:
+        import crypto
+        return crypto.decrypt_any(stored)
+    except Exception:
+        return ""
+
+
+def ensure_user_security_code(chat_id: int) -> Dict[str, Any]:
+    """Ensures every user gets a cryptographically random 8-digit app security code saved in DB."""
+    import secrets
+    cid = canonical_chat_id(chat_id)
+    cached = _SECURITY_CODE_MEMORY.get(cid)
+    if cached and cached.get("security_code"):
+        return cached
+
+    _init_security_vault_table()
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT code_enc, created_at, rotated_at FROM user_security_vault WHERE chat_id = :cid"),
+                {"cid": cid}
+            ).first()
+            if row and row[0]:
+                decrypted = _decrypt_vault_secret(row[0])
+                if len(decrypted) == 8 and decrypted.isdigit():
+                    res_obj = {
+                        "security_code": decrypted,
+                        "is_new": False,
+                        "created_at": row[1].isoformat() if hasattr(row[1], "isoformat") else str(row[1]),
+                        "rotated_at": row[2].isoformat() if hasattr(row[2], "isoformat") else str(row[2]),
+                    }
+                    _SECURITY_CODE_MEMORY[cid] = res_obj
+                    return res_obj
+    except Exception as exc:
+        logger.debug(f"ensure_user_security_code read error: {exc}")
+
+    code = "".join(secrets.choice("0123456789") for _ in range(8))
+    code_hash = _hash_security_secret(cid, code, "app_code")
+    code_enc = _encrypt_vault_secret(code)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO user_security_vault (chat_id, code_hash, code_enc, created_at, rotated_at)
+                VALUES (:cid, :ch, :ce, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                ON CONFLICT (chat_id) DO UPDATE
+                SET code_hash = EXCLUDED.code_hash,
+                    code_enc = EXCLUDED.code_enc,
+                    rotated_at = CURRENT_TIMESTAMP
+            """),
+            {"cid": cid, "ch": code_hash, "ce": code_enc}
+        )
+    res_obj = {"security_code": code, "is_new": True, "created_at": None, "rotated_at": None}
+    _SECURITY_CODE_MEMORY[cid] = res_obj
+    return res_obj
+
+
+def rotate_user_security_code(chat_id: int) -> str:
+    """Regenerates a fresh random 8-digit app security code."""
+    import secrets
+    cid = canonical_chat_id(chat_id)
+    _init_security_vault_table()
+    code = "".join(secrets.choice("0123456789") for _ in range(8))
+    code_hash = _hash_security_secret(cid, code, "app_code")
+    code_enc = _encrypt_vault_secret(code)
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                INSERT INTO user_security_vault (chat_id, code_hash, code_enc, created_at, rotated_at)
+                VALUES (:cid, :ch, :ce, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                ON CONFLICT (chat_id) DO UPDATE
+                SET code_hash = EXCLUDED.code_hash,
+                    code_enc = EXCLUDED.code_enc,
+                    rotated_at = CURRENT_TIMESTAMP
+            """),
+            {"cid": cid, "ch": code_hash, "ce": code_enc}
+        )
+    _SECURITY_CODE_MEMORY[cid] = {"security_code": code, "is_new": False, "created_at": None, "rotated_at": None}
+    bump_user_sync_version(cid, source="security_code_rotated")
+    return code
+
+
+def verify_user_security_code(chat_id: int, entered_code: str) -> bool:
+    """Constant-time verification of the user's 8-digit app security code."""
+    import hmac
+    cid = canonical_chat_id(chat_id)
+    clean = "".join(ch for ch in str(entered_code or "").strip() if ch.isdigit())
+    if len(clean) != 8:
+        return False
+    cached = _SECURITY_CODE_MEMORY.get(cid)
+    if cached and cached.get("security_code"):
+        return hmac.compare_digest(str(cached["security_code"]), clean)
+    _init_security_vault_table()
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT code_hash FROM user_security_vault WHERE chat_id = :cid"),
+                {"cid": cid}
+            ).first()
+            if not row or not row[0]:
+                return False
+            candidate_hash = _hash_security_secret(cid, clean, "app_code")
+            return hmac.compare_digest(str(row[0]), candidate_hash)
+    except Exception:
+        return False
+
+
+def create_security_vault_challenge(chat_id: int) -> Dict[str, Any]:
+    """Generates a random 6-digit one-time unlock pass to view/copy Settings Security Code & Tokens."""
+    import secrets
+    import time as _pytime
+    cid = canonical_chat_id(chat_id)
+    ensure_user_security_code(cid)
+    pass_code = "".join(secrets.choice("0123456789") for _ in range(6))
+    ch_hash = _hash_security_secret(cid, pass_code, "vault_unlock")
+    exp = _pytime.time() + 300.0
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+                UPDATE user_security_vault
+                SET challenge_hash = :ch, challenge_expires_at = :exp, challenge_attempts = 0
+                WHERE chat_id = :cid
+            """),
+            {"ch": ch_hash, "exp": exp, "cid": cid}
+        )
+    return {"pass_code": pass_code, "expires_in": 300}
+
+
+def verify_security_vault_challenge(chat_id: int, entered_pass: str) -> Dict[str, Any]:
+    """Validates one-time unlock pass (or current 8-digit code) to unlock Settings Token Vault."""
+    import hmac
+    import time as _pytime
+    cid = canonical_chat_id(chat_id)
+    clean = str(entered_pass or "").strip()
+    if not clean:
+        return {"ok": False, "reason": "Passcode required"}
+    _init_security_vault_table()
+    with engine.begin() as conn:
+        row = conn.execute(
+            text("SELECT challenge_hash, challenge_expires_at, challenge_attempts FROM user_security_vault WHERE chat_id = :cid"),
+            {"cid": cid}
+        ).first()
+        if not row:
+            return {"ok": False, "reason": "Vault not initialized"}
+        ch_hash, exp, attempts = row[0], float(row[1] or 0), int(row[2] or 0)
+        if attempts >= 5:
+            return {"ok": False, "reason": "Too many attempts. Request a fresh pass."}
+        if ch_hash and exp >= _pytime.time():
+            cand = _hash_security_secret(cid, clean, "vault_unlock")
+            if hmac.compare_digest(str(ch_hash), cand):
+                conn.execute(
+                    text("UPDATE user_security_vault SET challenge_hash = NULL, challenge_expires_at = NULL, challenge_attempts = 0 WHERE chat_id = :cid"),
+                    {"cid": cid}
+                )
+                return {"ok": True}
+        if verify_user_security_code(cid, clean):
+            return {"ok": True}
+        conn.execute(
+            text("UPDATE user_security_vault SET challenge_attempts = challenge_attempts + 1 WHERE chat_id = :cid"),
+            {"cid": cid}
+        )
+    return {"ok": False, "reason": "Invalid verification pass. Check and try again."}
+
+
+def delete_cloudy_memory(chat_id: int, memory_id: int) -> bool:
+    """Deletes a Cloudy memory node scoped cleanly to the owning user."""
+    _init_frontier_sqlite_if_needed()
+    uid = get_internal_user_id(chat_id)
+    try:
+        with engine.begin() as conn:
+            res = conn.execute(
+                text("DELETE FROM memories WHERE id = :mid AND user_id = :uid"),
+                {"mid": int(memory_id), "uid": uid}
+            )
+            deleted = (res.rowcount or 0) > 0
+        if deleted:
+            bump_user_sync_version(chat_id, source="cloudy_delete")
+        return deleted
+    except Exception as exc:
+        logger.warning(f"delete_cloudy_memory error: {exc}")
+        return False

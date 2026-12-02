@@ -153,11 +153,47 @@ def get_user_timeline_spans(
     spans: List[TimelineSpan] = []
     seen_keys = set()
 
+    # Run 1 (Active Ticket), 2 (Facts), and 3 (Items) concurrently on Postgres
+    facts = []
+    range_items = []
+    tkt = None
+    if db.engine.dialect.name == "postgresql":
+        import concurrent.futures as _cf
+        def _load_tkt():
+            from state.active_context import get_active_ticket
+            return get_active_ticket(canon_cid)
+        def _load_facts():
+            return db.get_user_facts(canon_cid, limit=20) or []
+        def _load_items():
+            return db.items_for_date_range(canon_cid, start_window.date(), end_window.date()) or []
+        with _cf.ThreadPoolExecutor(max_workers=3) as tpool:
+            f_tkt = tpool.submit(_load_tkt)
+            f_fac = tpool.submit(_load_facts)
+            f_itm = tpool.submit(_load_items)
+            try: tkt = f_tkt.result()
+            except Exception as exc: logger.warning(f"Error extracting active ticket span: {exc}")
+            try: facts = f_fac.result()
+            except Exception as exc: logger.warning(f"Error parsing booking facts for timeline: {exc}")
+            try: range_items = f_itm.result()
+            except Exception as exc: logger.warning(f"Error fetching items for timeline: {exc}")
+    else:
+        try:
+            from state.active_context import get_active_ticket
+            tkt = get_active_ticket(canon_cid)
+        except Exception as exc:
+            logger.warning(f"Error extracting active ticket span: {exc}")
+        try:
+            facts = db.get_user_facts(canon_cid, limit=20) or []
+        except Exception as exc:
+            logger.warning(f"Error parsing booking facts for timeline: {exc}")
+        try:
+            range_items = db.items_for_date_range(canon_cid, start_window.date(), end_window.date()) or []
+        except Exception as exc:
+            logger.warning(f"Error fetching items for timeline: {exc}")
+
     # 1. Active Travel Ticket in Context
-    try:
-        from state.active_context import get_active_ticket
-        tkt = get_active_ticket(canon_cid)
-        if tkt:
+    if tkt:
+        try:
             t_dt = parse_datetime_flexible(tkt.get("datetime_str"))
             if t_dt and (start_window <= t_dt <= end_window):
                 c_name = tkt.get("carrier") or "Travel Provider"
@@ -180,12 +216,11 @@ def get_user_timeline_spans(
                         is_blocking=True,
                         metadata={"pnr": pnr, "route": route, "carrier": c_name, "source": "active_ticket"}
                     ))
-    except Exception as exc:
-        logger.warning(f"Error extracting active ticket span: {exc}")
+        except Exception as exc:
+            logger.warning(f"Error extracting active ticket span: {exc}")
 
     # 2. Past Facts mentioning Bookings / Tickets
     try:
-        facts = db.get_user_facts(canon_cid, limit=20) or []
         for f in facts:
             f_text = f.get("fact", "")
             if not any(k in f_text.lower() for k in ("booking/ticket:", "ticket:", "pnr:", "route:")):
@@ -223,7 +258,6 @@ def get_user_timeline_spans(
 
     # 3. Database Memory Items (Reminders & Appointments)
     try:
-        range_items = db.items_for_date_range(canon_cid, start_window.date(), end_window.date()) or []
         for it in range_items:
             if isinstance(it, dict):
                 i_title = it.get("title", "")
@@ -379,16 +413,44 @@ def check_timeline_collision(
     return None
 
 
+_TIMELINE_BLOCK_CACHE: Dict[int, Dict[str, Any]] = {}
+
+
+def invalidate_timeline_cache(chat_id: Optional[int] = None) -> None:
+    if chat_id is None:
+        _TIMELINE_BLOCK_CACHE.clear()
+    else:
+        try:
+            cid_can = db.canonical_chat_id(chat_id)
+            for k in list(_TIMELINE_BLOCK_CACHE.keys()):
+                if k == cid_can or (isinstance(k, tuple) and k[0] == cid_can):
+                    _TIMELINE_BLOCK_CACHE.pop(k, None)
+        except Exception:
+            _TIMELINE_BLOCK_CACHE.clear()
+
+
 def format_continuous_timeline_prompt_block(chat_id: int, now_ist: Optional[datetime] = None) -> str:
     """
     Formats a chronological, continuous moving timeline block for runtime prompt injection.
     Eliminates midnight rollover confusion and prevents sycophantic hallucinations.
     """
+    import time as _t
+    canon_cid = db.canonical_chat_id(chat_id)
     now_ist = now_ist or timeutil.now(IST)
+    cache_key = (canon_cid, now_ist.date().isoformat())
+    now_ts = _t.time()
+    if timeutil.get_frozen_clock() is None:
+        cached = _TIMELINE_BLOCK_CACHE.get(cache_key)
+        if cached and (now_ts - cached["ts"] < 45.0):
+            return cached["text"]
+
     spans = get_user_timeline_spans(chat_id, center_dt=now_ist, window_days_back=1, window_days_forward=3)
 
     if not spans:
-        return "No active transit spans or blocking commitments in the 48-hour window (Free schedule)."
+        res_txt = "No active transit spans or blocking commitments in the 48-hour window (Free schedule)."
+        if timeutil.get_frozen_clock() is None:
+            _TIMELINE_BLOCK_CACHE[cache_key] = {"ts": now_ts, "text": res_txt}
+        return res_txt
 
     lines = []
     lines.append("Chronological Continuity (Start -> End):")
@@ -408,5 +470,8 @@ def format_continuous_timeline_prompt_block(chat_id: int, now_ist: Optional[date
         icon = "🚌" if s.kind == "bus" else ("✈️" if s.kind == "flight" else ("🚆" if s.kind == "train" else "🎬" if s.kind == "movie" else "📌"))
         lines.append(f"• {icon} {time_str}: {s.title} {status_tag}")
 
-    return "\n".join(lines)
+    res_txt = "\n".join(lines)
+    if timeutil.get_frozen_clock() is None:
+        _TIMELINE_BLOCK_CACHE[cache_key] = {"ts": now_ts, "text": res_txt}
+    return res_txt
 

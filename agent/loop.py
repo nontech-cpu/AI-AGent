@@ -257,6 +257,18 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     trimmed_text = user_text.strip()
     low_prompt = trimmed_text.lower()
 
+    # Global helper to keep App UI caches & sync_version live across all surfaces
+    def _notify_app_sync(src: str = "chat"):
+        try:
+            db.bump_user_sync_version(chat_id, source=src)
+        except Exception:
+            pass
+        try:
+            import api.v1.endpoints as _ep
+            _ep._invalidate_all_app_caches(chat_id)
+        except Exception:
+            pass
+
     # 1. Direct API Token Pasting Fast-Path (Notion / GitHub)
     if (trimmed_text.startswith("secret_") or trimmed_text.startswith("ntn_")) and len(trimmed_text) > 15:
         import integrations
@@ -345,6 +357,171 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     )
     active_pending = get_pending_action(chat_id)
     is_cross_q = False
+
+    # 2A. 2-Step App Security Code Wipe Flow (Channel: app/web)
+    if active_pending and active_pending.get("action_kind") == "app_wipe_awaiting_code":
+        cancel_words = {"cancel", "no", "nahi", "abort", "stop", "rehne do", "mat karo", "chhoro"}
+        if low_prompt in cancel_words or any(low_prompt.startswith(w + " ") for w in ("cancel", "abort", "mat karo")):
+            cancel_pending_action(chat_id)
+            reply_msg = "Data deletion cancel kar diya gaya hai. Aapka saara data bilkul safe hai."
+            db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+            db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": [],
+                "pending_action": None,
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+
+        m_code = re.search(r"\b(\d{8})\b", trimmed_text)
+        entered_digits = m_code.group(1) if m_code else "".join(ch for ch in trimmed_text if ch.isdigit())
+        if len(entered_digits) == 8 and db.verify_user_security_code(chat_id, entered_digits):
+            save_pending_action(chat_id, "app_wipe_awaiting_confirm", {"code_verified": True})
+            reply_msg = (
+                "✅ **8-Digit Security Code Verified!**\n\n"
+                "Final Confirmation: Kya aap 100% sure hain ki apna **saara data** (Tasks, Reminders, Lists, Cloudy Bubbles, Chat History aur Integrations) permanently delete karna chahte hain?\n\n"
+                "Confirm karne ke liye **`CONFIRM DELETE`** likhein, ya **`cancel`** likhein."
+            )
+            db.log_chat_message(chat_id, "user", "[8-DIGIT SECURITY CODE VERIFIED]", channel=channel)
+            db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": [],
+                "pending_action": {"kind": "app_wipe_awaiting_confirm"},
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+
+        if re.search(r"\b(?:delete|dlt|dlete|wipe|erase)\b", low_prompt):
+            reply_msg = (
+                "🔐 **8-Digit Code Required**: Please apna **8-digit App Security Code** yahan paste karein "
+                "(Settings → Security Vault me Copy button se copy kar sakte hain), ya **`cancel`** likhein."
+            )
+            db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+            db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": [],
+                "pending_action": {"kind": "app_wipe_awaiting_code"},
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+
+        prev_attempts = int((active_pending.get("payload") or {}).get("attempts") or 0) + 1
+        if prev_attempts >= 5:
+            cancel_pending_action(chat_id)
+            reply_msg = "❌ 5 baar galat security code enter hone ki wajah se data deletion abort kar diya gaya hai. Aapka data safe hai."
+            next_pa = None
+        else:
+            save_pending_action(chat_id, "app_wipe_awaiting_code", {"attempts": prev_attempts})
+            reply_msg = (
+                f"⚠️ Galat **8-digit Security Code** ({prev_attempts}/5 attempts).\n"
+                "Settings → Security Vault me unlock karke apna 8-digit code Copy karein aur yahan paste karein, ya **`cancel`** likhein."
+            )
+            next_pa = {"kind": "app_wipe_awaiting_code"}
+        db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+        db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+        return {
+            "reply": reply_msg,
+            "tool_calls_executed": [],
+            "pending_action": next_pa,
+            "is_grounded": True,
+            "violations": [],
+            "latency_ms": int((time.time() - start_ts) * 1000),
+            "tokens_used": 0,
+            "memory_context": {}
+        }
+
+    if active_pending and active_pending.get("action_kind") == "app_wipe_awaiting_confirm":
+        cancel_words = {"cancel", "no", "nahi", "abort", "stop", "rehne do", "mat karo", "chhoro"}
+        confirm_phrases = {"confirm delete", "yes delete", "confirm", "yes", "haan", "haan delete karo", "delete permanently", "yes wipe", "haan bilkul"}
+        if low_prompt in cancel_words:
+            cancel_pending_action(chat_id)
+            reply_msg = "Data deletion cancel kar diya gaya hai. Aapka saara data safe hai."
+            db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+            db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": [],
+                "pending_action": None,
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+        if low_prompt in confirm_phrases or "confirm delete" in low_prompt:
+            from state.pending import complete_pending_action
+            complete_pending_action(active_pending["id"], status="confirmed")
+            db.wipe_all_user_memories(chat_id)
+            db.ensure_user(chat_id)
+            db.ensure_user_security_code(chat_id)
+            _notify_app_sync("app_chat_wipe")
+            reply_msg = (
+                "🗑️ **All Data Permanently Deleted**: Aapki saari memories, Cloudy bubbles, tasks, reminders, smart lists, chat logs aur connected tokens permanently erase kar diye gaye hain."
+            )
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": ["wipe_all_user_memories"],
+                "pending_action": None,
+                "wipe_executed": True,
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+        reply_msg = "Security confirm karne ke liye exact **`CONFIRM DELETE`** likhein, ya abort karne ke liye **`cancel`** likhein."
+        db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+        db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+        return {
+            "reply": reply_msg,
+            "tool_calls_executed": [],
+            "pending_action": {"kind": "app_wipe_awaiting_confirm"},
+            "is_grounded": True,
+            "violations": [],
+            "latency_ms": int((time.time() - start_ts) * 1000),
+            "tokens_used": 0,
+            "memory_context": {}
+        }
+
+    # Explicit App Chat global wipe trigger (works even on typos like 'dlt all my dta' before LLM loop)
+    if channel in ("app", "web") and not active_pending:
+        wipe_trigger_re = re.compile(
+            r"\b(?:delete|dlt|dlete|wipe|erase|clear|remove|uda\s*do|saaf|bhool)\b.*\b(?:all\s+my\s+(?:data|dta|memory|memories)|entire\s+(?:data|memory)|everything|saara\s+data|sab\s+kuch)\b",
+            re.IGNORECASE
+        )
+        if wipe_trigger_re.search(low_prompt):
+            db.ensure_user_security_code(chat_id)
+            save_pending_action(chat_id, "app_wipe_awaiting_code", {"attempts": 0, "channel": channel})
+            reply_msg = (
+                "⚠️ **Security Check: Delete All Data**\n\n"
+                "Aapna **8-digit App Security Code** yahan paste karein taaki hum verification complete kar sakein.\n"
+                "(Settings → Security Vault me Copy button se copy kar sakte hain, ya `cancel` likhein.)"
+            )
+            db.log_chat_message(chat_id, "user", trimmed_text, channel=channel)
+            db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
+            return {
+                "reply": reply_msg,
+                "tool_calls_executed": ["request_master_privacy_wipe"],
+                "pending_action": {"kind": "app_wipe_awaiting_code"},
+                "is_grounded": True,
+                "violations": [],
+                "latency_ms": int((time.time() - start_ts) * 1000),
+                "tokens_used": 0,
+                "memory_context": {}
+            }
+
     if active_pending:
         recent_history = db.get_recent_chat_history(chat_id, limit=4)
         last_asst_msg = None
@@ -444,22 +621,62 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     except Exception:
         pass
 
-    # 4. Context assembly: Ground Truth System Prompt & Chat History
-    mem_ctx = await asyncio.to_thread(assemble_memory_context, chat_id, user_text)
-    pref = db.get_user_preference(chat_id)
+    # 4. Context assembly, system prompt & semantic tool routing (1 concurrent wave)
+    from memory.store import get_conversation_summary, save_conversation_summary, resolve_user_id
+    from agent.prompt import build_runtime_system_prompt
+    from agent.tools import route_tools
+
+    from state.timeline import format_continuous_timeline_prompt_block
+    mem_task = asyncio.create_task(asyncio.to_thread(assemble_memory_context, chat_id, user_text))
+    pref_task = asyncio.create_task(asyncio.to_thread(db.get_user_preference, chat_id))
+    # Pre-warm continuous timeline cache concurrently with mem_task so build_runtime_system_prompt hits 0ms cache
+    timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
+
+    async def _load_uid_and_summary():
+        u = await asyncio.to_thread(resolve_user_id, chat_id)
+        rs = await asyncio.to_thread(get_conversation_summary, u)
+        return u, rs
+
+    context_hint_seed = ""
+    try:
+        from state.active_context import get_active_context
+        act_ctx = get_active_context(chat_id)
+        if act_ctx:
+            ctx_items = [
+                c for c in [
+                    act_ctx.get("connector", ""),
+                    act_ctx.get("topic", ""),
+                    act_ctx.get("focus_topic", ""),
+                    " ".join(act_ctx.get("objects", [])[:5]) if isinstance(act_ctx.get("objects"), list) else "",
+                ] if c
+            ]
+            context_hint_seed = " ".join(ctx_items).strip()
+    except Exception:
+        pass
+
+    async def _build_prompt_after_mem():
+        m, p, _ = await asyncio.gather(mem_task, pref_task, timeline_warm_task)
+        return await build_runtime_system_prompt(chat_id, user_text, custom_system, mem_ctx=m, user_pref=p)
+
+    (
+        mem_ctx,
+        pref,
+        (uid, running_summary),
+        all_turns,
+        system_content,
+        effective_tools,
+    ) = await asyncio.gather(
+        mem_task,
+        pref_task,
+        _load_uid_and_summary(),
+        asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel),
+        _build_prompt_after_mem(),
+        asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed),
+    )
+
     raw_pref_lang = (pref.get("reply_language") or "").strip().lower()
     has_explicit_lang_lock = bool(raw_pref_lang and raw_pref_lang not in ("auto", "none"))
     user_pref_lang = raw_pref_lang or "english"
-
-    from agent.prompt import build_runtime_system_prompt
-    system_content = await build_runtime_system_prompt(chat_id, user_text, custom_system, mem_ctx=mem_ctx)
-
-    # 4.5. Phase 2: Last 8 Turns Conversation History + Running Summary
-    from memory.store import get_conversation_summary, save_conversation_summary, resolve_user_id
-    uid = await asyncio.to_thread(resolve_user_id, chat_id)
-
-    all_turns = await asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel)
-    running_summary = get_conversation_summary(uid)
 
     if len(all_turns) > 6:
         older_turns = all_turns[:-6]
@@ -510,33 +727,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     final_reply = ""
     total_tokens = 0
 
-    # 5. Semantic Context-Aware Tool Suite (Embedding similarity between message and tool descriptions, no hardcoded regex gates)
-    context_hint_parts = []
-    if prior_turns:
-        for pt in reversed(prior_turns):
-            if pt.get("role") == "assistant":
-                a_txt = (pt.get("text") or pt.get("content") or "").strip()
-                if a_txt:
-                    context_hint_parts.append(a_txt[:300])
-                    break
-    try:
-        from state.active_context import get_active_context
-        act_ctx = get_active_context(chat_id)
-        if act_ctx:
-            conn_name = act_ctx.get("connector", "")
-            top_name = act_ctx.get("topic", "")
-            focus_top = act_ctx.get("focus_topic", "")
-            objs = act_ctx.get("objects", [])
-            objs_str = " ".join(objs[:5]) if isinstance(objs, list) else ""
-            ctx_items = [c for c in [conn_name, top_name, focus_top, objs_str] if c]
-            if ctx_items:
-                context_hint_parts.append(" ".join(ctx_items))
-    except Exception:
-        pass
-    context_hint = " ".join(context_hint_parts).strip()
-
-    from agent.tools import route_tools
-    effective_tools = route_tools(user_text, context_text=context_hint)
+    # 5. Semantic Context-Aware Tool Suite already computed concurrently above
 
     MAX_TOOL_ITERATIONS = 6
     current_model = model
@@ -612,24 +803,24 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                 payload["temperature"] = 0.4 if (is_terminal_synthesis or clarify_only_mode) else 0.7
 
             if iteration >= 1:
-                # Brief replenish pause for Groq per-second rate limit bucket
-                await asyncio.sleep(0.7)
+                await asyncio.sleep(0.15)
 
             print("Check 2 (calling LLM):", time.time() - start_ts)
             resp = None
 
-            # Call Unified LLM Adapter (Phase 2)
-            # Never force tool_choice='required' blindly on iteration 0 so the model can freely clarify or chat
+            # Use fast tier for terminal synthesis / clarification; keep primary tier on iteration 0 so reasoning/tool selection stays sharp
+            is_light_turn = bool(is_terminal_synthesis or clarify_only_mode)
             try:
                 llm_resp = await llm_provider.chat(
                     messages=messages,
                     tools=payload.get("tools"),
                     tool_choice=payload.get("tool_choice"),
                     temperature=payload.get("temperature", 0.2),
-                    timeout=30.0,
+                    timeout=(4.5 if is_light_turn else 6.0),
+                    max_retries_per_provider=0,
                     client=client,
                     require_tool_on_fallback=False,
-                    tier=("fast" if (is_terminal_synthesis or clarify_only_mode) else "primary")
+                    tier=("fast" if is_light_turn else "primary")
                 )
             except Exception as llm_err:
                 logger.error(f"Turn iteration {iteration} LLM call failed: {llm_err}")
@@ -793,6 +984,24 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                                     clarify_only_mode = True
 
                 tool_results_list.append(tool_result)
+
+                # Sync app caches & bump sync_version on every successful mutating tool
+                if tool_risk != TOOL_RISK_READ and isinstance(tool_result, dict) and tool_result.get("status") not in ("error", "failed"):
+                    _notify_app_sync(f"tool:{fn_name}")
+
+                # Intercept LLM-routed privacy wipe when invoked from App/Web Chat so 8-digit code gate enforces
+                if fn_name == "request_master_privacy_wipe" and channel in ("app", "web"):
+                    cancel_pending_action(chat_id)
+                    db.set_state(chat_id, None)
+                    db.ensure_user_security_code(chat_id)
+                    save_pending_action(chat_id, "app_wipe_awaiting_code", {"attempts": 0, "channel": channel})
+                    pending_action = {"kind": "app_wipe_awaiting_code"}
+                    final_reply = (
+                        "⚠️ **Security Check: Delete All Data**\n\n"
+                        "Aapna **8-digit App Security Code** yahan paste karein taaki hum verification complete kar sakein.\n"
+                        "(Settings → Security Vault me Copy button se copy kar sakte hain, ya `cancel` likhein.)"
+                    )
+                    break
 
                 # Conflict state capture (preserve pending state for user confirmation, without tool prose short-circuit)
                 if fn_name in ("create_reminder", "update_reminder") and tool_result.get("status") == "conflict_detected":
@@ -1415,8 +1624,8 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     async def _post_turn_persist():
         if not skip_loop_chat_log:
             try:
-                db.log_chat_message(chat_id, "user", user_text, channel)
-                db.log_chat_message(chat_id, "assistant", final_reply, channel)
+                await asyncio.to_thread(db.log_chat_message, chat_id, "user", user_text, channel)
+                await asyncio.to_thread(db.log_chat_message, chat_id, "assistant", final_reply, channel)
             except Exception as log_err:
                 logger.warning(f"Async log chat message error: {log_err}")
 
@@ -1424,7 +1633,8 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
             from connectors.trace import log_turn_trace
             is_suspect = (not is_grounded) or (not is_fake_ok)
             suspect_reason = "; ".join(violations) if violations else None
-            log_turn_trace(
+            await asyncio.to_thread(
+                log_turn_trace,
                 chat_id=delivery_chat_id,
                 message=user_text,
                 tools_called=tool_calls_executed,

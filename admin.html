@@ -1,0 +1,1452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SapticAI — Admin Operations Console</title>
+  <link rel="icon" type="image/png" href="/assets/img/sapticai-logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --bg-elev: #0d1424;
+      --panel: rgba(15, 23, 42, 0.88);
+      --panel-solid: #111a2e;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --primary-soft: rgba(59, 130, 246, 0.14);
+      --emerald: #10b981;
+      --emerald-soft: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-soft: rgba(245, 158, 11, 0.15);
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.15);
+      --indigo: #818cf8;
+      --shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
+      --radius: 14px;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(1000px 520px at 10% -10%, rgba(37, 99, 235, 0.18), transparent 60%),
+        radial-gradient(900px 520px at 95% 0%, rgba(99, 102, 241, 0.14), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .hidden { display: none !important; }
+    .mono { font-family: var(--font-mono); }
+
+    /* Auth Shell */
+    .auth-shell {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+    .auth-card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: var(--shadow);
+    }
+    .auth-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+    .auth-brand img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1px solid var(--border);
+    }
+    .auth-brand-title {
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .auth-brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .auth-heading {
+      margin: 0 0 6px 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .auth-desc {
+      margin: 0 0 22px 0;
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+    .field {
+      margin-bottom: 16px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      letter-spacing: 0.02em;
+    }
+    .input {
+      width: 100%;
+      padding: 10px 13px;
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.22);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 15px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-secondary { background: rgba(148, 163, 184, 0.1); border-color: var(--border); color: var(--text); }
+    .btn-secondary:hover:not(:disabled) { background: rgba(148, 163, 184, 0.18); }
+    .btn-amber { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
+    .btn-amber:hover:not(:disabled) { background: rgba(245, 158, 11, 0.24); }
+    .btn-danger { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5; }
+    .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.25); }
+    .btn-emerald { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; }
+    .btn-emerald:hover:not(:disabled) { background: rgba(16, 185, 129, 0.24); }
+    .btn-full { width: 100%; padding: 11px 16px; font-size: 14px; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+
+    .alert-box {
+      padding: 10px 13px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      border: 1px solid;
+    }
+    .alert-err { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.35); color: #fecaca; }
+    .alert-info { background: var(--primary-soft); border-color: rgba(59, 130, 246, 0.35); color: #bfdbfe; }
+    .alert-ok { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.35); color: #a7f3d0; }
+
+    /* Console Layout */
+    .console-layout {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      min-height: 100vh;
+    }
+    .sidebar {
+      background: rgba(10, 16, 30, 0.92);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+    }
+    .side-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px;
+    }
+    .side-brand img {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+    }
+    .side-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.15s;
+    }
+    .nav-btn:hover { background: rgba(148, 163, 184, 0.08); color: var(--text); }
+    .nav-btn.active {
+      background: var(--primary-soft);
+      border-color: rgba(59, 130, 246, 0.32);
+      color: #93c5fd;
+      font-weight: 600;
+    }
+    .nav-pill {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text-muted);
+    }
+    .nav-pill.warn { background: var(--red-soft); color: #fca5a5; }
+    .side-footer {
+      margin-top: auto;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .admin-chip {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(148, 163, 184, 0.06);
+      border: 1px solid var(--border);
+    }
+    .admin-chip-name { font-weight: 600; font-size: 13px; }
+    .admin-chip-id { font-size: 11.5px; color: var(--text-muted); font-family: var(--font-mono); }
+
+    /* Main Content */
+    .main-area {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 26px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 11, 20, 0.72);
+      backdrop-filter: blur(12px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .topbar-title-wrap h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+    .topbar-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .status-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.1);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      font-size: 12px;
+      color: #6ee7b7;
+      font-family: var(--font-mono);
+    }
+    .status-dot::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    .content-body {
+      padding: 24px 26px 48px;
+      max-width: 1440px;
+      width: 100%;
+    }
+
+    /* Cards & Grids */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .kpi-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .kpi-value {
+      margin-top: 6px;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-family: var(--font-mono);
+    }
+    .kpi-meta {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 20px;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .panel-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .panel-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(2, 6, 23, 0.35);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 11px 13px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      background: rgba(15, 23, 42, 0.85);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 13px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr.clickable { cursor: pointer; transition: background 0.12s; }
+    tbody tr.clickable:hover { background: rgba(59, 130, 246, 0.08); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .badge-ok { background: var(--emerald-soft); border-color: rgba(16, 185, 129, 0.3); color: #6ee7b7; }
+    .badge-warn { background: var(--amber-soft); border-color: rgba(245, 158, 11, 0.3); color: #fcd34d; }
+    .badge-err { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.3); color: #fca5a5; }
+    .badge-blue { background: var(--primary-soft); border-color: rgba(59, 130, 246, 0.3); color: #93c5fd; }
+    .badge-muted { background: rgba(148, 163, 184, 0.12); border-color: var(--border); color: var(--text-muted); }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .toolbar .input {
+      max-width: 340px;
+    }
+
+    /* User Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.68);
+      backdrop-filter: blur(4px);
+      z-index: 60;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .drawer {
+      width: 100%;
+      max-width: 560px;
+      height: 100%;
+      background: #0b1220;
+      border-left: 1px solid var(--border-strong);
+      padding: 22px 24px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      box-shadow: -20px 0 60px rgba(0, 0, 0, 0.6);
+    }
+    .drawer-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .kv-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid var(--border);
+    }
+    .kv-label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; }
+    .kv-val { font-size: 13px; font-weight: 600; margin-top: 2px; word-break: break-word; }
+
+    .toast-wrap {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 90;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 380px;
+    }
+    .toast {
+      padding: 11px 15px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 500;
+      background: #111c33;
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow);
+    }
+    .toast.ok { border-color: rgba(16, 185, 129, 0.5); color: #a7f3d0; }
+    .toast.err { border-color: rgba(239, 68, 68, 0.5); color: #fecaca; }
+
+    @media (max-width: 900px) {
+      .console-layout { grid-template-columns: 1fr; }
+      .sidebar { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      .side-nav { flex-direction: row; flex-wrap: wrap; }
+      .nav-btn { width: auto; }
+      .topbar { padding: 14px 16px; }
+      .content-body { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- AUTH VIEW (First-Time Setup or Admin Login) -->
+  <div id="auth-view" class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <img src="/assets/img/sapticai-logo.png" alt="SapticAI" />
+        <div>
+          <div class="auth-brand-title">SapticAI Admin Console</div>
+          <div class="auth-brand-sub">Production Telemetry, Guardrails &amp; User Operations</div>
+        </div>
+      </div>
+
+      <div id="auth-status-loading" class="alert-box alert-info">Checking admin initialization status...</div>
+      <div id="auth-error" class="alert-box alert-err hidden"></div>
+
+      <!-- First-time setup (shown only when 0 admin accounts exist in DB) -->
+      <form id="setup-form" class="hidden" onsubmit="handleAdminSetup(event)">
+        <h2 class="auth-heading">First-Time Admin Setup</h2>
+        <p class="auth-desc">No admin account exists yet in this database. Create the primary administrator account now.</p>
+        <div class="field">
+          <label for="setup-admin-id">Admin ID</label>
+          <input id="setup-admin-id" class="input" type="text" required minlength="3" maxlength="64" placeholder="e.g. neerav_admin" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="setup-display-name">Display Name</label>
+          <input id="setup-display-name" class="input" type="text" maxlength="80" placeholder="e.g. Neerav Mishra" />
+        </div>
+        <div class="field">
+          <label for="setup-password">Password (min 8 chars)</label>
+          <input id="setup-password" class="input" type="password" required minlength="8" autocomplete="new-password" />
+        </div>
+        <div class="field">
+          <label for="setup-password-confirm">Confirm Password</label>
+          <input id="setup-password-confirm" class="input" type="password" required minlength="8" autocomplete="new-password" />
+        </div>
+        <button id="setup-submit-btn" type="submit" class="btn btn-primary btn-full">Create Admin Account &amp; Enter Console</button>
+      </form>
+
+      <!-- Standard Login -->
+      <form id="login-form" class="hidden" onsubmit="handleAdminLogin(event)">
+        <h2 class="auth-heading">Administrator Sign In</h2>
+        <p class="auth-desc">Authenticate with your SapticAI Admin ID and password.</p>
+        <div class="field">
+          <label for="login-admin-id">Admin ID</label>
+          <input id="login-admin-id" class="input" type="text" required placeholder="Enter admin ID" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" class="input" type="password" required placeholder="Enter password" autocomplete="current-password" />
+        </div>
+        <button id="login-submit-btn" type="submit" class="btn btn-primary btn-full">Sign In</button>
+      </form>
+
+      <div style="margin-top:18px; text-align:center; font-size:12px; color:var(--text-dim);">
+        <a href="/app">&larr; Back to SapticAI Companion Web App</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONSOLE SHELL -->
+  <div id="console-view" class="console-layout hidden">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <img src="/assets/img/sapticai-logo.png" alt="SapticAI" />
+        <div>
+          <div style="font-weight:700; font-size:15px;">SapticAI</div>
+          <div style="font-size:11px; color:var(--text-muted);">Admin Operations</div>
+        </div>
+      </div>
+
+      <nav class="side-nav" aria-label="Admin sections">
+        <button class="nav-btn active" data-tab="overview" onclick="switchTab('overview')">
+          <span>Overview &amp; Telemetry</span>
+          <span class="nav-pill" id="pill-db-ms">--</span>
+        </button>
+        <button class="nav-btn" data-tab="users" onclick="switchTab('users')">
+          <span>Users &amp; Integrations</span>
+          <span class="nav-pill" id="pill-users">0</span>
+        </button>
+        <button class="nav-btn" data-tab="traces" onclick="switchTab('traces')">
+          <span>Turn Traces &amp; Guardrails</span>
+          <span class="nav-pill warn" id="pill-suspect">0</span>
+        </button>
+        <button class="nav-btn" data-tab="feedback" onclick="switchTab('feedback')">
+          <span>Feedback Inbox</span>
+          <span class="nav-pill" id="pill-feedback">0</span>
+        </button>
+        <button class="nav-btn" data-tab="audit" onclick="switchTab('audit')">
+          <span>Audit Log</span>
+          <span class="nav-pill" id="pill-audit">0</span>
+        </button>
+        <button class="nav-btn" data-tab="settings" onclick="switchTab('settings')">
+          <span>Admin Security</span>
+        </button>
+      </nav>
+
+      <div class="side-footer">
+        <div class="admin-chip">
+          <div class="admin-chip-name" id="admin-display-name">Admin</div>
+          <div class="admin-chip-id" id="admin-username-badge">@admin</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <a href="/app" class="btn btn-secondary btn-sm" style="flex:1; text-decoration:none;">Open App</a>
+          <button type="button" class="btn btn-danger btn-sm" style="flex:1;" onclick="adminLogout()">Log Out</button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title-wrap">
+          <h1 id="topbar-title">Overview &amp; Telemetry</h1>
+          <div class="topbar-sub" id="topbar-sub">Real-time database, AI provider, and companion sync health</div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-dot" id="live-status-pill">connecting</span>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="refreshCurrentTab()">Refresh</button>
+        </div>
+      </header>
+
+      <main class="content-body">
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview">
+          <div class="kpi-grid" id="overview-kpis"></div>
+
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Connected Integrations &amp; Channels</h2>
+                  <div class="panel-sub">Verified external OAuth &amp; account links across all users</div>
+                </div>
+              </div>
+              <div id="overview-integrations"></div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">LLM Provider Chain &amp; Cooldowns</h2>
+                  <div class="panel-sub">Active model router order, throttled models, and server controls</div>
+                </div>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" class="btn btn-amber btn-sm" onclick="clearLlmCooldowns()">Clear Cooldowns</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="clearServerCaches()">Clear Caches</button>
+                </div>
+              </div>
+              <div id="overview-llm"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: USERS -->
+        <section id="tab-users" class="hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">User Directory</h2>
+                <div class="panel-sub">Search by @username, name, phone number, or chat_id. Click any row for profile &amp; admin controls.</div>
+              </div>
+            </div>
+            <div class="toolbar">
+              <input id="users-search-input" class="input" type="search" placeholder="Filter users (name, @username, phone, chat_id)..." onkeydown="if(event.key==='Enter') loadUsers()" />
+              <button type="button" class="btn btn-primary btn-sm" onclick="loadUsers()">Search</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('users-search-input').value=''; loadUsers()">Reset</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Identity</th>
+                    <th>Chat ID / Phone</th>
+                    <th>Integrations</th>
+                    <th>Cloud State</th>
+                    <th>Consent</th>
+                    <th>Created</th>
+                  </tr>
+                </thead>
+                <tbody id="users-tbody">
+                  <tr><td colspan="6" style="color:var(--text-muted);">Loading users...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: TRACES -->
+        <section id="tab-traces" class="hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Turn Traces &amp; Guardrail Diagnostics</h2>
+                <div class="panel-sub">Inspect tool executions, fallback hops, latency, token usage, and suspect hallucination alerts</div>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+                <input id="traces-suspect-only" type="checkbox" onchange="loadTraces()" />
+                Suspect guardrail turns only
+              </label>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>User Chat ID</th>
+                    <th>Message &amp; Tools</th>
+                    <th>LLM / Latency</th>
+                    <th>Guardrail Status</th>
+                  </tr>
+                </thead>
+                <tbody id="traces-tbody">
+                  <tr><td colspan="5" style="color:var(--text-muted);">Loading traces...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: FEEDBACK -->
+        <section id="tab-feedback" class="hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">User Feedback Inbox</h2>
+                <div class="panel-sub">Submissions from Companion Web App &amp; mobile clients</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Chat ID</th>
+                    <th>Category</th>
+                    <th>Rating</th>
+                    <th>Platform</th>
+                    <th>Message</th>
+                  </tr>
+                </thead>
+                <tbody id="feedback-tbody">
+                  <tr><td colspan="6" style="color:var(--text-muted);">Loading feedback...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: AUDIT -->
+        <section id="tab-audit" class="hidden">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Admin Audit Log</h2>
+                <div class="panel-sub">Immutable record of logins, consent changes, cache purges, and account actions</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Admin</th>
+                    <th>Action</th>
+                    <th>Target</th>
+                    <th>Details</th>
+                    <th>IP Address</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody">
+                  <tr><td colspan="6" style="color:var(--text-muted);">Loading audit log...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: SETTINGS -->
+        <section id="tab-settings" class="hidden">
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Change Admin Password</h2>
+                  <div class="panel-sub">Uses salted PBKDF2-HMAC-SHA256 verification</div>
+                </div>
+              </div>
+              <form onsubmit="handleChangePassword(event)">
+                <div class="field">
+                  <label for="cur-pw">Current Password</label>
+                  <input id="cur-pw" class="input" type="password" required autocomplete="current-password" />
+                </div>
+                <div class="field">
+                  <label for="new-pw">New Password (min 8 chars)</label>
+                  <input id="new-pw" class="input" type="password" required minlength="8" autocomplete="new-password" />
+                </div>
+                <div class="field">
+                  <label for="new-pw-confirm">Confirm New Password</label>
+                  <input id="new-pw-confirm" class="input" type="password" required minlength="8" autocomplete="new-password" />
+                </div>
+                <button type="submit" class="btn btn-primary">Update Password</button>
+              </form>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Session &amp; Security Info</h2>
+                  <div class="panel-sub">Active token metadata</div>
+                </div>
+              </div>
+              <div id="settings-session-info" class="kv-grid"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- USER DETAIL DRAWER -->
+  <div id="user-drawer-backdrop" class="drawer-backdrop hidden" onclick="if(event.target===this) closeUserDrawer()">
+    <div class="drawer" role="dialog" aria-modal="true" aria-label="User details">
+      <div class="drawer-head">
+        <div>
+          <h2 id="drawer-user-title" style="margin:0; font-size:18px;">User Profile</h2>
+          <div id="drawer-user-sub" class="mono" style="font-size:12px; color:var(--text-muted); margin-top:2px;"></div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="closeUserDrawer()">Close</button>
+      </div>
+      <div id="drawer-user-body">Loading user details...</div>
+    </div>
+  </div>
+
+  <div class="toast-wrap" id="toast-wrap"></div>
+
+  <script>
+    const TOKEN_KEY = 'saptic_admin_token';
+    let adminToken = localStorage.getItem(TOKEN_KEY) || '';
+    let currentAdmin = null;
+    let activeTab = 'overview';
+    let lastOverview = null;
+
+    function esc(val) {
+      if (val === null || val === undefined) return '';
+      return String(val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '—';
+      try {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return String(iso);
+        return d.toLocaleString();
+      } catch {
+        return String(iso);
+      }
+    }
+
+    function showToast(msg, kind = 'ok') {
+      const wrap = document.getElementById('toast-wrap');
+      const el = document.createElement('div');
+      el.className = `toast ${kind === 'err' ? 'err' : 'ok'}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => { el.remove(); }, 4200);
+    }
+
+    function setAuthError(msg) {
+      const box = document.getElementById('auth-error');
+      if (!msg) {
+        box.classList.add('hidden');
+        box.textContent = '';
+      } else {
+        box.textContent = msg;
+        box.classList.remove('hidden');
+      }
+    }
+
+    async function apiFetch(path, opts = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      if (adminToken) {
+        headers['Authorization'] = `Bearer ${adminToken}`;
+      }
+      const res = await fetch(`/api/v1/admin${path}`, {
+        method: opts.method || 'GET',
+        headers,
+        body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      });
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text || res.statusText }; }
+      if (res.status === 401 && !path.startsWith('/auth/login') && !path.startsWith('/auth/setup')) {
+        adminToken = '';
+        localStorage.removeItem(TOKEN_KEY);
+        showAuthScreen();
+        throw new Error(data.detail || 'Session expired. Please sign in again.');
+      }
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    async function bootAdminConsole() {
+      setAuthError('');
+      try {
+        const status = await apiFetch('/auth/status');
+        document.getElementById('auth-status-loading').classList.add('hidden');
+
+        if (!status.initialized) {
+          document.getElementById('setup-form').classList.remove('hidden');
+          document.getElementById('login-form').classList.add('hidden');
+          return;
+        }
+
+        if (adminToken) {
+          try {
+            const me = await apiFetch('/auth/me');
+            enterConsole(me.admin);
+            return;
+          } catch {
+            adminToken = '';
+            localStorage.removeItem(TOKEN_KEY);
+          }
+        }
+        document.getElementById('setup-form').classList.add('hidden');
+        document.getElementById('login-form').classList.remove('hidden');
+      } catch (err) {
+        document.getElementById('auth-status-loading').classList.add('hidden');
+        document.getElementById('login-form').classList.remove('hidden');
+        setAuthError(err.message || 'Unable to contact Admin API.');
+      }
+    }
+
+    function showAuthScreen() {
+      document.getElementById('console-view').classList.add('hidden');
+      document.getElementById('auth-view').classList.remove('hidden');
+      bootAdminConsole();
+    }
+
+    async function handleAdminSetup(e) {
+      e.preventDefault();
+      setAuthError('');
+      const adminId = document.getElementById('setup-admin-id').value.trim();
+      const displayName = document.getElementById('setup-display-name').value.trim();
+      const password = document.getElementById('setup-password').value;
+      const confirm = document.getElementById('setup-password-confirm').value;
+      if (password !== confirm) {
+        setAuthError('Passwords do not match.');
+        return;
+      }
+      const btn = document.getElementById('setup-submit-btn');
+      btn.disabled = true;
+      try {
+        const res = await apiFetch('/auth/setup', {
+          method: 'POST',
+          body: { admin_id: adminId, display_name: displayName, password },
+        });
+        adminToken = res.token;
+        localStorage.setItem(TOKEN_KEY, adminToken);
+        enterConsole(res.admin);
+        showToast('Primary admin account initialized');
+      } catch (err) {
+        setAuthError(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function handleAdminLogin(e) {
+      e.preventDefault();
+      setAuthError('');
+      const adminId = document.getElementById('login-admin-id').value.trim();
+      const password = document.getElementById('login-password').value;
+      const btn = document.getElementById('login-submit-btn');
+      btn.disabled = true;
+      try {
+        const res = await apiFetch('/auth/login', {
+          method: 'POST',
+          body: { admin_id: adminId, password },
+        });
+        adminToken = res.token;
+        localStorage.setItem(TOKEN_KEY, adminToken);
+        document.getElementById('login-password').value = '';
+        enterConsole(res.admin);
+      } catch (err) {
+        setAuthError(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function adminLogout() {
+      adminToken = '';
+      currentAdmin = null;
+      localStorage.removeItem(TOKEN_KEY);
+      showAuthScreen();
+    }
+
+    function enterConsole(admin) {
+      currentAdmin = admin;
+      document.getElementById('auth-view').classList.add('hidden');
+      document.getElementById('console-view').classList.remove('hidden');
+      document.getElementById('admin-display-name').textContent = admin.display_name || admin.username;
+      document.getElementById('admin-username-badge').textContent = `@${admin.username} · ${admin.role || 'superadmin'}`;
+      renderSessionInfo();
+      switchTab('overview');
+    }
+
+    const TAB_META = {
+      overview: ['Overview & Telemetry', 'Real-time database, AI provider, and companion sync health'],
+      users: ['Users & Integrations', 'Search accounts, inspect cloud state, and run administrative controls'],
+      traces: ['Turn Traces & Guardrails', 'Tool execution timelines, LLM latency, and suspect hallucination detection'],
+      feedback: ['Feedback Inbox', 'User ratings and product feedback submitted from Companion apps'],
+      audit: ['Admin Audit Log', 'Immutable trail of administrative actions'],
+      settings: ['Admin Security', 'Rotate administrator credentials and inspect session metadata'],
+    };
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      Object.keys(TAB_META).forEach(k => {
+        const sec = document.getElementById(`tab-${k}`);
+        if (sec) sec.classList.toggle('hidden', k !== tab);
+      });
+      const [title, sub] = TAB_META[tab] || ['Admin', ''];
+      document.getElementById('topbar-title').textContent = title;
+      document.getElementById('topbar-sub').textContent = sub;
+      refreshCurrentTab();
+    }
+
+    function refreshCurrentTab() {
+      if (activeTab === 'overview') return loadOverview();
+      if (activeTab === 'users') return loadUsers();
+      if (activeTab === 'traces') return loadTraces();
+      if (activeTab === 'feedback') return loadFeedback();
+      if (activeTab === 'audit') return loadAudit();
+      if (activeTab === 'settings') return renderSessionInfo();
+    }
+
+    async function loadOverview() {
+      try {
+        const data = await apiFetch('/overview');
+        lastOverview = data;
+        const m = data.metrics || {};
+        document.getElementById('live-status-pill').textContent = `${data.db_dialect || 'db'} · ${data.db_query_ms}ms`;
+        document.getElementById('pill-db-ms').textContent = `${data.db_query_ms}ms`;
+        document.getElementById('pill-users').textContent = m.total_users ?? 0;
+        document.getElementById('pill-suspect').textContent = m.suspect_traces ?? 0;
+        document.getElementById('pill-feedback').textContent = m.feedback_count ?? 0;
+
+        const cards = [
+          ['Total Users', m.total_users ?? 0, 'Registered SapticAI profiles'],
+          ['Active Memories', m.active_memories ?? 0, 'Synced vault notes & facts'],
+          ['Reminders', m.total_reminders ?? 0, 'Scheduled & completed'],
+          ['Tasks', m.total_tasks ?? 0, 'User & workspace tasks'],
+          ['Lists', m.total_lists ?? 0, 'Checklist collections'],
+          ['Chat Messages', m.total_chat_messages ?? 0, 'Persisted dialogue turns'],
+          ['Turn Traces', m.total_traces ?? 0, `Avg latency ${m.avg_turn_latency_ms ?? 0}ms`],
+          ['Suspect Guardrails', m.suspect_traces ?? 0, 'Flagged hallucination risks'],
+          ['Feedback Score', `${m.avg_feedback_rating ?? 0}/5`, `${m.feedback_count ?? 0} total submissions`],
+        ];
+        document.getElementById('overview-kpis').innerHTML = cards.map(([label, val, meta]) => `
+          <div class="kpi-card">
+            <div class="kpi-label">${esc(label)}</div>
+            <div class="kpi-value">${esc(val)}</div>
+            <div class="kpi-meta">${esc(meta)}</div>
+          </div>
+        `).join('');
+
+        const integrations = [
+          ['Google Workspace (Gmail / Calendar)', m.google_connected_users ?? 0],
+          ['Verified Email Accounts', m.verified_email_links ?? 0],
+          ['GitHub OAuth Connections', m.github_connected_users ?? 0],
+          ['Notion Workspace Connections', m.notion_connected_users ?? 0],
+        ];
+        document.getElementById('overview-integrations').innerHTML = `
+          <div class="table-wrap"><table><tbody>
+            ${integrations.map(([name, cnt]) => `
+              <tr>
+                <td>${esc(name)}</td>
+                <td style="text-align:right;" class="mono"><strong>${esc(cnt)}</strong> linked</td>
+              </tr>
+            `).join('')}
+          </tbody></table></div>
+        `;
+
+        const llm = data.llm || {};
+        const providers = llm.providers || [];
+        const modelCooldowns = llm.model_cooldowns || {};
+        const provCooldowns = llm.provider_cooldowns || {};
+        const coolKeys = Object.keys(modelCooldowns).concat(Object.keys(provCooldowns));
+
+        document.getElementById('overview-llm').innerHTML = `
+          <div style="margin-bottom:12px;">
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">Configured Fallback Chain:</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              ${providers.length ? providers.map((p, i) => `<span class="badge badge-blue">#${i + 1} ${esc(p)}</span>`).join('') : '<span class="badge badge-warn">No active LLM keys detected</span>'}
+            </div>
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">Active Cooldowns (${coolKeys.length}):</div>
+          ${coolKeys.length === 0
+            ? '<span class="badge badge-ok">All providers &amp; models healthy (0 cooldowns)</span>'
+            : `<div style="display:flex; gap:8px; flex-wrap:wrap;">
+                ${Object.entries(modelCooldowns).map(([k, v]) => `<span class="badge badge-warn">${esc(k)}: ${esc(v)}s</span>`).join('')}
+                ${Object.entries(provCooldowns).map(([k, v]) => `<span class="badge badge-err">provider:${esc(k)}: ${esc(v)}s</span>`).join('')}
+               </div>`
+          }
+        `;
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function clearLlmCooldowns() {
+      try {
+        const res = await apiFetch('/system/clear-cooldowns', { method: 'POST' });
+        showToast(res.message || 'Cooldowns cleared');
+        loadOverview();
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function clearServerCaches() {
+      try {
+        const res = await apiFetch('/system/clear-caches', { method: 'POST' });
+        showToast(res.message || 'Caches cleared');
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function loadUsers() {
+      const q = document.getElementById('users-search-input').value.trim();
+      const tbody = document.getElementById('users-tbody');
+      try {
+        const data = await apiFetch(`/users?q=${encodeURIComponent(q)}&limit=60`);
+        const users = data.users || [];
+        document.getElementById('pill-users').textContent = data.count ?? users.length;
+        if (!users.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">No matching users found.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = users.map(u => {
+          const ig = u.integrations || {};
+          const badges = [
+            ig.google ? '<span class="badge badge-ok">Google</span>' : '',
+            ig.github ? '<span class="badge badge-blue">GitHub</span>' : '',
+            ig.notion ? '<span class="badge badge-blue">Notion</span>' : '',
+            ig.email ? '<span class="badge badge-muted">Email</span>' : '',
+          ].filter(Boolean).join(' ') || '<span style="color:var(--text-dim);">None</span>';
+          const counts = u.counts || {};
+          return `
+            <tr class="clickable" onclick="openUserDrawer('${esc(u.chat_id)}')">
+              <td>
+                <div style="font-weight:600;">${esc(u.first_name || 'Unnamed')}</div>
+                <div class="mono" style="font-size:11.5px; color:var(--text-muted);">
+                  ${u.username ? '@' + esc(u.username) : 'no-username'} · ${esc(u.public_uid || '')}
+                </div>
+              </td>
+              <td class="mono" style="font-size:12px;">
+                <div>${esc(u.chat_id)}</div>
+                <div style="color:var(--text-muted);">${esc(u.phone_number || '—')}</div>
+              </td>
+              <td><div style="display:flex; gap:5px; flex-wrap:wrap;">${badges}</div></td>
+              <td class="mono" style="font-size:12px;">
+                M:${esc(counts.memories ?? 0)} · T:${esc(counts.tasks ?? 0)} · R:${esc(counts.reminders ?? 0)}
+              </td>
+              <td>
+                ${u.has_consent
+                  ? '<span class="badge badge-ok">Consented</span>'
+                  : '<span class="badge badge-warn">Pending</span>'}
+              </td>
+              <td style="font-size:12px; color:var(--text-muted);">${esc(fmtTime(u.created_at))}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function openUserDrawer(chatId) {
+      const backdrop = document.getElementById('user-drawer-backdrop');
+      const body = document.getElementById('drawer-user-body');
+      document.getElementById('drawer-user-title').textContent = 'Loading User...';
+      document.getElementById('drawer-user-sub').textContent = chatId;
+      body.innerHTML = '<div style="color:var(--text-muted);">Fetching cloud profile...</div>';
+      backdrop.classList.remove('hidden');
+
+      try {
+        const data = await apiFetch(`/users/${encodeURIComponent(chatId)}`);
+        const p = data.profile || {};
+        document.getElementById('drawer-user-title').textContent = p.first_name || p.username || 'User Profile';
+        document.getElementById('drawer-user-sub').textContent = `${p.public_uid || ''} · chat_id=${chatId}`;
+
+        const reminders = data.recent_reminders || [];
+        const tasks = data.recent_tasks || [];
+        const traces = data.recent_traces || [];
+
+        body.innerHTML = `
+          <div class="kv-grid">
+            <div class="kv-item"><div class="kv-label">Username</div><div class="kv-val mono">${p.username ? '@' + esc(p.username) : '—'}</div></div>
+            <div class="kv-item"><div class="kv-label">Phone</div><div class="kv-val mono">${esc(p.phone_number || '—')}</div></div>
+            <div class="kv-item"><div class="kv-label">Language / Persona</div><div class="kv-val">${esc(p.language || 'en')} · ${esc(p.persona || 'default')}</div></div>
+            <div class="kv-item"><div class="kv-label">Consent</div><div class="kv-val">${p.has_consent ? 'Granted' : 'Revoked / Pending'}</div></div>
+          </div>
+
+          <div style="border-top:1px solid var(--border); padding-top:14px;">
+            <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:10px; text-transform:uppercase;">Admin Actions</div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-emerald btn-sm" onclick="runUserAction('${esc(chatId)}', 'grant_consent')">Grant Consent</button>
+              <button type="button" class="btn btn-amber btn-sm" onclick="runUserAction('${esc(chatId)}', 'revoke_consent')">Revoke Consent</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="runUserAction('${esc(chatId)}', 'rotate_security_code')">Rotate Security Code</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="runUserAction('${esc(chatId)}', 'clear_cache')">Clear User Cache</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="wipeUserWithConfirm('${esc(chatId)}')">Wipe User Data</button>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:8px; text-transform:uppercase;">Recent Reminders (${reminders.length})</div>
+            ${reminders.length ? reminders.map(r => `
+              <div style="padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:6px; font-size:12.5px;">
+                <div>${esc(r.message || r.reminder_text || JSON.stringify(r))}</div>
+                <div class="mono" style="font-size:11px; color:var(--text-dim);">${esc(fmtTime(r.remind_at || r.due_at || r.created_at))}</div>
+              </div>
+            `).join('') : '<div style="font-size:12.5px; color:var(--text-dim);">No recent reminders.</div>'}
+          </div>
+
+          <div>
+            <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:8px; text-transform:uppercase;">Recent Tasks (${tasks.length})</div>
+            ${tasks.length ? tasks.map(t => `
+              <div style="padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:6px; font-size:12.5px;">
+                <div>${esc(t.title || t.task || JSON.stringify(t))}</div>
+                <div class="mono" style="font-size:11px; color:var(--text-dim);">${esc(t.status || '')}</div>
+              </div>
+            `).join('') : '<div style="font-size:12.5px; color:var(--text-dim);">No recent tasks.</div>'}
+          </div>
+
+          <div>
+            <div style="font-size:12px; font-weight:600; color:var(--text-muted); margin-bottom:8px; text-transform:uppercase;">Recent Turn Traces (${traces.length})</div>
+            ${traces.length ? traces.map(tr => `
+              <div style="padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:6px; font-size:12px;">
+                <div style="font-weight:500;">${esc(tr.message || '—')}</div>
+                <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:2px;">
+                  ${esc(tr.provider || '')}/${esc(tr.model || '')} · ${esc(tr.latency_ms ?? 0)}ms ${tr.is_suspect ? '· SUSPECT' : ''}
+                </div>
+              </div>
+            `).join('') : '<div style="font-size:12.5px; color:var(--text-dim);">No traces recorded.</div>'}
+          </div>
+        `;
+      } catch (err) {
+        body.innerHTML = `<div class="alert-box alert-err">${esc(err.message)}</div>`;
+      }
+    }
+
+    function closeUserDrawer() {
+      document.getElementById('user-drawer-backdrop').classList.add('hidden');
+    }
+
+    async function runUserAction(chatId, action) {
+      try {
+        const res = await apiFetch(`/users/${encodeURIComponent(chatId)}/action`, {
+          method: 'POST',
+          body: { action, confirm: false },
+        });
+        showToast(res.message || `Action ${action} completed`);
+        openUserDrawer(chatId);
+        loadUsers();
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function wipeUserWithConfirm(chatId) {
+      const typed = window.prompt(`Type DELETE ${chatId} to permanently wipe all data for this user:`);
+      if (typed !== `DELETE ${chatId}`) {
+        showToast('Wipe cancelled', 'err');
+        return;
+      }
+      try {
+        const res = await apiFetch(`/users/${encodeURIComponent(chatId)}/action`, {
+          method: 'POST',
+          body: { action: 'wipe_user_data', confirm: true },
+        });
+        showToast(res.message || 'User data wiped');
+        closeUserDrawer();
+        loadUsers();
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function loadTraces() {
+      const suspectOnly = document.getElementById('traces-suspect-only').checked;
+      const tbody = document.getElementById('traces-tbody');
+      try {
+        const data = await apiFetch(`/traces?limit=60&suspect_only=${suspectOnly ? 'true' : 'false'}`);
+        const rows = data.traces || [];
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);">No traces match current filter.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map(t => `
+          <tr>
+            <td class="mono" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(t.created_at))}</td>
+            <td class="mono" style="font-size:12px;">${esc(t.chat_id)}</td>
+            <td>
+              <div style="max-width:420px; word-break:break-word;">${esc(t.message || '—')}</div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:3px;">Tools: ${esc((t.tools_called || []).join(', ') || 'none')}</div>
+            </td>
+            <td class="mono" style="font-size:12px;">
+              <div>${esc(t.provider || '—')} / ${esc(t.model || '—')}</div>
+              <div style="color:var(--text-muted);">${esc(t.latency_ms ?? 0)}ms · ${esc(t.tokens ?? 0)} tok ${t.fallback_used ? '· fallback' : ''}</div>
+            </td>
+            <td>
+              ${t.is_suspect
+                ? `<span class="badge badge-err">Suspect</span><div style="font-size:11px; color:#fca5a5; margin-top:3px;">${esc(t.suspect_reason || '')}</div>`
+                : '<span class="badge badge-ok">Clean</span>'}
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:#fca5a5;">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function loadFeedback() {
+      const tbody = document.getElementById('feedback-tbody');
+      try {
+        const data = await apiFetch('/feedback?limit=60');
+        const rows = data.feedback || [];
+        document.getElementById('pill-feedback').textContent = data.count ?? rows.length;
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">No feedback submissions yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map(f => `
+          <tr>
+            <td class="mono" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(f.created_at))}</td>
+            <td class="mono" style="font-size:12px;">${esc(f.chat_id || '—')}</td>
+            <td><span class="badge badge-blue">${esc(f.category || 'general')}</span></td>
+            <td class="mono">${esc(f.rating ?? '—')} / 5</td>
+            <td class="mono" style="font-size:12px;">${esc(f.platform || 'web')}</td>
+            <td style="max-width:420px; word-break:break-word;">${esc(f.message || '')}</td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    async function loadAudit() {
+      const tbody = document.getElementById('audit-tbody');
+      try {
+        const data = await apiFetch('/audit?limit=80');
+        const rows = data.logs || [];
+        document.getElementById('pill-audit').textContent = data.count ?? rows.length;
+        if (!rows.length) {
+          tbody.innerHTML = '<tr><td colspan="6" style="color:var(--text-muted);">No audit records yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = rows.map(l => {
+          const detStr = (l.details && typeof l.details === 'object')
+            ? (Object.keys(l.details).length ? JSON.stringify(l.details) : '—')
+            : (l.details || '—');
+          return `
+          <tr>
+            <td class="mono" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(l.created_at))}</td>
+            <td class="mono" style="font-size:12px;">@${esc(l.admin_username)}</td>
+            <td><span class="badge badge-blue">${esc(l.action)}</span></td>
+            <td class="mono" style="font-size:12px;">${esc(l.target || '—')}</td>
+            <td class="mono" style="font-size:11.5px; max-width:360px; word-break:break-word;">${esc(detStr)}</td>
+            <td class="mono" style="font-size:11.5px; color:var(--text-muted);">${esc(l.ip_address || '—')}</td>
+          </tr>
+        `;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:#fca5a5;">${esc(err.message)}</td></tr>`;
+      }
+    }
+
+    function renderSessionInfo() {
+      if (!currentAdmin) return;
+      document.getElementById('settings-session-info').innerHTML = `
+        <div class="kv-item"><div class="kv-label">Admin ID</div><div class="kv-val mono">@${esc(currentAdmin.username)}</div></div>
+        <div class="kv-item"><div class="kv-label">Display Name</div><div class="kv-val">${esc(currentAdmin.display_name || '—')}</div></div>
+        <div class="kv-item"><div class="kv-label">Role</div><div class="kv-val mono">${esc(currentAdmin.role || 'superadmin')}</div></div>
+        <div class="kv-item"><div class="kv-label">DB Dialect</div><div class="kv-val mono">${esc((lastOverview && lastOverview.db_dialect) || 'active')}</div></div>
+      `;
+    }
+
+    async function handleChangePassword(e) {
+      e.preventDefault();
+      const current_password = document.getElementById('cur-pw').value;
+      const new_password = document.getElementById('new-pw').value;
+      const confirm = document.getElementById('new-pw-confirm').value;
+      if (new_password !== confirm) {
+        showToast('New passwords do not match', 'err');
+        return;
+      }
+      try {
+        const res = await apiFetch('/auth/change-password', {
+          method: 'POST',
+          body: { current_password, new_password },
+        });
+        document.getElementById('cur-pw').value = '';
+        document.getElementById('new-pw').value = '';
+        document.getElementById('new-pw-confirm').value = '';
+        showToast(res.message || 'Password updated');
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', bootAdminConsole);
+  </script>
+</body>
+</html>

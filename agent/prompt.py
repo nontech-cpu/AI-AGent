@@ -265,22 +265,89 @@ async def build_runtime_system_prompt(
     chat_id: int,
     user_text: str,
     custom_system: Optional[str] = None,
-    mem_ctx: Optional[Dict[str, Any]] = None
+    mem_ctx: Optional[Dict[str, Any]] = None,
+    user_pref: Optional[Dict[str, Any]] = None
 ) -> str:
     """
     Constructs the SapticAI production prompt by dynamically resolving all 10 context placeholders.
+    Fetches independent DB/context stores concurrently to minimize database round-trip latency.
     """
     if custom_system:
         return custom_system
 
     chat_id = db.canonical_chat_id(chat_id)
-    u_ctx = get_unified_prompt_context(chat_id)
+
+    async def _get_tz():
+        try:
+            from google_services import get_user_calendar_timezone
+            tz = await get_user_calendar_timezone(chat_id)
+            if not tz or tz in ("UTC", "Etc/UTC", "GMT", "Universal"):
+                return "Asia/Kolkata"
+            return tz
+        except Exception:
+            return "Asia/Kolkata"
+
+    async def _get_pending_str():
+        try:
+            from state.pending import get_pending_action
+            p_act = await asyncio.to_thread(get_pending_action, chat_id)
+            if p_act:
+                return f"Awaiting confirmation for '{p_act.get('action_kind', 'action')}': {safe_json_dumps(p_act.get('payload', {}), ensure_ascii=False)}"
+        except Exception:
+            pass
+        return "None"
+
+    async def _get_mem_ctx():
+        if mem_ctx and isinstance(mem_ctx, dict):
+            return mem_ctx.get("formatted_block") or ""
+        try:
+            from memory.retrieval import assemble_memory_context
+            _computed_ctx = await asyncio.wait_for(asyncio.to_thread(assemble_memory_context, chat_id, user_text), timeout=3.5)
+            return _computed_ctx.get("formatted_block") or ""
+        except Exception:
+            return ""
+
+    async def _get_rel_str():
+        try:
+            from services.relationship_service import format_relationships_context
+            return await asyncio.to_thread(format_relationships_context, chat_id)
+        except Exception:
+            return ""
+
+    async def _get_corrections_str():
+        try:
+            return await asyncio.to_thread(db.format_user_corrections, chat_id)
+        except Exception:
+            return ""
+
+    async def _get_pref():
+        if user_pref is not None:
+            return user_pref
+        return await asyncio.to_thread(db.get_user_preference, chat_id)
+
+    (
+        u_ctx,
+        user_tz_str,
+        pending_str,
+        memory_block,
+        rel_str,
+        active_ctx_str,
+        corrections_str,
+        episodic_ctx_str,
+        pref
+    ) = await asyncio.gather(
+        asyncio.to_thread(get_unified_prompt_context, chat_id),
+        _get_tz(),
+        _get_pending_str(),
+        _get_mem_ctx(),
+        _get_rel_str(),
+        asyncio.to_thread(format_active_context, chat_id),
+        _get_corrections_str(),
+        asyncio.to_thread(format_episodic_context, chat_id),
+        _get_pref(),
+    )
 
     try:
-        from google_services import get_user_calendar_timezone
-        user_tz_str = await get_user_calendar_timezone(chat_id)
-        if not user_tz_str or user_tz_str in ("UTC", "Etc/UTC", "GMT", "Universal"):
-            user_tz_str = "Asia/Kolkata"
         from zoneinfo import ZoneInfo
         u_tz = ZoneInfo(user_tz_str)
     except Exception:
@@ -337,37 +404,8 @@ async def build_runtime_system_prompt(
     tomorrow_sched = u_ctx["tomorrow_sched"]
     lists_str = u_ctx["lists_str"]
 
-
-    # 3. Pending Actions
-    pending_str = "None"
-    try:
-        from state.pending import get_pending_action
-        p_act = get_pending_action(chat_id)
-        if p_act:
-            pending_str = f"Awaiting confirmation for '{p_act.get('action_kind', 'action')}': {safe_json_dumps(p_act.get('payload', {}), ensure_ascii=False)}"
-    except Exception:
-        pass
-
-    # 4. Context Memory Block (Phase 3 Single Source of Truth)
-    memory_block = ""
-    if mem_ctx and isinstance(mem_ctx, dict):
-        memory_block = mem_ctx.get("formatted_block") or ""
-    else:
-        try:
-            from memory.retrieval import assemble_memory_context
-            _computed_ctx = await asyncio.wait_for(asyncio.to_thread(assemble_memory_context, chat_id, user_text), timeout=2.5)
-            memory_block = _computed_ctx.get("formatted_block") or ""
-        except Exception:
-            memory_block = ""
-
-    # Contextual People CRM / Relationship Knowledge Graph
-    try:
-        from services.relationship_service import format_relationships_context
-        rel_str = format_relationships_context(chat_id)
-        if rel_str:
-            memory_block = f"{memory_block}\n\n[Mapped People & Kinship CRM]:\n{rel_str}".strip() if memory_block else f"[Mapped People & Kinship CRM]:\n{rel_str}"
-    except Exception:
-        pass
+    if rel_str:
+        memory_block = f"{memory_block}\n\n[Mapped People & Kinship CRM]:\n{rel_str}".strip() if memory_block else f"[Mapped People & Kinship CRM]:\n{rel_str}"
 
     if not memory_block:
         memory_block = "No permanent profile or memories recorded yet."
@@ -430,28 +468,33 @@ async def build_runtime_system_prompt(
         tm_line += "No meetings or reminders scheduled (Free)."
     schedule_parts.append(tm_line)
 
-    # Continuous 4D Timeline & Transit Spans (Prevents midnight rollover blindspots)
-    try:
-        from state.timeline import format_continuous_timeline_prompt_block
-        timeline_str = format_continuous_timeline_prompt_block(chat_id, now_user)
-        if timeline_str:
-            schedule_parts.append(f"\n[Active 4D Reality Timeline & Transit Spans]:\n{timeline_str}")
-    except Exception as tl_e:
-        logger.warning(f"Error formatting timeline prompt block: {tl_e}")
+    # Continuous 4D Timeline & Transit Spans + Morning Check concurrently
+    async def _get_timeline():
+        try:
+            from state.timeline import format_continuous_timeline_prompt_block
+            return await asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id, now_user)
+        except Exception as tl_e:
+            logger.warning(f"Error formatting timeline prompt block: {tl_e}")
+            return ""
+
+    today_str = now_user.strftime("%Y-%m-%d")
+    is_morning_window = (4 <= now_user.hour < 12)
+    async def _get_morning_sent():
+        if not is_morning_window:
+            return True
+        return await asyncio.to_thread(db.is_morning_briefing_sent, chat_id, today_str)
+
+    timeline_str, briefing_already_sent = await asyncio.gather(_get_timeline(), _get_morning_sent())
+    if timeline_str:
+        schedule_parts.append(f"\n[Active 4D Reality Timeline & Transit Spans]:\n{timeline_str}")
 
     schedule_block = "\n".join(schedule_parts)
 
     # 8. Keep tool catalog reference lightweight (schemas are passed natively via `tools`)
     available_tools_str = "session-registered tools"
 
-    # 9. Active Context
-    active_ctx_str = format_active_context(chat_id)
-
     # 10. First Morning Interaction of the Day
     now_ist = now_user
-    today_str = now_user.strftime("%Y-%m-%d")
-    is_morning_window = (4 <= now_user.hour < 12)
-    briefing_already_sent = db.is_morning_briefing_sent(chat_id, today_str)
 
     if is_morning_window and not briefing_already_sent:
         morning_mandate = (
@@ -481,10 +524,6 @@ async def build_runtime_system_prompt(
     prompt = prompt.replace("{PENDING_ACTIONS}", pending_str)
     prompt = prompt.replace("{USER_RULES}", rules_str)
     prompt = prompt.replace("{CONVERSATION_SUMMARY}", conv_summary)
-    try:
-        corrections_str = db.format_user_corrections(chat_id)
-    except Exception:
-        corrections_str = ""
     if corrections_str and corrections_str.strip():
         corrections_directive = (
             f"\n### 🧠 CRITICAL USER CORRECTIONS & PERMANENT LEARNED RULES (MANDATORY OVERRIDE)\n"
@@ -501,12 +540,10 @@ async def build_runtime_system_prompt(
     prompt = prompt.replace("{LISTS_BLOCK}", lists_str)
     prompt = prompt.replace("{SCHEDULE_CONTEXT_BLOCK}", schedule_block)
     prompt = prompt.replace("{AVAILABLE_TOOLS}", available_tools_str)
-    episodic_ctx_str = format_episodic_context(chat_id)
     prompt = prompt.replace("{EPISODIC_CONTEXT}", episodic_ctx_str)
     prompt = prompt.replace("{ACTIVE_CONTEXT}", active_ctx_str)
     prompt = prompt.replace("{MORNING_INTERACTION_MANDATE}", morning_mandate)
 
-    pref = db.get_user_preference(chat_id)
     raw_lang = (pref.get("reply_language") or "").strip().lower()
     tone = pref.get("tone") or "concise"
 
@@ -527,6 +564,11 @@ async def build_runtime_system_prompt(
 def invalidate_prompt_schedule_cache(chat_id=None):
     """Instantly busts prompt schedule cache so the bot's next turn sees newly created/deleted items immediately."""
     global _UNIFIED_PROMPT_CACHE
+    try:
+        from state.timeline import invalidate_timeline_cache
+        invalidate_timeline_cache(chat_id)
+    except Exception:
+        pass
     if chat_id is None:
         _UNIFIED_PROMPT_CACHE.clear()
         if hasattr(build_runtime_system_prompt, "_sched_cache"):

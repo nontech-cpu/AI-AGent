@@ -6,6 +6,7 @@ Write actions implement the Two-Phase Confirmation Gate (return needs_confirmati
 import os
 import re
 import json
+import asyncio
 import logging
 from typing import Any, Optional, List, Dict
 from datetime import datetime, date, time as dtime, timedelta
@@ -4697,20 +4698,22 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "message": msg
                 }
 
-            # If general summary requested, query all
-            summary = db.get_user_integrations_summary(chat_id)
-            google_conn = False
-            google_email = None
-            try:
-                from main import get_valid_google_connection_by_chat_id
-                is_g_conn, g_email = await get_valid_google_connection_by_chat_id(chat_id)
-                google_conn = bool(is_g_conn)
-                if google_conn and g_email:
-                    google_email = g_email if isinstance(g_email, str) else g_email.get("google_email")
-            except Exception:
-                pass
+            # If general summary requested, query all concurrently
+            async def _chk_google():
+                try:
+                    from main import get_valid_google_connection_by_chat_id
+                    is_g_conn, g_email = await get_valid_google_connection_by_chat_id(chat_id)
+                    em = (g_email if isinstance(g_email, str) else g_email.get("google_email")) if (is_g_conn and g_email) else None
+                    return bool(is_g_conn), em
+                except Exception:
+                    return False, None
 
-            gh_row = db.get_user_integration(chat_id, "github")
+            summary, (google_conn, google_email), gh_row, notion_row = await asyncio.gather(
+                asyncio.to_thread(db.get_user_integrations_summary, chat_id),
+                _chk_google(),
+                asyncio.to_thread(db.get_user_integration, chat_id, "github"),
+                asyncio.to_thread(db.get_user_integration, chat_id, "notion"),
+            )
             gh_username = None
             if gh_row:
                 try:
@@ -4719,7 +4722,6 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 except Exception:
                     pass
 
-            notion_row = db.get_user_integration(chat_id, "notion")
             notion_ws = None
             if notion_row:
                 try:

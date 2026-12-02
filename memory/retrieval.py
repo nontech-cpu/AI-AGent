@@ -27,7 +27,7 @@ from memory.store import (
 logger = logging.getLogger("memory.retrieval")
 
 _MEM_CTX_CACHE: Dict[tuple, Dict[str, Any]] = {}
-RETRIEVAL_TIMEOUT_SECONDS = 10.0
+RETRIEVAL_TIMEOUT_SECONDS = 7.0
 
 
 def sanitize_memory_content(text_val: Optional[str]) -> str:
@@ -108,10 +108,15 @@ def _execute_retrieval(chat_id: int, user_text: str) -> Dict[str, Any]:
     def _fetch_entities() -> List[Dict[str, Any]]:
         entities_out = []
         seen_ids = set()
-        for cand in candidates:
-            if len(cand) < 2:
-                continue
-            ent = find_entity(user_id, cand, threshold=0.28)
+        uniq_cands = [c for c in dict.fromkeys(candidates) if len(c) >= 2][:4]
+        if db.engine.dialect.name == "postgresql" and len(uniq_cands) > 1:
+            import concurrent.futures as _cf
+            with _cf.ThreadPoolExecutor(max_workers=len(uniq_cands)) as epool:
+                found_list = list(epool.map(lambda c: find_entity(user_id, c, threshold=0.28), uniq_cands))
+        else:
+            found_list = [find_entity(user_id, c, threshold=0.28) for c in uniq_cands]
+
+        for ent in found_list:
             if ent and ent["id"] not in seen_ids:
                 seen_ids.add(ent["id"])
                 ent["commitments"] = get_commitments_for_user(user_id, entity_id=ent["id"])

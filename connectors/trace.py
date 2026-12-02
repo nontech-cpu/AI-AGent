@@ -131,6 +131,9 @@ def init_trace_tables():
 # Initialize on module import
 init_trace_tables()
 
+_TRACE_PG_COLS: Optional[Dict[str, str]] = None
+
+
 def log_turn_trace(
     chat_id: int,
     message: str,
@@ -154,6 +157,7 @@ def log_turn_trace(
     memory_status: str = "ok"
 ) -> str:
     """Logs a clean, redacted turn trace to DB with comprehensive telemetry."""
+    global _TRACE_PG_COLS
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     clean_msg = redact_secrets(message)
     clean_tools = redact_secrets(tools_called)
@@ -162,49 +166,58 @@ def log_turn_trace(
 
     try:
         is_pg = db.engine.dialect.name == "postgresql"
+        if is_pg and _TRACE_PG_COLS is None:
+            try:
+                with db.engine.connect() as chk_c:
+                    rows = chk_c.execute(
+                        text("SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'turn_traces'")
+                    ).fetchall()
+                    _TRACE_PG_COLS = {str(r[0]).lower(): str(r[1]).lower() for r in rows}
+            except Exception:
+                _TRACE_PG_COLS = {}
         with db.engine.begin() as conn:
             if is_pg:
-                conn.execute(
-                    text("""
-                        INSERT INTO turn_traces (
-                            trace_id, chat_id, message, detected_connector,
-                            tools_called, tool_results, guard_results,
-                            latency_ms, tokens, reply_path, is_suspect, suspect_reason, created_at,
-                            provider, model, fallback_used, fallback_reason,
-                            llm_calls, prompt_tokens, completion_tokens, error_type, memory_status
-                        ) VALUES (
-                            :tid, :cid, :msg, :conn,
-                            CAST(:tc AS jsonb), CAST(:tr AS jsonb), CAST(:gr AS jsonb),
-                            :lat, :tok, :rp, :susp, :sreason, :cat,
-                            :prov, :mod, :fb_used, :fb_reason,
-                            :llm_c, :p_tok, :c_tok, :err_t, :mem_s
-                        )
-                    """),
-                    {
-                        "tid": trace_id,
-                        "cid": chat_id,
-                        "msg": clean_msg,
-                        "conn": detected_connector,
-                        "tc": safe_json_dumps(clean_tools),
-                        "tr": safe_json_dumps(clean_results),
-                        "gr": safe_json_dumps(clean_guards),
-                        "lat": latency_ms,
-                        "tok": tokens,
-                        "rp": reply_path,
-                        "susp": is_suspect,
-                        "sreason": suspect_reason,
-                        "cat": timeutil.now(IST),
-                        "prov": provider,
-                        "mod": model,
-                        "fb_used": fallback_used,
-                        "fb_reason": fallback_reason,
-                        "llm_c": llm_calls,
-                        "p_tok": prompt_tokens,
-                        "c_tok": completion_tokens,
-                        "err_t": error_type,
-                        "mem_s": memory_status
-                    }
-                )
+                cols_avail = _TRACE_PG_COLS or {}
+                pg_candidates = [
+                    ("trace_id", ":tid", trace_id),
+                    ("chat_id", ":cid", chat_id),
+                    ("message", ":msg", clean_msg),
+                    ("detected_connector", ":conn", detected_connector),
+                    ("tools_called", "CAST(:tc AS jsonb)", safe_json_dumps(clean_tools)),
+                    ("tool_results", "CAST(:tr AS jsonb)", safe_json_dumps(clean_results)),
+                    ("guard_results", "CAST(:gr AS jsonb)", safe_json_dumps(clean_guards)),
+                    ("latency_ms", ":lat", latency_ms),
+                    ("duration_ms", ":dur", latency_ms),
+                    ("tokens", ":tok", tokens),
+                    ("total_tokens", ":ttok", tokens),
+                    ("reply_path", ":rp", reply_path),
+                    ("is_suspect", ":susp", is_suspect),
+                    ("suspect_reason", ":sreason", suspect_reason),
+                    ("created_at", ":cat", timeutil.now(IST)),
+                    ("provider", ":prov", provider),
+                    ("model", ":mod", model),
+                    ("fallback_used", ":fb_used", fallback_used),
+                    ("fallback_reason", ":fb_reason", fallback_reason),
+                    ("llm_calls", ":llm_c", llm_calls),
+                    ("prompt_tokens", ":p_tok", prompt_tokens),
+                    ("completion_tokens", ":c_tok", completion_tokens),
+                    ("error_type", ":err_t", error_type),
+                    ("memory_status", ":mem_s", memory_status),
+                ]
+                chosen = []
+                for c, expr, val in pg_candidates:
+                    if cols_avail and c not in cols_avail:
+                        continue
+                    # Adapt if Neon legacy column is jsonb while candidate is scalar (e.g., llm_calls)
+                    if cols_avail.get(c) == "jsonb" and "jsonb" not in expr:
+                        pname = expr.lstrip(":")
+                        expr = f"CAST(:{pname} AS jsonb)"
+                        val = safe_json_dumps(val if val is not None else 0)
+                    chosen.append((c, expr, val))
+                col_sql = ", ".join(c for c, _, _ in chosen)
+                val_sql = ", ".join(expr for _, expr, _ in chosen)
+                params = {expr.split(":")[1].split(" ")[0].rstrip(")"): val for _, expr, val in chosen}
+                conn.execute(text(f"INSERT INTO turn_traces ({col_sql}) VALUES ({val_sql})"), params)
             else:
                 conn.execute(
                     text("""

@@ -14,6 +14,7 @@ from timing import IST
 import core.timeutil as timeutil
 
 logger = logging.getLogger("saptic_relationship")
+_REL_CACHE: Dict[int, Dict[str, Any]] = {}
 
 COMMON_RELATIONSHIP_ALIASES = {
     "father": ["father", "papa", "pitaji", "dad", "daddy", "bapuji"],
@@ -114,6 +115,7 @@ def add_or_update_relationship(
                 )
                 rid = res.scalar()
 
+        _REL_CACHE.pop(uid, None)
         return {
             "status": "success",
             "relationship_id": rid,
@@ -128,7 +130,12 @@ def add_or_update_relationship(
 
 def get_user_relationships(user_id_or_chat_id: int) -> List[Dict[str, Any]]:
     """Retrieve all mapped relationships for a user."""
+    import time as _t
     uid = _resolve_uid(user_id_or_chat_id)
+    now_ts = _t.time()
+    cached = _REL_CACHE.get(uid)
+    if cached and (now_ts - cached["ts"] < 60.0):
+        return cached["data"]
     try:
         with db.engine.connect() as conn:
             rows = conn.execute(
@@ -140,7 +147,9 @@ def get_user_relationships(user_id_or_chat_id: int) -> List[Dict[str, Any]]:
                 """),
                 {"uid": uid}
             ).mappings().all()
-            return [dict(r) for r in rows]
+            out = [dict(r) for r in rows]
+            _REL_CACHE[uid] = {"ts": now_ts, "data": out}
+            return out
     except Exception as exc:
         logger.error(f"get_user_relationships error: {exc}")
         return []

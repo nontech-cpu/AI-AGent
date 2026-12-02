@@ -42,6 +42,7 @@
               <line x1="4" y1="17" x2="20" y2="17"/>
             </svg>
           </button>
+          <a href="app-ui.html" class="btn btn-secondary nav-cta">Open App</a>
           <a href="https://t.me/PeculiarAIBOT?start=website_chat" target="_blank" class="btn btn-primary nav-cta">Open Telegram</a>
         </div>
       </div>
@@ -61,6 +62,22 @@
           <p class="auth-subtitle">
             Choose how you want to connect. Link your workspace tools below and open Telegram to talk with SapticAI — your conversation continues in the messaging app, not on this website.
           </p>
+        </div>
+
+        <!-- Security Code Issued Banner (shown once right after login, stored in Settings Vault) -->
+        <div id="security-code-banner" class="alert-box alert-success" style="display: none; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 20px; margin-bottom: 24px;">
+          <div style="display: flex; align-items: flex-start; gap: 10px; flex: 1; min-width: 240px;">
+            <span class="alert-icon" style="margin-top: 2px;">🔐</span>
+            <div>
+              <strong style="display: block; font-size: 14.5px; color: var(--text-main); margin-bottom: 2px;">Your 8-Digit App Security Code</strong>
+              <div style="font-size: 13px; color: var(--text-secondary);">Saved in <strong>Settings → Security Vault</strong>. Used for token access &amp; permanent data deletion checks.</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+            <code id="login-security-code-value" style="font-size: 17px; font-weight: 700; letter-spacing: 0.14em; padding: 7px 14px; border-radius: 10px; background: rgba(255,255,255,0.85); color: #0F172A; border: 1px solid rgba(15,23,42,0.12);">••••••••</code>
+            <button type="button" id="copy-login-security-code-btn" class="btn btn-secondary btn-sm">Copy Code</button>
+            <a href="app-ui.html" class="btn btn-primary btn-sm" style="white-space: nowrap;">Open SapticAI App →</a>
+          </div>
         </div>
 
         <!-- Session Expired / Re-verify Banner (Auto-revealed when verification session is missing or expired) -->
@@ -1231,6 +1248,27 @@
         showGithubAlert(err.message || 'Failed to disconnect GitHub.', 'error');
       }
     });
+
+    // Reveal login-issued 8-digit App Security Code banner if present in sessionStorage
+    (function initLoginSecurityCodeBanner() {
+      try {
+        const issuedCode = sessionStorage.getItem('saptic_login_security_code_preview');
+        const banner = document.getElementById('security-code-banner');
+        const valEl = document.getElementById('login-security-code-value');
+        const copyBtn = document.getElementById('copy-login-security-code-btn');
+        if (issuedCode && banner && valEl) {
+          valEl.textContent = issuedCode;
+          banner.style.display = 'flex';
+          copyBtn?.addEventListener('click', async () => {
+            try {
+              await navigator.clipboard.writeText(issuedCode);
+              copyBtn.textContent = 'Copied!';
+              setTimeout(() => { copyBtn.textContent = 'Copy Code'; }, 1800);
+            } catch (_) {}
+          });
+        }
+      } catch (_) {}
+    })();
   </script>
 </body>
 

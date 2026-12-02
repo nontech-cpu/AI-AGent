@@ -98,15 +98,16 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.removeItem(window.CONFIG?.STORAGE_KEYS?.IS_VERIFIED);
       }
 
+      const inlineSpinner = '<span style="display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:999px;vertical-align:middle;margin-right:7px;animation:spin 0.65s linear infinite;"></span>';
       let serverTimer = setTimeout(() => {
         if (sendCodeBtn && sendCodeBtn.disabled) {
-          sendCodeBtn.innerHTML = 'Connecting to secure server... (please wait)';
+          sendCodeBtn.innerHTML = inlineSpinner + 'Connecting to secure server... (please wait)';
         }
       }, 3000);
 
       try {
         sendCodeBtn.disabled = true;
-        sendCodeBtn.innerHTML = 'Connecting to Telegram...';
+        sendCodeBtn.innerHTML = inlineSpinner + 'Connecting to Telegram...';
 
         const result = await window.api.startVerification(fullPhoneNumber);
         currentVerificationId = result.verification_id;
@@ -166,17 +167,29 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      const verifySpinner = '<span style="display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-top-color:transparent;border-radius:999px;vertical-align:middle;margin-right:7px;animation:spin 0.65s linear infinite;"></span>';
       try {
         verifyCodeBtn.disabled = true;
-        verifyCodeBtn.innerHTML = 'Verifying Code...';
+        verifyCodeBtn.innerHTML = verifySpinner + 'Verifying Code &amp; Issuing Key...';
 
         const result = await window.api.verifyOtp(currentVerificationId, otp);
 
         if (result && (result.verified === true || result.status === 'success')) {
           localStorage.setItem(window.CONFIG.STORAGE_KEYS.IS_VERIFIED, 'true');
-          showAlert('Verification successful. Taking you to the next step...', 'success');
+          if (result.chat_id) {
+            localStorage.setItem('saptic_chat_id', String(result.chat_id));
+          }
+          if (result.app_token || currentVerificationId) {
+            localStorage.setItem('saptic_app_token', String(result.app_token || currentVerificationId));
+          }
+          if (result.security_code) {
+            try {
+              sessionStorage.setItem('saptic_login_security_code_preview', String(result.security_code));
+            } catch (_) {}
+          }
+          showAlert('Verification successful! Your 8-digit App Security Code is ready.', 'success');
           
-          // Proceed to Page 3: connect.html (One last step. Start the chat.)
+          // Proceed to Page 3: connect.html (Integrations + Launch SapticAI App)
           setTimeout(() => {
             window.location.href = 'connect.html';
           }, 800);

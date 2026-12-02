@@ -51,7 +51,7 @@ def fetch_unseen(mark_seen=True):
         return []
 
     results = []
-    imap = imaplib.IMAP4_SSL("imap.gmail.com")
+    imap = imaplib.IMAP4_SSL("imap.gmail.com", timeout=10)
     try:
         imap.login(user, password)
         imap.select("INBOX")

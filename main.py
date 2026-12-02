@@ -4268,6 +4268,7 @@ async def run_startup_catchup_pass():
 
 
 async def reminder_loop():
+    await asyncio.sleep(3)
     while True:
         try:
             await run_reminders(worker_id=f"worker_loop_{os.getpid()}")
@@ -4279,7 +4280,7 @@ async def reminder_loop():
 async def run_commitment_nudges():
     try:
         from memory.store import get_commitments_due_for_nudge, update_commitment_status
-        due_items = get_commitments_due_for_nudge()
+        due_items = await asyncio.to_thread(get_commitments_due_for_nudge)
         for item in due_items:
             cid = item["id"]
             chat_id = item["chat_id"]
@@ -4297,7 +4298,8 @@ async def run_commitment_nudges():
             except Exception as e:
                 print(f"Error sending commitment nudge {cid} to {chat_id}:", e)
 
-            update_commitment_status(
+            await asyncio.to_thread(
+                update_commitment_status,
                 commitment_id=cid,
                 user_id=item["user_id"],
                 status="nudged" if nudge_cnt >= max_cnt else "pending",
@@ -4308,6 +4310,7 @@ async def run_commitment_nudges():
 
 
 async def commitment_nudge_loop():
+    await asyncio.sleep(6)
     while True:
         try:
             await run_commitment_nudges()
@@ -4329,8 +4332,7 @@ async def lifespan(app):
     from morning_briefing import morning_briefing_loop
     from heartbeat import heartbeat_loop
 
-    async def _warmup():
-        # 1. DB ping & migrations
+    def _sync_db_warmup():
         try:
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1")).fetchall()
@@ -4344,15 +4346,25 @@ async def lifespan(app):
         except Exception as db_ping_err:
             logging.getLogger("uvicorn").warning(f"Startup DB ping notice: {db_ping_err}")
 
-        # 2. Memory context & runtime prompt warmup
+    async def _warmup():
+        await asyncio.sleep(0.5)
+        # 1. DB ping & migrations off event loop
+        await asyncio.to_thread(_sync_db_warmup)
+
+        # 2. Memory context, tool embeddings & runtime prompt warmup concurrently off event loop
         try:
             from memory.retrieval import assemble_memory_context
             from agent.prompt import build_runtime_system_prompt
+            from agent.tools import _warm_tool_group_embeddings
+            await asyncio.to_thread(_warm_tool_group_embeddings)
             for cid in (1758056012, 1234828592):
-                m_ctx = assemble_memory_context(cid, "ping")
+                m_ctx = await asyncio.to_thread(assemble_memory_context, cid, "ping")
                 await build_runtime_system_prompt(cid, "ping", mem_ctx=m_ctx)
         except Exception as prompt_err:
             logging.getLogger("uvicorn").warning(f"Startup prompt warmup notice: {prompt_err}")
+
+        # Let initial user HTTP requests settle cleanly before heavy background catch-ups
+        await asyncio.sleep(10.0)
 
         # 3. Immediate catch-up pass on startup for any missed reminders during sleep/reboot
         try:
@@ -4604,7 +4616,13 @@ async def _send_otp_bot_message(chat_id, message):
             raise RuntimeError("Telegram OTP bot sendMessage failed")
 
 
-app = FastAPI(lifespan=lifespan)
+_enable_api_docs = os.getenv("ENABLE_API_DOCS", "").strip().lower() in {"1", "true", "yes"}
+app = FastAPI(
+    lifespan=lifespan,
+    docs_url="/docs" if _enable_api_docs else None,
+    redoc_url="/redoc" if _enable_api_docs else None,
+    openapi_url="/openapi.json" if _enable_api_docs else None,
+)
 
 # CORS: allow the local frontend and the configured production/testing origins.
 _allowed_origins = [
@@ -4628,7 +4646,7 @@ if _allowed_origins_env:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
-    allow_origin_regex=r"^https://[a-zA-Z0-9-]+\.netlify\.app$",
+    allow_origin_regex=r"^(https://[a-zA-Z0-9-]+\.(netlify\.app|github\.io|vercel\.app|onrender\.com)|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -4653,11 +4671,18 @@ async def add_security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)"
+    if request.headers.get("x-forwarded-proto", "").lower() == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    if request.url.path.startswith("/api/v1/admin") or request.url.path.startswith("/api/v1/security"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
 @app.post("/web/verification/start")
 async def web_verification_start(request: Request):
+    from core.security import otp_start_limiter, get_client_ip
+    otp_start_limiter.check_request(request, key_override=get_client_ip(request))
     try:
         body = await request.json()
     except Exception:
@@ -4693,6 +4718,8 @@ async def web_verification_start(request: Request):
 @app.post("/web/verification/verify")
 async def web_verification_verify(request: Request):
     import time as _time
+    from core.security import otp_verify_limiter, get_client_ip
+    otp_verify_limiter.check_request(request, key_override=get_client_ip(request))
     try:
         body = await request.json()
     except Exception:
@@ -4704,34 +4731,38 @@ async def web_verification_verify(request: Request):
         raise HTTPException(status_code=400, detail="Enter the 6-digit code")
 
     row = None
-    try:
-        from db import get_web_verification_row
-        pg_row = get_web_verification_row(token)
-        if pg_row:
-            row = (
-                pg_row.get("otp_hash"),
-                float(pg_row.get("created_at") or 0),
-                pg_row.get("telegram_chat_id"),
-                int(pg_row.get("attempts") or 0),
-                int(pg_row.get("verified") or 0),
-                pg_row.get("phone"),
-                pg_row.get("device_id"),
-            )
-    except Exception as exc:
-        print("DB web_verification_verify read error:", repr(exc))
-
-    if not row or not row[2]:
+    def _load_ver_row():
+        r = None
         try:
-            _init_web_verify_db()
-            with sqlite3.connect(WEB_VERIFY_DB) as conn:
-                s_row = conn.execute(
-                    "SELECT otp_hash, created_at, telegram_chat_id, attempts, verified, phone, device_id FROM web_verifications WHERE token = ?",
-                    (token,),
-                ).fetchone()
-                if s_row and (not row or s_row[2]):
-                    row = s_row
+            from db import get_web_verification_row
+            pg_row = get_web_verification_row(token)
+            if pg_row:
+                r = (
+                    pg_row.get("otp_hash"),
+                    float(pg_row.get("created_at") or 0),
+                    pg_row.get("telegram_chat_id"),
+                    int(pg_row.get("attempts") or 0),
+                    int(pg_row.get("verified") or 0),
+                    pg_row.get("phone"),
+                    pg_row.get("device_id"),
+                )
         except Exception as exc:
-            print("SQLite web_verification_verify read error:", repr(exc))
+            print("DB web_verification_verify read error:", repr(exc))
+        if not r or not r[2]:
+            try:
+                _init_web_verify_db()
+                with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                    s_row = conn.execute(
+                        "SELECT otp_hash, created_at, telegram_chat_id, attempts, verified, phone, device_id FROM web_verifications WHERE token = ?",
+                        (token,),
+                    ).fetchone()
+                    if s_row and (not r or s_row[2]):
+                        r = s_row
+            except Exception as exc:
+                print("SQLite web_verification_verify read error:", repr(exc))
+        return r
+
+    row = await asyncio.to_thread(_load_ver_row)
 
     if not row:
         raise HTTPException(status_code=400, detail="Verification request not found")
@@ -4751,7 +4782,19 @@ async def web_verification_verify(request: Request):
                     record_device_session(int(u_row[0]), phone=phone, device_id=active_device_id)
             except Exception as exc:
                 print("Error recording device session on verified check:", repr(exc))
-        return {"verified": True}
+        sec_info = {}
+        try:
+            if chat_id:
+                from db import ensure_user_security_code
+                sec_info = ensure_user_security_code(int(chat_id))
+        except Exception:
+            pass
+        return {
+            "verified": True,
+            "chat_id": int(chat_id) if chat_id else None,
+            "app_token": token,
+            "security_code": sec_info.get("security_code"),
+        }
     if _time.time() - created_at > 600:
         raise HTTPException(status_code=400, detail="Code expired. Request a new one.")
     if not chat_id:
@@ -4772,35 +4815,59 @@ async def web_verification_verify(request: Request):
             pass
         raise HTTPException(status_code=400, detail="Incorrect code")
 
+    def _finalize_verify_db():
+        try:
+            from db import mark_web_verification_verified
+            mark_web_verification_verified(token, device_id=device_id)
+        except Exception as exc:
+            print("DB mark_web_verification_verified error:", repr(exc))
+        try:
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
+                if device_id:
+                    conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
+                conn.commit()
+        except Exception:
+            pass
+
+        if chat_id and active_device_id:
+            try:
+                ensure_user(int(chat_id))
+                with engine.connect() as u_conn:
+                    u_row = u_conn.execute(
+                        text("SELECT id FROM users WHERE telegram_chat_id = :chat_id"),
+                        {"chat_id": int(chat_id)},
+                    ).first()
+                if u_row:
+                    from db import record_device_session
+                    record_device_session(int(u_row[0]), phone=phone, device_id=active_device_id)
+            except Exception as exc:
+                print("Error recording device session on verify:", repr(exc))
+
+        try:
+            if chat_id:
+                from db import ensure_user_security_code
+                return ensure_user_security_code(int(chat_id))
+        except Exception:
+            pass
+        return {}
+
+    sec_info = await asyncio.to_thread(_finalize_verify_db)
     try:
-        from db import mark_web_verification_verified
-        mark_web_verification_verified(token, device_id=device_id)
-    except Exception as exc:
-        print("DB mark_web_verification_verified error:", repr(exc))
-    try:
-        with sqlite3.connect(WEB_VERIFY_DB) as conn:
-            conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
-            if device_id:
-                conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
-            conn.commit()
+        if chat_id and token:
+            from api.v1.endpoints import _VERIFIED_TOKEN_CACHE
+            _VERIFIED_TOKEN_CACHE[token] = int(chat_id)
     except Exception:
         pass
 
-    if chat_id and active_device_id:
-        try:
-            ensure_user(int(chat_id))
-            with engine.connect() as u_conn:
-                u_row = u_conn.execute(
-                    text("SELECT id FROM users WHERE telegram_chat_id = :chat_id"),
-                    {"chat_id": int(chat_id)},
-                ).first()
-            if u_row:
-                from db import record_device_session
-                record_device_session(int(u_row[0]), phone=phone, device_id=active_device_id)
-        except Exception as exc:
-            print("Error recording device session on verify:", repr(exc))
-
-    return {"verified": True, "method": "telegram_test_code", "note": "This confirms access to the Telegram account, not ownership of the entered phone number."}
+    return {
+        "verified": True,
+        "chat_id": int(chat_id) if chat_id else None,
+        "app_token": token,
+        "security_code": sec_info.get("security_code"),
+        "method": "telegram_test_code",
+        "note": "This confirms access to the Telegram account, not ownership of the entered phone number.",
+    }
 
 
 @app.post("/web/email-link/start")
@@ -5814,17 +5881,50 @@ async def web_notion_start(request: Request):
 
 
 @app.get("/app", response_class=HTMLResponse)
+@app.get("/app-ui", response_class=HTMLResponse)
+@app.get("/app-ui.html", response_class=HTMLResponse)
+async def serve_app_ui():
+    """Serves the Liquid Glass interactive SapticAI Companion Web App."""
+    app_path = os.path.join(os.path.dirname(__file__), "app-ui.html")
+    if os.path.exists(app_path):
+        with open(app_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    comp_path = os.path.join(os.path.dirname(__file__), "companion.html")
+    if os.path.exists(comp_path):
+        with open(comp_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse("<h1>SapticAI app not found</h1>", status_code=404)
+
+
 @app.get("/companion", response_class=HTMLResponse)
 @app.get("/companion.html", response_class=HTMLResponse)
 @app.get("/saptic", response_class=HTMLResponse)
 @app.get("/saptic.html", response_class=HTMLResponse)
 async def serve_companion_app():
-    """Serves the interactive SapticAI luxury companion app simulation for mobile preview & web testing."""
-    html_path = os.path.join(os.path.dirname(__file__), "companion.html")
+    """Serves the SapticAI companion preview."""
+    html_path = os.path.join(os.path.dirname(__file__), "app-ui.html")
+    if not os.path.exists(html_path):
+        html_path = os.path.join(os.path.dirname(__file__), "companion.html")
     if os.path.exists(html_path):
         with open(html_path, "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read())
     return HTMLResponse("<h1>Companion app not found</h1>", status_code=404)
+
+
+@app.get("/admin", response_class=HTMLResponse)
+@app.get("/admin.html", response_class=HTMLResponse)
+async def serve_admin_console(request: Request):
+    """Serves the SapticAI Admin Operations Console (subject to ENABLE_ADMIN_PANEL & ADMIN_ALLOWED_IPS)."""
+    from core.security import is_admin_panel_enabled, is_admin_ip_allowed
+    if not is_admin_panel_enabled():
+        return HTMLResponse("<h1>Not Found</h1>", status_code=404)
+    if not is_admin_ip_allowed(request):
+        return HTMLResponse("<h1>Forbidden</h1>", status_code=403)
+    html_path = os.path.join(os.path.dirname(__file__), "admin.html")
+    if os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    return HTMLResponse("<h1>Admin console not found</h1>", status_code=404)
 
 
 @app.get("/connect", response_class=HTMLResponse)
@@ -5902,21 +6002,41 @@ def health(response: Response):
     }
 
 
+def _require_debug_access(request: Request):
+    """
+    Debug endpoints are disabled in production unless ENABLE_DEBUG_ROUTES=true
+    OR the caller presents a valid Admin Bearer token.
+    """
+    from core.security import is_debug_routes_enabled
+    from api.v1.admin import _decode_admin_token
+
+    if is_debug_routes_enabled():
+        return
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        tok = auth.split(" ", 1)[1].strip()
+        if _decode_admin_token(tok):
+            return
+    raise HTTPException(status_code=404, detail="Not Found")
+
+
 @app.get("/debug/ping")
-def debug_ping():
+def debug_ping(request: Request):
+    _require_debug_access(request)
     return {"status": "pong", "version": "v2.3.0"}
 
 
 @app.get("/debug/db-latency")
-def debug_db_latency(samples: int = 20):
+def debug_db_latency(request: Request, samples: int = 20):
+    _require_debug_access(request)
     import time, statistics
     samples = max(1, min(samples, 50))
     latencies = []
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-    except Exception as e:
-        return {"status": "error", "error": str(e)}
+    except Exception:
+        return {"status": "error", "error": "Database connectivity check failed"}
 
     for _ in range(samples):
         t0 = time.perf_counter()
@@ -5941,10 +6061,10 @@ def debug_db_latency(samples: int = 20):
     }
 
 @app.get("/debug/groq_ping")
-async def debug_groq_ping():
+async def debug_groq_ping(request: Request):
+    _require_debug_access(request)
     import httpx, os
     groq_key = os.getenv("GROQ_API_KEY")
-    masked_key = (groq_key[:6] + "..." + groq_key[-4:]) if groq_key else None
     async with httpx.AsyncClient() as client:
         r = await client.post(
             "https://api.groq.com/openai/v1/chat/completions",
@@ -5955,30 +6075,27 @@ async def debug_groq_ping():
                 "max_tokens": 10
             }
         )
-        tpm = r.headers.get("x-ratelimit-limit-tokens")
-        rpm = r.headers.get("x-ratelimit-limit-requests")
-        rem_tok = r.headers.get("x-ratelimit-remaining-tokens")
-        reset_tok = r.headers.get("x-ratelimit-reset-tokens")
         return {
             "status_code": r.status_code,
-            "masked_key": masked_key,
-            "body": r.text,
-            "tpm": tpm,
-            "rpm": rpm,
-            "rem_tokens": rem_tok,
-            "reset_tokens": reset_tok
+            "tpm": r.headers.get("x-ratelimit-limit-tokens"),
+            "rpm": r.headers.get("x-ratelimit-limit-requests"),
+            "rem_tokens": r.headers.get("x-ratelimit-remaining-tokens"),
+            "reset_tokens": r.headers.get("x-ratelimit-reset-tokens"),
         }
 
 @app.get("/debug/test_turn")
 async def debug_test_turn(request: Request):
-    import traceback
+    _require_debug_access(request)
+    cid_raw = request.query_params.get("chat_id", "").strip()
+    if not cid_raw or not cid_raw.lstrip("-").isdigit():
+        raise HTTPException(status_code=400, detail="Explicit numeric chat_id query parameter required")
     try:
         from agent.loop import run_agent_turn
         q = request.query_params.get("q") or request.query_params.get("text") or "hi"
-        res = await run_agent_turn(1758056012, q)
+        res = await run_agent_turn(int(cid_raw), q)
         return res
     except BaseException as e:
-        return {"status": "error", "error": repr(e), "traceback": traceback.format_exc()}
+        return {"status": "error", "error": repr(e)}
 
 
 @app.post("/web/chat")

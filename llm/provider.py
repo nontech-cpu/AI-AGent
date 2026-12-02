@@ -319,7 +319,7 @@ class GeminiProvider(BaseLLMProvider):
             should_close_client = True
 
         try:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
+            resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
                 retry_after = 1.5
                 try:
@@ -616,7 +616,7 @@ class GroqProvider(BaseLLMProvider):
             should_close_client = True
 
         try:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
+            resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 413 and (len(payload.get("tools", [])) > 8 or len(payload.get("messages", [])) > 2):
                 logger.warning(f"Groq {target_model} hit 413; compacting payload to <=8 semantic tools and retrying once.")
                 payload = self._build_groq_payload(
@@ -630,7 +630,7 @@ class GroqProvider(BaseLLMProvider):
                     max_est_tokens=4600,
                     max_hist_turns=2,
                 )
-                resp = await client.post(self.endpoint, headers=headers, json=payload)
+                resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
 
             if resp.status_code == 429:
                 retry_after = 1.5
@@ -779,7 +779,7 @@ class OpenAIProvider(BaseLLMProvider):
             should_close = True
 
         try:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
+            resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
                 raise RateLimitedError(f"OpenAI 429: {resp.text[:100]}", provider=self.name, model=target_model)
             if resp.status_code != 200:
@@ -899,7 +899,7 @@ class AnthropicProvider(BaseLLMProvider):
             should_close = True
 
         try:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
+            resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
                 raise RateLimitedError(f"Anthropic 429: {resp.text[:100]}", provider=self.name, model=target_model)
             if resp.status_code != 200:
@@ -1310,7 +1310,13 @@ async def chat(
                             logger.warning(f"{prov.name} model {m_candidate} returned {status_code}. Fast-skipping to next candidate model.")
                             break
 
-                        # If rate limited or server error, apply backoff and retry same provider once
+                        # On timeout when fallback models/providers exist, cool stalled model down and fail over immediately
+                        if isinstance(err, ProviderTimeoutError) and (len(candidate_models) > 1 or len(all_providers) > 1):
+                            logger.warning(f"{prov.name} model {m_candidate} timed out: cooling down 180s and failing over to next candidate.")
+                            _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + 180.0
+                            break
+
+                        # If rate limited, apply backoff and retry same provider once
                         if attempt < max_retries_per_provider and isinstance(err, (RateLimitedError, ProviderTimeoutError)):
                             retry_sec = getattr(err, "retry_after", 1.0)
                             jitter = random.uniform(0.1, 0.5)

@@ -143,12 +143,12 @@ def is_invalid_or_negative_fact(fact_str: str) -> bool:
 
 async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply: Optional[str] = None):
     """
-    Executes in background task. Calls Groq with JSON extraction prompt
-    analyzing the USER message only. Persists discoveries with verification and retry.
+    Executes in background task. Calls fast LLM tier with JSON extraction prompt
+    analyzing the USER message only. Runs blocking DB ops off the event loop.
     """
     try:
         from memory.store import resolve_user_id
-        user_id = resolve_user_id(chat_id)
+        user_id = await asyncio.to_thread(resolve_user_id, chat_id)
         gemini_key = os.getenv("GEMINI_API_KEY")
         groq_key = os.getenv("GROQ_API_KEY")
         if not (gemini_key or groq_key):
@@ -157,6 +157,9 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
         # Skip trivial greetings or confirmations using lightweight length/token check (LLM call budget)
         clean_user = user_text.strip().lower()
         if not clean_user or (len(clean_user.split()) <= 2 and clean_user in {"hi", "hello", "hey", "yes", "no", "haan", "ok", "theek", "theek hai", "cancel", "thanks", "thank you"}):
+            return
+        # Per Rule 4: short pure interrogatives without statements yield no persistent user facts
+        if clean_user.endswith("?") and len(clean_user.split()) <= 9 and not any(k in clean_user for k in ("remember", "wrong", "mistake", "rule", "galat", "always", "never", "sugar", "bp", "weight")):
             return
 
         now_ist = timeutil.now(IST)
@@ -175,7 +178,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
 
         data_json = None
 
-        # Call Unified LLM Adapter (Phase 2)
+        # Call Unified LLM Adapter on fast tier (preserves primary model quota & avoids 15s stalls)
         try:
             import llm.provider as llm_provider
             resp = await llm_provider.chat(
@@ -185,7 +188,9 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
                 ],
                 response_format={"type": "json_object"},
                 temperature=0.1,
-                timeout=15.0
+                timeout=6.0,
+                max_retries_per_provider=0,
+                tier="fast",
             )
             if resp.text:
                 data_json = resp.text
@@ -193,7 +198,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
             logger.warning(f"Memory extraction error: {ext_err}")
 
         if not data_json:
-            _log_failed_extraction(user_id, user_text, "Groq extraction failed on all candidate models")
+            await asyncio.to_thread(_log_failed_extraction, user_id, user_text, "Extraction failed on fast candidates")
             return
 
         try:

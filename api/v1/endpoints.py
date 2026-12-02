@@ -52,6 +52,7 @@ def _invalidate_all_app_caches(chat_id: Optional[int] = None):
     _REMINDERS_CACHE.clear()
     _LISTS_CACHE.clear()
     _TASKS_CACHE.clear()
+    _SNAPSHOT_CACHE.clear()
     try:
         from main import invalidate_unified_schedule_cache
         invalidate_unified_schedule_cache(chat_id)
@@ -67,9 +68,56 @@ _DASHBOARD_CACHE: Dict[Any, Any] = {}
 _TASKS_CACHE: Dict[Any, Any] = {}
 _LISTS_CACHE: Dict[Any, Any] = {}
 _REMINDERS_CACHE: Dict[Any, Any] = {}
+_SNAPSHOT_CACHE: Dict[Any, Any] = {}
+_ENSURED_USERS_CACHE: set = set()
+_SECURITY_CODE_EXISTS_CACHE: set = set()
+_VERIFIED_TOKEN_CACHE: Dict[str, int] = {}
 
 
 # ---------- Authentication & User Helper ----------
+
+async def _resolve_verified_token_chat_id(raw_token: str) -> Optional[int]:
+    """Verify either an HMAC-signed `sapp_...` session token or a Telegram-verified OTP token."""
+    from core.security import decode_user_token
+
+    if not raw_token:
+        return None
+    if raw_token.startswith("sapp_"):
+        decoded = decode_user_token(raw_token)
+        if decoded and decoded.get("cid") is not None:
+            return int(decoded["cid"])
+        return None
+
+    if raw_token in _VERIFIED_TOKEN_CACHE:
+        return int(_VERIFIED_TOKEN_CACHE[raw_token])
+
+    try:
+        from db import get_web_verification_row
+        pg_row = await asyncio.to_thread(get_web_verification_row, raw_token)
+        if pg_row and pg_row.get("verified") and pg_row.get("telegram_chat_id"):
+            cid_val = int(pg_row["telegram_chat_id"])
+            _VERIFIED_TOKEN_CACHE[raw_token] = cid_val
+            return cid_val
+    except Exception:
+        pass
+
+    try:
+        import sqlite3
+        db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+        if os.path.exists(db_path):
+            with sqlite3.connect(db_path) as conn:
+                row = conn.execute(
+                    "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
+                    (raw_token,)
+                ).fetchone()
+                if row and row[0]:
+                    cid_val = int(row[0])
+                    _VERIFIED_TOKEN_CACHE[raw_token] = cid_val
+                    return cid_val
+    except Exception:
+        pass
+    return None
+
 
 async def get_current_chat_id(
     authorization: Optional[str] = Header(None),
@@ -78,54 +126,56 @@ async def get_current_chat_id(
 ) -> int:
     """
     Resolves the authenticated user's chat_id.
-    Supports:
-      1. X-Chat-Id header
-      2. Authorization: Bearer <token_or_chat_id>
-      3. Query parameter chat_id
+    Production mode enforces verified cryptographic Bearer tokens (`sapp_...` or OTP `verification_id`)
+    and blocks cross-account IDOR (`X-Chat-Id` / `?chat_id=` mismatch returns 403).
+    Unverified header/query chat_id fallback is strictly disabled unless ALLOW_UNVERIFIED_CHAT_ID=true.
     """
-    cid = x_chat_id or chat_id
-    if not cid and authorization:
+    from core.security import is_unverified_chat_id_allowed
+
+    supplied_cid = x_chat_id if x_chat_id is not None else chat_id
+    bearer_raw = None
+    if authorization:
         parts = authorization.split()
         if len(parts) == 2 and parts[0].lower() == "bearer":
-            raw = parts[1].strip()
-            # If token is numeric (direct chat_id) or a session token
-            if raw.isdigit():
-                cid = int(raw)
-            elif raw.startswith("demo_"):
+            bearer_raw = parts[1].strip()
+
+    token_cid: Optional[int] = None
+    if bearer_raw:
+        token_cid = await _resolve_verified_token_chat_id(bearer_raw)
+        if token_cid is not None:
+            if supplied_cid is not None and int(supplied_cid) != int(token_cid):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Access denied: requested chat_id does not match authenticated session."
+                )
+            cid = token_cid
+        elif is_unverified_chat_id_allowed():
+            if bearer_raw.isdigit():
+                cid = int(bearer_raw)
+            elif bearer_raw.startswith("demo_"):
                 cid = 999999999
             else:
-                # Check persistent DB web_verifications table first, then local SQLite fallback
-                try:
-                    from db import get_web_verification_row
-                    pg_row = get_web_verification_row(raw)
-                    if pg_row and pg_row.get("verified") and pg_row.get("telegram_chat_id"):
-                        cid = int(pg_row["telegram_chat_id"])
-                except Exception:
-                    pass
-                if not cid:
-                    try:
-                        import sqlite3
-                        db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
-                        with sqlite3.connect(db_path) as conn:
-                            row = conn.execute(
-                                "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
-                                (raw,)
-                            ).fetchone()
-                            if row and row[0]:
-                                cid = int(row[0])
-                    except Exception:
-                        pass
+                raise HTTPException(status_code=401, detail="Invalid or expired Bearer token.")
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid or expired session token. Please sign in again."
+            )
+    else:
+        if is_unverified_chat_id_allowed() and supplied_cid is not None:
+            cid = int(supplied_cid)
+        else:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication required: please provide a valid Bearer session token."
+            )
 
-    if not cid:
-        raise HTTPException(
-            status_code=401,
-            detail="Unauthorized: Please provide X-Chat-Id header or Bearer authorization token."
-        )
-
-    try:
-        ensure_user(cid)
-    except Exception:
-        pass
+    if int(cid) not in _ENSURED_USERS_CACHE:
+        try:
+            await asyncio.to_thread(ensure_user, cid)
+            _ENSURED_USERS_CACHE.add(int(cid))
+        except Exception:
+            pass
     return int(cid)
 
 
@@ -147,13 +197,19 @@ def get_db_user_id(chat_id: int) -> Optional[int]:
 class SessionLoginRequest(BaseModel):
     chat_id: Optional[int] = Field(None, description="Telegram Chat ID or unique User ID")
     phone: Optional[str] = Field(None, description="User phone number (optional)")
+    verification_id: Optional[str] = Field(None, description="Verified web login verification token")
+    demo: bool = Field(False, description="Enter isolated sandbox demo account (100000001)")
 
 class SessionResponse(BaseModel):
     token: str
     chat_id: int
+    public_uid: Optional[str] = None
+    username: Optional[str] = None
     persona: Optional[str] = None
     has_consent: bool = False
     categories: List[str] = []
+    security_code: Optional[str] = None
+    avatar_config: Dict[str, Any] = Field(default_factory=dict)
     message: str
 
 class ChatRequest(BaseModel):
@@ -165,9 +221,14 @@ class ChatResponse(BaseModel):
     intent: str
     action_taken: bool = False
     action_type: Optional[str] = None
+    tool_calls: List[str] = Field(default_factory=list)
+    animation_hint: Optional[str] = None
     saved_item: Optional[Dict[str, Any]] = None
     meeting: Optional[Dict[str, Any]] = None
     attachments: List[Dict[str, Any]] = Field(default_factory=list)
+    pending_action: Optional[Dict[str, Any]] = None
+    wipe_executed: bool = False
+    sync_version: Optional[int] = None
 
 class DocumentQueryReq(BaseModel):
     query: str = Field(..., min_length=1, description="Question about the uploaded document")
@@ -250,44 +311,98 @@ class EmergencyVaultReq(BaseModel):
 
 
 @router.post("/auth/session", response_model=SessionResponse, summary="Create/Restore App Session")
-async def create_app_session(body: SessionLoginRequest):
+async def create_app_session(body: SessionLoginRequest, authorization: Optional[str] = Header(None)):
     """
-    Authenticate mobile app user and issue a session token.
-    If chat_id is passed, user is verified or registered directly.
+    Authenticate mobile/web app user and issue a cryptographically signed session token (`sapp_...`)
+    + 8-digit app security code. Requires verified Telegram OTP `verification_id`, valid existing
+    Bearer token, or explicit `demo=true` sandbox mode unless ALLOW_UNVERIFIED_CHAT_ID=true.
     """
-    cid = body.chat_id
-    if not cid:
-        # Default demo/guest mobile user if none provided
+    from core.security import issue_user_token, is_unverified_chat_id_allowed
+
+    cid: Optional[int] = None
+    bearer_raw = None
+    if authorization:
+        parts = authorization.split()
+        if len(parts) == 2 and parts[0].lower() == "bearer":
+            bearer_raw = parts[1].strip()
+
+    if body.verification_id:
+        cid = await _resolve_verified_token_chat_id(body.verification_id.strip())
+        if not cid:
+            raise HTTPException(status_code=401, detail="Invalid or unverified Telegram verification_id.")
+    elif bearer_raw:
+        cid = await _resolve_verified_token_chat_id(bearer_raw)
+        if not cid and not (is_unverified_chat_id_allowed() and body.chat_id):
+            raise HTTPException(status_code=401, detail="Session expired. Please sign in via Telegram OTP.")
+    elif body.demo:
         cid = 100000001
+    elif body.chat_id and is_unverified_chat_id_allowed():
+        cid = int(body.chat_id)
+    elif body.chat_id is None and is_unverified_chat_id_allowed():
+        cid = 100000001
+    else:
+        raise HTTPException(
+            status_code=401,
+            detail="Verified Telegram OTP session required to access this account."
+        )
 
-    try:
-        ensure_user(cid)
-    except Exception:
-        pass
-    try:
-        consent = has_consent(cid)
-    except Exception:
-        consent = False
-    try:
-        persona = get_persona(cid) or "General"
-    except Exception:
-        persona = "General"
-    try:
-        cats = get_categories(cid)
-    except Exception:
-        cats = []
-    if not cats:
-        cats = DEFAULTS.get(persona, list(CATEGORIES.keys()))
+    if body.chat_id and cid and int(body.chat_id) != int(cid) and not is_unverified_chat_id_allowed():
+        raise HTTPException(status_code=403, detail="Access denied: chat_id does not match verified session.")
 
-    # Persistent mobile session token
-    token = f"app_sess_{cid}_{secrets.token_hex(8)}"
+    cid = db.canonical_chat_id(cid)
+
+    def _load_session_bundle():
+        if cid not in _ENSURED_USERS_CACHE:
+            try:
+                ensure_user(cid)
+                _ENSURED_USERS_CACHE.add(cid)
+            except Exception:
+                pass
+        persona_val = "General"
+        consent_val = False
+        cats_val = []
+        try:
+            with engine.connect() as conn:
+                row = conn.execute(
+                    text("SELECT persona, consented_at, categories FROM users WHERE telegram_chat_id = :c"),
+                    {"c": cid}
+                ).first()
+                if row:
+                    persona_val = row[0] or "General"
+                    consent_val = row[1] is not None
+                    if row[2]:
+                        import json as _json
+                        try:
+                            cats_val = _json.loads(row[2]) if isinstance(row[2], str) else list(row[2])
+                        except Exception:
+                            cats_val = []
+        except Exception:
+            try:
+                consent_val = has_consent(cid)
+                persona_val = get_persona(cid) or "General"
+                cats_val = get_categories(cid)
+            except Exception:
+                pass
+        if not cats_val:
+            cats_val = DEFAULTS.get(persona_val, list(CATEGORIES.keys()))
+        sec_info = db.ensure_user_security_code(cid)
+        _SECURITY_CODE_EXISTS_CACHE.add(cid)
+        return persona_val, consent_val, cats_val, sec_info
+
+    persona, consent, cats, sec_info = await asyncio.to_thread(_load_session_bundle)
+    prof_info = await asyncio.to_thread(db.get_user_profile, cid)
+    token = issue_user_token(cid)
 
     return SessionResponse(
         token=token,
         chat_id=cid,
+        public_uid=prof_info.get("public_uid"),
+        username=prof_info.get("username"),
         persona=persona,
         has_consent=consent,
         categories=cats,
+        security_code=sec_info.get("security_code"),
+        avatar_config=prof_info.get("avatar_config") or {},
         message="Session active. Connected to SapticAI Mobile Backend."
     )
 
@@ -519,6 +634,23 @@ async def _execute_user_action(chat_id: int, text_content: str, history: List[Di
 
 
 
+def _infer_avatar_animation_hint(executed_tools: List[str]) -> str:
+    joined = " ".join(t.lower() for t in (executed_tools or []))
+    if not joined:
+        return "idle"
+    if "github" in joined or "git_" in joined:
+        return "github_push"
+    if "notion" in joined:
+        return "notion_sync"
+    if "calendar" in joined or "meeting" in joined or "email" in joined or "gmail" in joined:
+        return "calendar_sync"
+    if "create_reminder" in joined or "task" in joined or "list" in joined:
+        return "celebrate"
+    if "note" in joined or "fact" in joined or "memory" in joined or "cloudy" in joined:
+        return "memory_save"
+    return "thinking"
+
+
 @router.post("/chat/message", response_model=ChatResponse, summary="Send Message to Assistant")
 async def chat_message(
     body: ChatRequest,
@@ -536,17 +668,44 @@ async def chat_message(
 
     try:
         from agent.loop import run_agent_turn
+        t_chat_start = pytime.perf_counter()
         agent_res = await run_agent_turn(chat_id, body.message, channel="app")
+        t_after_agent = round(pytime.perf_counter() - t_chat_start, 3)
+        print(f"[chat_message] cid={chat_id} run_agent_turn={t_after_agent}s tools={agent_res.get('tool_calls_executed')}")
+        executed_tools = agent_res.get("tool_calls_made") or agent_res.get("tool_calls_executed") or []
+        from agent.verifier import READ_ONLY_TOOL_NAMES
+        has_mutation = bool(agent_res.get("wipe_executed")) or any(
+            t not in READ_ONLY_TOOL_NAMES for t in executed_tools
+        )
+        cid_can = db.canonical_chat_id(chat_id)
+        if agent_res.get("wipe_executed"):
+            db.clear_pending_chat_turns(cid_can)
+        else:
+            db.record_pending_chat_turn(cid_can, body.message, agent_res["reply"], channel="app")
+        if has_mutation:
+            _invalidate_all_app_caches(chat_id)
+        else:
+            for k in list(_SNAPSHOT_CACHE.keys()):
+                if isinstance(k, tuple) and k[0] == cid_can:
+                    _SNAPSHOT_CACHE.pop(k, None)
+            db.bump_user_sync_version(cid_can)
+        sync_ver = db.get_user_sync_version(chat_id).get("version")
         return ChatResponse(
             reply=agent_res["reply"],
             intent="chat",
-            action_taken=bool(agent_res.get("tool_calls_made") or agent_res.get("tool_calls_executed")),
+            action_taken=bool(executed_tools),
             action_type="agent_execution",
+            tool_calls=list(executed_tools),
+            animation_hint=_infer_avatar_animation_hint(executed_tools),
             attachments=agent_res.get("attachments", []),
+            pending_action=agent_res.get("pending_action"),
+            wipe_executed=bool(agent_res.get("wipe_executed")),
+            sync_version=sync_ver,
         )
     except Exception as exc:
         print("[api_v1] run_agent_turn fallback in chat_message:", repr(exc))
         res = await _execute_user_action(chat_id, body.message, body.history or [])
+        _invalidate_all_app_caches(chat_id)
         return ChatResponse(**res)
 
 
@@ -1018,12 +1177,16 @@ async def get_tools_status(chat_id: int = Depends(get_current_chat_id)):
 
 
 @router.get("/tools/google/connect-url", summary="Generate Google Connect Link for Mobile")
-async def get_google_connect_url(chat_id: int = Depends(get_current_chat_id)):
+async def get_google_connect_url(
+    return_url: Optional[str] = Query(None, description="Optional URL to return to after Google OAuth completes"),
+    chat_id: int = Depends(get_current_chat_id)
+):
     """
-    Returns the Google OAuth 2.0 authorization URL for the mobile app WebView.
+    Returns the Google OAuth 2.0 authorization URL for the mobile/web app.
     """
     try:
-        url = build_auth_url(chat_id, source="mobile")
+        src = "app" if return_url else "mobile"
+        url = build_auth_url(chat_id, source=src, return_url=return_url)
         return {"auth_url": url, "status": "ok"}
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Google OAuth not configured: {str(exc)}")
@@ -1191,6 +1354,7 @@ async def add_task_card(body: BoardCardCreateReq, chat_id: int = Depends(get_cur
     )
     if not card_id:
         raise HTTPException(status_code=500, detail="Failed to create board card")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "card_id": card_id, "message": f"Card '{body.title}' added to {body.status}."}
 
 
@@ -1200,6 +1364,7 @@ async def move_task_card(card_id: int, body: BoardCardMoveReq, chat_id: int = De
     success = move_board_card(chat_id, card_id, body.status)
     if not success:
         raise HTTPException(status_code=404, detail="Card not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "card_id": card_id, "new_status": body.status}
 
 
@@ -1209,6 +1374,7 @@ async def delete_card(card_id: int, chat_id: int = Depends(get_current_chat_id))
     success = delete_board_card(chat_id, card_id)
     if not success:
         raise HTTPException(status_code=404, detail="Card not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "message": "Card deleted successfully"}
 
 
@@ -1229,6 +1395,7 @@ async def create_list(body: SmartListCreateReq, chat_id: int = Depends(get_curre
     created_items = []
     if body.items:
         created_items = await asyncio.to_thread(add_smart_list_items_batch, chat_id, list_id, body.items)
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "list_id": list_id, "name": body.name, "category": body.category, "items": created_items}
 
 
@@ -1240,6 +1407,7 @@ async def add_list_item(list_id: int, body: SmartListItemCreateReq, chat_id: int
     item_id = add_smart_list_item(chat_id, list_id, body.title, body.quantity)
     if not item_id:
         raise HTTPException(status_code=404, detail="List not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "item_id": item_id, "title": body.title, "quantity": body.quantity}
 
 
@@ -1249,6 +1417,7 @@ async def toggle_item(item_id: int, body: SmartListItemToggleReq, chat_id: int =
     success = toggle_smart_list_item(chat_id, item_id, body.checked)
     if not success:
         raise HTTPException(status_code=404, detail="Item not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "item_id": item_id, "message": "Item checked state updated"}
 
 
@@ -1258,6 +1427,7 @@ async def delete_item(item_id: int, chat_id: int = Depends(get_current_chat_id))
     success = delete_smart_list_item(chat_id, item_id)
     if not success:
         raise HTTPException(status_code=404, detail="Item not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "message": "Item removed from list"}
 
 
@@ -1267,6 +1437,7 @@ async def delete_entire_list(list_id: int, chat_id: int = Depends(get_current_ch
     success = delete_smart_list(chat_id, list_id)
     if not success:
         raise HTTPException(status_code=404, detail="List not found or access denied")
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "message": "List deleted successfully"}
 
 
@@ -1905,21 +2076,27 @@ async def create_user_reminder(
     except Exception as exc:
         print("[api_v1] Telegram reminder notify error:", exc)
 
-    # 2. Cross-sync to Google Calendar if connected and has specific time
-    try:
-        from google_services import create_meeting
-        start_time_part = due_t or time(9, 0)
-        dt_start = datetime.combine(due_d, start_time_part)
-        asyncio.create_task(create_meeting(
-            chat_id=target_chat_id,
-            title=f"🔔 {body.title}",
-            start_iso=dt_start.isoformat(),
-            duration_minutes=30
-        ))
-    except Exception:
-        pass
+    # 2. Cross-sync to Google Calendar in background only when connected
+    async def _bg_sync_rem_to_gcal():
+        try:
+            uid = get_db_user_id(target_chat_id)
+            if not uid or not get_google_token(uid):
+                return
+            from google_services import create_meeting
+            start_time_part = due_t or time(9, 0)
+            dt_start = datetime.combine(due_d, start_time_part)
+            await create_meeting(
+                chat_id=target_chat_id,
+                title=f"🔔 {body.title}",
+                start_iso=dt_start.isoformat(),
+                duration_minutes=30
+            )
+        except Exception:
+            pass
 
-    _invalidate_all_app_caches()
+    asyncio.create_task(_bg_sync_rem_to_gcal())
+
+    _invalidate_all_app_caches(chat_id)
     return {
         "status": "ok",
         "reminder_id": item_id,
@@ -1953,6 +2130,8 @@ async def update_user_reminder(
         except Exception:
             pass
 
+    _invalidate_all_app_caches(chat_id)
+    db.bump_user_sync_version(chat_id, source="reminder_patch")
     return {"status": "ok", "reminder_id": reminder_id, "updated": True}
 
 
@@ -1976,7 +2155,7 @@ async def delete_user_reminder(
                 {"id": reminder_id, "c": chat_id, "target": target_chat}
             )
     await asyncio.to_thread(_do_del)
-    _invalidate_all_app_caches()
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "message": "Reminder deleted successfully"}
 
 
@@ -2041,8 +2220,31 @@ class UpdateAvatarBody(BaseModel):
     bg_color: Optional[str] = None
     style: Optional[str] = None
     eye_style: Optional[str] = None
+    eye_color: Optional[str] = None
     antenna_style: Optional[str] = None
     seed: Optional[str] = None
+    hat: Optional[str] = None
+    costume: Optional[str] = None
+    aura_color: Optional[str] = None
+    preset_skin: Optional[str] = None
+    expression: Optional[str] = None
+    companion_voice: Optional[str] = None
+    sounds_enabled: Optional[bool] = None
+    larger_text: Optional[bool] = None
+    theme: Optional[str] = None
+
+class FeedbackCreateReq(BaseModel):
+    category: Optional[str] = "general"
+    rating: Optional[int] = Field(5, ge=1, le=5)
+    message: str = Field(..., min_length=2, max_length=2000)
+    platform: Optional[str] = "mobile"
+
+class UserPrefUpdateReq(BaseModel):
+    reply_language: Optional[str] = None
+    tone: Optional[str] = None
+    sounds_enabled: Optional[bool] = None
+    larger_text: Optional[bool] = None
+    theme: Optional[str] = None
 
 class DispatchMentionsBody(BaseModel):
     message: str
@@ -2067,6 +2269,11 @@ async def claim_username_route(
     ok, msg = claim_username(chat_id, body.username)
     if not ok:
         raise HTTPException(status_code=409, detail=msg)
+    cid_can = db.canonical_chat_id(chat_id)
+    for k in list(_SNAPSHOT_CACHE.keys()):
+        if isinstance(k, tuple) and k[0] == cid_can:
+            _SNAPSHOT_CACHE.pop(k, None)
+    db.bump_user_sync_version(cid_can, source="claim_username")
     return {"status": "success", "username": body.username.strip().lower(), "message": msg}
 
 
@@ -2102,15 +2309,65 @@ async def get_user_profile_route(
     return get_user_profile(chat_id)
 
 
-@router.post("/user/avatar", summary="Update Reddit-Style Avatar Customization")
+@router.post("/user/avatar", summary="Update 3D / Reddit-Style Avatar Customization")
 async def update_avatar_route(
     body: UpdateAvatarBody,
     chat_id: int = Depends(get_current_chat_id)
 ):
     from db import update_avatar_config
     cfg = body.model_dump(exclude_unset=True)
-    res = update_avatar_config(chat_id, cfg)
+    res = await asyncio.to_thread(update_avatar_config, chat_id, cfg)
+    cid_can = db.canonical_chat_id(chat_id)
+    for k in list(_SNAPSHOT_CACHE.keys()):
+        if isinstance(k, tuple) and k[0] == cid_can:
+            _SNAPSHOT_CACHE.pop(k, None)
     return {"status": "success", "avatar_config": res}
+
+
+@router.post("/user/preferences", summary="Update App Language, Sounds, Accessibility & Theme")
+async def update_user_preferences_route(
+    body: UserPrefUpdateReq,
+    chat_id: int = Depends(get_current_chat_id)
+):
+    cid_can = db.canonical_chat_id(chat_id)
+    if body.reply_language is not None or body.tone is not None:
+        cur = await asyncio.to_thread(db.get_user_preference, cid_can)
+        await asyncio.to_thread(
+            db.set_user_preference,
+            cid_can,
+            body.reply_language or cur.get("reply_language", "hinglish"),
+            body.tone or cur.get("tone", "concise"),
+        )
+    ui_updates = {}
+    if body.sounds_enabled is not None:
+        ui_updates["sounds_enabled"] = bool(body.sounds_enabled)
+    if body.larger_text is not None:
+        ui_updates["larger_text"] = bool(body.larger_text)
+    if body.theme is not None:
+        ui_updates["theme"] = str(body.theme).strip().lower()
+    if ui_updates:
+        await asyncio.to_thread(db.update_avatar_config, cid_can, ui_updates)
+    for k in list(_SNAPSHOT_CACHE.keys()):
+        if isinstance(k, tuple) and k[0] == cid_can:
+            _SNAPSHOT_CACHE.pop(k, None)
+    db.bump_user_sync_version(cid_can, source="preferences_update")
+    return {"status": "success", "updated": {**(body.model_dump(exclude_unset=True))}}
+
+
+@router.post("/feedback", summary="Submit App Feedback")
+async def submit_feedback_route(
+    body: FeedbackCreateReq,
+    chat_id: int = Depends(get_current_chat_id)
+):
+    res = await asyncio.to_thread(
+        db.save_user_feedback,
+        chat_id,
+        body.category or "general",
+        body.rating or 5,
+        body.message,
+        body.platform or "mobile",
+    )
+    return res
 
 
 @router.get("/user/{username}/avatar.svg", summary="Render Reddit-Style Dynamic Vector Avatar SVG")
@@ -2328,7 +2585,7 @@ async def create_calendar_event_route(
     if target_chat_id != chat_id:
         save_memory(chat_id, "meeting", body.title, None, clean_dt.date(), clean_dt.time())
 
-    _invalidate_all_app_caches()
+    _invalidate_all_app_caches(chat_id)
     if "_DASHBOARD_CACHE" in globals():
         _DASHBOARD_CACHE.clear()
 
@@ -2376,7 +2633,7 @@ async def delete_calendar_event_route(
     """
     Deletes an event from Google Calendar or local schedule.
     """
-    _invalidate_all_app_caches()
+    _invalidate_all_app_caches(chat_id)
     target_chat_id = _resolve_calendar_chat_id(chat_id)
     if event_id.startswith("local_"):
         try:
@@ -2468,7 +2725,8 @@ async def add_task_route(
             due = datetime.strptime(body.due_date, "%Y-%m-%d").date()
         except Exception:
             pass
-    cid = create_board_card(
+    cid = await asyncio.to_thread(
+        create_board_card,
         chat_id=chat_id,
         title=body.title,
         description=body.description or "",
@@ -2476,6 +2734,7 @@ async def add_task_route(
         priority=body.priority or "medium",
         due_date=due
     )
+    _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "task_id": cid, "title": body.title, "column": body.status}
 
 
@@ -2768,6 +3027,1009 @@ async def inbound_payment_webhook(request: Request):
     from core.payment_engine import settle_and_notify_payment
     res = await settle_and_notify_payment(ref_id=ref_id, verified_by="gateway_webhook", receipt_proof=proof)
     return res
+
+
+# ==============================================================================
+# UNIFIED INSTANT SYNC, SUPERSAPTIC "CLOUDY" GRAPH & SECURITY VAULT ENDPOINTS
+# ==============================================================================
+
+class CloudyBubbleCreateReq(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    color_hex: Optional[str] = "#3B82F6"
+    icon_name: Optional[str] = "Cloud"
+
+
+class CloudyMemoryCreateReq(BaseModel):
+    title: Optional[str] = Field(None, max_length=160)
+    content: str = Field(..., min_length=1, max_length=4000)
+    bubble_slug: Optional[str] = "everything"
+    tags: Optional[List[str]] = Field(default_factory=list)
+
+
+class VaultUnlockReq(BaseModel):
+    passcode: str = Field(..., min_length=4, max_length=32)
+
+
+class WipeVerifyCodeReq(BaseModel):
+    code: str = Field(..., min_length=4, max_length=16)
+
+
+class WipeConfirmReq(BaseModel):
+    confirm_token: str = Field(..., min_length=4)
+    confirm: bool = Field(False)
+
+
+def _infer_cloudy_slug(category: Optional[str], title: str = "") -> str:
+    txt = f"{category or ''} {title}".lower()
+    if any(k in txt for k in ("bill", "pay", "upi", "invoice", "bank", "expense", "rent", "chatgpt", "subscription")):
+        return "finance"
+    if any(k in txt for k in ("flight", "train", "hotel", "trip", "travel", "ticket", "goa", "tokyo", "airport")):
+        return "travel"
+    if any(k in txt for k in ("doctor", "med", "gym", "water", "health", "bp", "workout", "sleep")):
+        return "health"
+    if any(k in txt for k in ("meeting", "deck", "code", "github", "notion", "client", "project", "work", "review", "sprint")):
+        return "work"
+    return "everything"
+
+
+def _build_cloudy_graph(
+    chat_id: int,
+    preloaded_board: Optional[Dict[str, Any]] = None,
+    preloaded_lists: Optional[List[Dict[str, Any]]] = None,
+    preloaded_reminders: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Builds unified SuperSaptic Cloudy clusters using a single reused DB connection for maximum speed."""
+    cid = db.canonical_chat_id(chat_id)
+    bubbles_meta = []
+    bubble_mems = []
+    raw_items = []
+    facts = []
+
+    defaults = [
+        ("everything", "Everything", "#6366F1", "Inbox"),
+        ("work", "Work & Projects", "#3B82F6", "Briefcase"),
+        ("travel", "Travel & Transit", "#EC4899", "Plane"),
+        ("health", "Health & Fitness", "#10B981", "Heart"),
+        ("finance", "Finance & Bills", "#F59E0B", "CreditCard"),
+    ]
+
+    try:
+        db._init_frontier_sqlite_if_needed()
+    except Exception:
+        pass
+
+    with engine.connect() as conn:
+        u_row = conn.execute(
+            text("SELECT id FROM users WHERE telegram_chat_id = :c"),
+            {"c": cid}
+        ).first()
+        uid = int(u_row[0]) if u_row else None
+        if uid:
+            try:
+                rows_b = conn.execute(
+                    text("SELECT slug, name, color_hex, icon_name, created_at FROM memory_bubbles WHERE user_id = :u ORDER BY id ASC"),
+                    {"u": uid}
+                ).fetchall()
+                bubbles_meta = [
+                    {"slug": r[0], "name": r[1], "color_hex": r[2], "icon_name": r[3], "created_at": str(r[4])}
+                    for r in rows_b
+                ]
+            except Exception:
+                pass
+            try:
+                rows_m = conn.execute(
+                    text(
+                        "SELECT id, title, content, bubble_slug, image_url, ocr_extracted_text, ai_summary, created_at "
+                        "FROM memories WHERE user_id = :u AND status = 'active' ORDER BY id DESC LIMIT 100"
+                    ),
+                    {"u": uid}
+                ).fetchall()
+                bubble_mems = [
+                    {
+                        "id": r[0], "title": r[1], "content": r[2], "bubble_slug": r[3],
+                        "image_url": r[4], "ocr_extracted_text": r[5], "ai_summary": r[6], "created_at": str(r[7])
+                    }
+                    for r in rows_m
+                ]
+            except Exception:
+                pass
+            if preloaded_reminders is None:
+                try:
+                    raw_items = conn.execute(
+                        text(
+                            "SELECT category, title, amount, due_date, due_time "
+                            "FROM memory_items WHERE user_id = :u ORDER BY due_date NULLS LAST, due_time NULLS LAST, id DESC LIMIT 50"
+                        ),
+                        {"u": uid}
+                    ).fetchall()
+                except Exception:
+                    raw_items = []
+            try:
+                rows_f = conn.execute(
+                    text("SELECT id, fact, category FROM user_facts WHERE user_id = :u ORDER BY id DESC LIMIT 40"),
+                    {"u": uid}
+                ).fetchall()
+                facts = [{"id": r[0], "fact": r[1], "category": r[2]} for r in rows_f]
+            except Exception:
+                pass
+
+    existing_slugs = {str(b.get("slug", "")).lower() for b in bubbles_meta}
+    for s, n, col, ico in defaults:
+        if s not in existing_slugs:
+            bubbles_meta.append({"slug": s, "name": n, "color_hex": col, "icon_name": ico, "created_at": None})
+
+    board = preloaded_board if preloaded_board is not None else get_board_cards(cid)
+    lists = preloaded_lists if preloaded_lists is not None else get_smart_lists(cid)
+
+    if preloaded_reminders is not None:
+        raw_items = [
+            (r.get("category") or "reminder", r.get("title") or "", r.get("amount"), r.get("due_date"), r.get("due_time"))
+            for r in preloaded_reminders
+        ]
+
+    clusters: Dict[str, Dict[str, Any]] = {}
+    for b in bubbles_meta:
+        slug = (b.get("slug") or "everything").lower()
+        clusters[slug] = {
+            "id": slug,
+            "slug": slug,
+            "name": b.get("name") or slug.title(),
+            "color_hex": b.get("color_hex") or "#3B82F6",
+            "icon_name": b.get("icon_name") or "Cloud",
+            "items": [],
+            "tags": [],
+        }
+    if "everything" not in clusters:
+        clusters["everything"] = {
+            "id": "everything", "slug": "everything", "name": "Everything Cloud",
+            "color_hex": "#3B82F6", "icon_name": "Cloud", "items": [], "tags": []
+        }
+
+    # 1. Explicit Cloudy Memories (table: memories)
+    for m in bubble_mems:
+        slug = (m.get("bubble_slug") or "everything").lower()
+        if slug not in clusters:
+            clusters[slug] = {
+                "id": slug, "slug": slug, "name": slug.replace("_", " ").title(),
+                "color_hex": "#6366F1", "icon_name": "Cloud", "items": [], "tags": []
+            }
+        node = {
+            "id": f"mem_{m['id']}",
+            "raw_id": m["id"],
+            "kind": "memory",
+            "title": m.get("title") or (m.get("content") or "")[:48],
+            "content": m.get("content") or m.get("ai_summary") or "",
+            "created_at": m.get("created_at"),
+            "deletable": True,
+        }
+        clusters[slug]["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    # 2. Live Synced Reminders & Calendar items (memory_items)
+    for row in raw_items:
+        cat, title, amt, d_val, t_val = row[0], row[1], row[2], row[3], row[4]
+        slug = _infer_cloudy_slug(cat, title)
+        if slug not in clusters:
+            slug = "everything"
+        meta_bits = []
+        if d_val:
+            meta_bits.append(str(d_val))
+        if t_val:
+            meta_bits.append(str(t_val)[:5])
+        if amt:
+            meta_bits.append(f"₹{amt}")
+        node = {
+            "id": f"rem_sync_{abs(hash((cat, title, str(d_val)))) % 1000000}",
+            "kind": "reminder",
+            "category": cat,
+            "title": title,
+            "content": f"Synced Reminder ({cat}) · {' · '.join(meta_bits)}" if meta_bits else f"Synced Reminder ({cat})",
+            "deletable": False,
+        }
+        clusters[slug]["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    # 3. Live Synced Tasks (board_cards)
+    for col_name, cards in board.items():
+        for c in cards:
+            slug = _infer_cloudy_slug("work", c.get("title", ""))
+            node = {
+                "id": f"task_{c['id']}",
+                "kind": "task",
+                "title": c.get("title"),
+                "content": f"Task [{col_name}] · Priority: {c.get('priority', 'medium')}",
+                "deletable": False,
+            }
+            clusters.get(slug, clusters["everything"])["items"].append(node)
+            if slug != "everything":
+                clusters["everything"]["items"].append(node)
+
+    # 4. Live Synced Facts & Smart Lists
+    for f in facts:
+        txt = f.get("fact") if isinstance(f, dict) else (f[1] if len(f) > 1 else str(f))
+        cat = f.get("category") if isinstance(f, dict) else (f[2] if len(f) > 2 else "general")
+        slug = _infer_cloudy_slug(cat, txt)
+        node = {"id": f"fact_{abs(hash(txt)) % 1000000}", "kind": "fact", "title": txt[:52], "content": txt, "deletable": False}
+        clusters.get(slug, clusters["everything"])["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    for sl in lists:
+        slug = _infer_cloudy_slug(sl.get("category"), sl.get("name", ""))
+        item_names = ", ".join(it.get("title", "") for it in (sl.get("items") or [])[:4])
+        node = {
+            "id": f"list_{sl['id']}",
+            "kind": "list",
+            "title": f"List: {sl.get('name')}",
+            "content": f"{len(sl.get('items', []))} items synced" + (f": {item_names}" if item_names else ""),
+            "deletable": False,
+        }
+        clusters.get(slug, clusters["everything"])["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    bubble_list = []
+    for cl in clusters.values():
+        cnt = len(cl["items"])
+        coherence = min(99, 86 + min(cnt, 13))
+        top_tags = [f"#{cl['slug']}", f"#{cnt}Nodes"]
+        if cl["items"]:
+            first_kind = cl["items"][0].get("kind", "memory")
+            top_tags.append(f"#{first_kind}")
+        bubble_list.append({
+            **cl,
+            "count": cnt,
+            "coherence": coherence,
+            "tags": top_tags,
+            "summary": (
+                f"{cl['name']} holds {cnt} live synced memory nodes across chat, reminders, tasks & lists."
+                if cnt > 0 else f"{cl['name']} cloud cluster is ready — add a memory or chat with SapticAI to populate it."
+            ),
+        })
+
+    return {
+        "brand": "SuperSaptic Cloudy",
+        "total_bubbles": len(bubble_list),
+        "total_memories": len(clusters["everything"]["items"]),
+        "bubbles": bubble_list,
+    }
+
+
+@router.get("/cloudy/bubbles", summary="Get SuperSaptic Cloudy Memory Bubbles")
+async def get_cloudy_bubbles(chat_id: int = Depends(get_current_chat_id)):
+    return await asyncio.to_thread(_build_cloudy_graph, chat_id)
+
+
+@router.post("/cloudy/bubbles", summary="Create Custom Cloudy Memory Cluster")
+async def create_cloudy_bubble(body: CloudyBubbleCreateReq, chat_id: int = Depends(get_current_chat_id)):
+    slug = re.sub(r"[^a-z0-9_]+", "_", body.name.strip().lower()).strip("_") or f"cloud_{secrets.token_hex(2)}"
+    ok = await asyncio.to_thread(
+        db.create_memory_bubble,
+        chat_id,
+        slug,
+        body.name.strip(),
+        body.color_hex or "#3B82F6",
+        body.icon_name or "Cloud"
+    )
+    if not ok:
+        raise HTTPException(status_code=500, detail="Could not create Cloudy bubble")
+    db.bump_user_sync_version(chat_id, source="cloudy_bubble_create")
+    _invalidate_all_app_caches(chat_id)
+    return {"status": "ok", "slug": slug, "name": body.name.strip()}
+
+
+@router.post("/cloudy/memories", summary="Save Memory Node to Cloudy Cluster")
+async def add_cloudy_memory(body: CloudyMemoryCreateReq, chat_id: int = Depends(get_current_chat_id)):
+    slug = (body.bubble_slug or "everything").strip().lower()
+    title = (body.title or body.content[:56]).strip()
+    mid = await asyncio.to_thread(
+        db.save_bubble_memory,
+        chat_id,
+        body.content.strip(),
+        title,
+        slug,
+        None,
+        None,
+        None,
+        None,
+        body.tags or []
+    )
+    try:
+        db.save_user_fact(chat_id, body.content.strip(), category=slug)
+    except Exception:
+        pass
+    db.bump_user_sync_version(chat_id, source="cloudy_memory_add")
+    _invalidate_all_app_caches(chat_id)
+    return {"status": "ok", "memory_id": mid, "bubble_slug": slug, "title": title}
+
+
+@router.delete("/cloudy/memories/{memory_id}", summary="Delete Memory Node from Cloudy")
+async def remove_cloudy_memory(memory_id: int, chat_id: int = Depends(get_current_chat_id)):
+    deleted = await asyncio.to_thread(db.delete_cloudy_memory, chat_id, memory_id)
+    _invalidate_all_app_caches(chat_id)
+    return {"status": "ok" if deleted else "not_found", "deleted": deleted}
+
+
+@router.get("/cloudy/search", summary="Semantic Search Across Cloudy Bubbles")
+async def search_cloudy_endpoint(
+    q: str = Query(..., min_length=1),
+    bubble_slug: Optional[str] = Query(None),
+    chat_id: int = Depends(get_current_chat_id)
+):
+    matches = await asyncio.to_thread(
+        db.search_bubble_memories_cosine, chat_id, q.strip(), bubble_slug, 20, 0.2
+    )
+    # Merge matching memory_items & user_facts
+    q_low = q.strip().lower()
+    for row in list_memories(chat_id):
+        if q_low in str(row[1]).lower() or q_low in str(row[0]).lower():
+            matches.append({
+                "id": f"rem_{abs(hash(row[1])) % 100000}",
+                "title": row[1],
+                "content": f"Reminder ({row[0]}) · {row[3] or ''} {row[4] or ''}".strip(),
+                "bubble_slug": _infer_cloudy_slug(row[0], row[1]),
+                "similarity": 0.92
+            })
+    return {"query": q, "count": len(matches), "matches": matches[:25]}
+
+
+@router.get("/sync/pulse", summary="Ultra-fast Sync Version Pulse")
+async def sync_pulse(chat_id: int = Depends(get_current_chat_id)):
+    sync_info = await asyncio.to_thread(db.get_user_sync_version, chat_id)
+    has_code = chat_id in _SECURITY_CODE_EXISTS_CACHE
+    if not has_code:
+        sec = await asyncio.to_thread(db.ensure_user_security_code, chat_id)
+        has_code = bool(sec.get("security_code"))
+        if has_code:
+            _SECURITY_CODE_EXISTS_CACHE.add(chat_id)
+    return {
+        "chat_id": chat_id,
+        "sync_version": sync_info.get("version", 1),
+        "last_source": sync_info.get("last_source", "init"),
+        "has_security_code": has_code,
+    }
+
+
+def _build_cloudy_graph_from_data(
+    bubbles_meta: List[Dict[str, Any]],
+    bubble_mems: List[Dict[str, Any]],
+    raw_items: List[Any],
+    facts: List[Dict[str, Any]],
+    board: Dict[str, Any],
+    lists: List[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Assembles unified Cloudy clusters in memory without additional DB roundtrips."""
+    defaults = [
+        ("everything", "Everything", "#6366F1", "Inbox"),
+        ("work", "Work & Projects", "#3B82F6", "Briefcase"),
+        ("travel", "Travel & Transit", "#EC4899", "Plane"),
+        ("health", "Health & Fitness", "#10B981", "Heart"),
+        ("finance", "Finance & Bills", "#F59E0B", "CreditCard"),
+    ]
+    existing_slugs = {str(b.get("slug", "")).lower() for b in bubbles_meta}
+    merged_meta = list(bubbles_meta)
+    for s, n, col, ico in defaults:
+        if s not in existing_slugs:
+            merged_meta.append({"slug": s, "name": n, "color_hex": col, "icon_name": ico})
+
+    clusters: Dict[str, Dict[str, Any]] = {}
+    for b in merged_meta:
+        slug = (b.get("slug") or "everything").lower()
+        clusters[slug] = {
+            "id": slug,
+            "slug": slug,
+            "name": b.get("name") or slug.title(),
+            "color_hex": b.get("color_hex") or "#3B82F6",
+            "icon_name": b.get("icon_name") or "Cloud",
+            "items": [],
+            "tags": [],
+        }
+    if "everything" not in clusters:
+        clusters["everything"] = {
+            "id": "everything", "slug": "everything", "name": "Everything Cloud",
+            "color_hex": "#3B82F6", "icon_name": "Cloud", "items": [], "tags": []
+        }
+
+    for m in bubble_mems:
+        slug = (m.get("bubble_slug") or "everything").lower()
+        if slug not in clusters:
+            clusters[slug] = {
+                "id": slug, "slug": slug, "name": slug.replace("_", " ").title(),
+                "color_hex": "#6366F1", "icon_name": "Cloud", "items": [], "tags": []
+            }
+        node = {
+            "id": f"mem_{m['id']}",
+            "raw_id": m["id"],
+            "kind": "memory",
+            "title": m.get("title") or (m.get("content") or "")[:48],
+            "content": m.get("content") or m.get("ai_summary") or "",
+            "created_at": m.get("created_at"),
+            "deletable": True,
+        }
+        clusters[slug]["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    for row in raw_items:
+        cat, title, amt, d_val, t_val = row[0], row[1], row[2], row[3], row[4]
+        slug = _infer_cloudy_slug(cat, title)
+        if slug not in clusters:
+            slug = "everything"
+        meta_bits = []
+        if d_val:
+            meta_bits.append(str(d_val))
+        if t_val:
+            meta_bits.append(str(t_val)[:5])
+        if amt:
+            meta_bits.append(f"₹{amt}")
+        node = {
+            "id": f"rem_sync_{abs(hash((cat, title, str(d_val)))) % 1000000}",
+            "kind": "reminder",
+            "category": cat,
+            "title": title,
+            "content": f"Synced Reminder ({cat}) · {' · '.join(meta_bits)}" if meta_bits else f"Synced Reminder ({cat})",
+            "deletable": False,
+        }
+        clusters[slug]["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    for col_name, cards in (board or {}).items():
+        for c in cards:
+            slug = _infer_cloudy_slug("work", c.get("title", ""))
+            node = {
+                "id": f"task_{c['id']}",
+                "kind": "task",
+                "title": c.get("title"),
+                "content": f"Task [{col_name}] · Priority: {c.get('priority', 'medium')}",
+                "deletable": False,
+            }
+            clusters.get(slug, clusters["everything"])["items"].append(node)
+            if slug != "everything":
+                clusters["everything"]["items"].append(node)
+
+    for f in facts:
+        txt = f.get("fact") if isinstance(f, dict) else (f[1] if len(f) > 1 else str(f))
+        cat = f.get("category") if isinstance(f, dict) else (f[2] if len(f) > 2 else "general")
+        slug = _infer_cloudy_slug(cat, txt)
+        node = {"id": f"fact_{abs(hash(txt)) % 1000000}", "kind": "fact", "title": txt[:52], "content": txt, "deletable": False}
+        clusters.get(slug, clusters["everything"])["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    for sl in (lists or []):
+        slug = _infer_cloudy_slug(sl.get("category"), sl.get("name", ""))
+        item_names = ", ".join(it.get("title", "") for it in (sl.get("items") or [])[:4])
+        node = {
+            "id": f"list_{sl['id']}",
+            "kind": "list",
+            "title": f"List: {sl.get('name')}",
+            "content": f"{len(sl.get('items', []))} items synced" + (f": {item_names}" if item_names else ""),
+            "deletable": False,
+        }
+        clusters.get(slug, clusters["everything"])["items"].append(node)
+        if slug != "everything":
+            clusters["everything"]["items"].append(node)
+
+    bubble_list = []
+    for cl in clusters.values():
+        cnt = len(cl["items"])
+        coherence = min(99, 86 + min(cnt, 13))
+        top_tags = [f"#{cl['slug']}", f"#{cnt}Nodes"]
+        if cl["items"]:
+            top_tags.append(f"#{cl['items'][0].get('kind', 'memory')}")
+        bubble_list.append({
+            **cl,
+            "count": cnt,
+            "coherence": coherence,
+            "tags": top_tags,
+            "summary": (
+                f"{cl['name']} holds {cnt} live synced memory nodes across chat, reminders, tasks & lists."
+                if cnt > 0 else f"{cl['name']} cloud cluster is ready — add a memory or chat with SapticAI to populate it."
+            ),
+        })
+
+    return {
+        "brand": "SuperSaptic Cloudy",
+        "total_bubbles": len(bubble_list),
+        "total_memories": len(clusters["everything"]["items"]),
+        "bubbles": bubble_list,
+    }
+
+
+def _fetch_single_conn_snapshot_db(cid: int) -> Dict[str, Any]:
+    """Executes all user snapshot queries over a single reused SQLAlchemy connection (~1-2s on Neon PG)."""
+    try:
+        db._init_frontier_sqlite_if_needed()
+    except Exception:
+        pass
+    try:
+        db._ensure_chat_logs_channel_column()
+    except Exception:
+        pass
+
+    board = {"queue": [], "this_week": [], "today": [], "done": []}
+    lists_dict: Dict[int, Dict[str, Any]] = {}
+    rem_rows = []
+    bubbles_meta = []
+    bubble_mems = []
+    facts = []
+    chat_hist = []
+    google_connected = False
+    google_email = None
+    email_linked = None
+    github_conn = False
+    notion_conn = False
+    persona = "Saptic User"
+    username = None
+    first_name = ""
+    avatar_config: Dict[str, Any] = {}
+    reply_language = "hinglish"
+    public_uid = f"SAPTIC-{abs(cid) % 10000:04d}"
+    open_loops = []
+
+    with engine.connect() as conn:
+        u_row = conn.execute(
+            text("SELECT id, persona, first_name, language FROM users WHERE telegram_chat_id = :c"),
+            {"c": cid}
+        ).first()
+        uid = int(u_row[0]) if u_row else None
+        if u_row and u_row[1]:
+            persona = u_row[1]
+        if u_row and u_row[2]:
+            first_name = u_row[2]
+        if u_row and u_row[3]:
+            reply_language = db.normalize_language_code(u_row[3])
+        if uid:
+            public_uid = f"SAPTIC-{uid:04d}"
+            try:
+                av_row = conn.execute(
+                    text("SELECT username, avatar_config FROM users WHERE id = :u"),
+                    {"u": uid}
+                ).first()
+                if av_row:
+                    username = av_row[0]
+                    if av_row[1]:
+                        import json as _js_av
+                        avatar_config = _js_av.loads(av_row[1]) if isinstance(av_row[1], str) else dict(av_row[1])
+            except Exception:
+                pass
+            if not username:
+                try:
+                    username = db.ensure_default_username(cid, first_name)
+                except Exception:
+                    username = f"saptic_{abs(cid) % 10000:04d}"
+
+        if uid:
+            try:
+                for r in conn.execute(
+                    text("SELECT id, title, description, status, priority, due_date, created_at FROM board_cards WHERE user_id = :u ORDER BY id DESC"),
+                    {"u": uid}
+                ).fetchall():
+                    st = r[3] if r[3] in board else "queue"
+                    board[st].append({
+                        "id": r[0], "title": r[1], "description": r[2] or "", "status": r[3],
+                        "priority": r[4], "due_date": str(r[5]) if r[5] else None,
+                        "created_at": r[6].isoformat() if hasattr(r[6], "isoformat") else str(r[6])
+                    })
+            except Exception:
+                pass
+
+            try:
+                for r in conn.execute(
+                    text(
+                        "SELECT l.id, l.name, l.category, it.id, it.title, it.quantity, it.checked "
+                        "FROM smart_lists l LEFT JOIN smart_list_items it ON it.list_id = l.id "
+                        "WHERE l.user_id = :u ORDER BY l.id ASC, it.id ASC"
+                    ),
+                    {"u": uid}
+                ).fetchall():
+                    lid = r[0]
+                    if lid not in lists_dict:
+                        lists_dict[lid] = {"id": lid, "name": r[1], "category": r[2], "items": []}
+                    if r[3] is not None:
+                        lists_dict[lid]["items"].append({"id": r[3], "title": r[4], "quantity": r[5], "checked": bool(r[6])})
+            except Exception:
+                pass
+
+            try:
+                rem_rows = conn.execute(
+                    text(
+                        "SELECT m.id, m.category, m.title, m.amount, m.due_date, m.due_time, "
+                        "COALESCE(r.sent, false) as sent, r.remind_at "
+                        "FROM memory_items m LEFT JOIN reminders r ON r.item_id = m.id "
+                        "WHERE m.user_id = :u ORDER BY m.due_date NULLS LAST, m.due_time NULLS LAST, m.id DESC LIMIT 100"
+                    ),
+                    {"u": uid}
+                ).fetchall()
+            except Exception:
+                pass
+
+            try:
+                for r in conn.execute(
+                    text("SELECT slug, name, color_hex, icon_name FROM memory_bubbles WHERE user_id = :u ORDER BY id ASC"),
+                    {"u": uid}
+                ).fetchall():
+                    bubbles_meta.append({"slug": r[0], "name": r[1], "color_hex": r[2], "icon_name": r[3]})
+            except Exception:
+                pass
+
+            try:
+                for r in conn.execute(
+                    text("SELECT id, title, content, bubble_slug, created_at FROM memories WHERE user_id = :u AND status = 'active' ORDER BY id DESC LIMIT 100"),
+                    {"u": uid}
+                ).fetchall():
+                    bubble_mems.append({"id": r[0], "title": r[1], "content": r[2], "bubble_slug": r[3], "created_at": str(r[4])})
+            except Exception:
+                pass
+
+            try:
+                for r in conn.execute(
+                    text("SELECT id, fact, category FROM user_facts WHERE user_id = :u ORDER BY id DESC LIMIT 40"),
+                    {"u": uid}
+                ).fetchall():
+                    facts.append({"id": r[0], "fact": r[1], "category": r[2]})
+            except Exception:
+                pass
+
+            try:
+                raw_chat = conn.execute(
+                    text("SELECT role, message FROM chat_logs WHERE user_id = :u AND channel IN ('app', 'web') ORDER BY id DESC LIMIT 40"),
+                    {"u": uid}
+                ).fetchall()
+                cleaned = []
+                for cr in reversed(raw_chat):
+                    msg = (cr[1] or "").strip()
+                    if not msg:
+                        continue
+                    cleaned.append({"role": cr[0], "text": msg})
+                chat_hist = db.merge_pending_chat_history(cid, cleaned, channel="app")[-40:]
+            except Exception:
+                chat_hist = db.merge_pending_chat_history(cid, [], channel="app")[-40:]
+
+            try:
+                grow = conn.execute(
+                    text("SELECT refresh_token_enc, email FROM google_tokens WHERE user_id = :u LIMIT 1"),
+                    {"u": uid}
+                ).first()
+                if grow and grow[0]:
+                    google_connected = True
+                    google_email = grow[1]
+            except Exception:
+                pass
+
+            try:
+                is_pg = engine.dialect.name == "postgresql"
+                active_cond = "is_active = true" if is_pg else "is_active = 1"
+                for ir in conn.execute(
+                    text(f"SELECT service FROM user_integrations WHERE user_id = :u AND {active_cond}"),
+                    {"u": uid}
+                ).fetchall():
+                    svc = str(ir[0] or "").strip().lower()
+                    if svc == "github":
+                        github_conn = True
+                    elif svc == "notion":
+                        notion_conn = True
+            except Exception:
+                pass
+
+            try:
+                ver_cond = "verified = true" if engine.dialect.name == "postgresql" else "verified = 1"
+                erow = conn.execute(
+                    text(f"SELECT email FROM email_links WHERE user_id = :u AND {ver_cond} LIMIT 1"),
+                    {"u": uid}
+                ).first()
+                if erow and erow[0]:
+                    email_linked = erow[0]
+            except Exception:
+                pass
+
+    # Deduplicate reminder items
+    reminders = []
+    seen_ids = set()
+    raw_items_for_cloudy = []
+    for r in rem_rows:
+        rid = r[0]
+        if rid in seen_ids:
+            continue
+        seen_ids.add(rid)
+        reminders.append({
+            "id": rid, "category": r[1], "title": r[2], "amount": r[3],
+            "due_date": str(r[4]) if r[4] else None,
+            "due_time": str(r[5]) if r[5] else None,
+            "completed": bool(r[6]),
+            "remind_at": r[7].isoformat() if hasattr(r[7], "isoformat") else (str(r[7]) if r[7] else None),
+        })
+        raw_items_for_cloudy.append((r[1], r[2], r[3], r[4], r[5]))
+
+    # Local calendar events (all upcoming/today memory_items with due_date)
+    local_events = []
+    for rm in reminders:
+        if rm.get("due_date"):
+            t_str = str(rm["due_time"])[:8] if rm.get("due_time") else "10:00:00"
+            if len(t_str) == 5:
+                t_str += ":00"
+            local_events.append({
+                "id": f"local_{rm['id']}",
+                "title": f"🔔 {rm['title']}" if rm.get("category") == "reminder" else rm["title"],
+                "start": f"{rm['due_date']}T{t_str}",
+                "link": None,
+                "location": "",
+                "description": str(rm.get("category") or "reminder").capitalize(),
+                "source": rm.get("category") or "reminder",
+            })
+
+            try:
+                for r in conn.execute(
+                    text("SELECT id, name, company, commitments FROM contact_memories WHERE user_id = :u AND commitments IS NOT NULL AND commitments != '' ORDER BY id DESC LIMIT 12"),
+                    {"u": uid}
+                ).fetchall():
+                    open_loops.append({"id": r[0], "person": r[1], "company": r[2] or "", "commitment": r[3]})
+            except Exception:
+                pass
+
+    clean_lists = list(lists_dict.values())
+    cloudy = _build_cloudy_graph_from_data(bubbles_meta, bubble_mems, raw_items_for_cloudy, facts, board, clean_lists)
+
+    return {
+        "persona": persona,
+        "public_uid": public_uid,
+        "username": username or f"saptic_{abs(cid) % 10000:04d}",
+        "first_name": first_name,
+        "avatar_config": avatar_config,
+        "reply_language": reply_language,
+        "open_loops": open_loops,
+        "board": board,
+        "lists": clean_lists,
+        "reminders": reminders,
+        "local_events": local_events,
+        "cloudy": cloudy,
+        "chat_history": chat_hist,
+        "google_connected": google_connected,
+        "google_email": google_email,
+        "email_linked": email_linked,
+        "github_conn": github_conn,
+        "notion_conn": notion_conn,
+    }
+
+
+@router.get("/sync/snapshot", summary="Unified App State Snapshot Across All Tabs")
+async def sync_snapshot(chat_id: int = Depends(get_current_chat_id)):
+    """Single-connection full snapshot for instant synchronization across all app surfaces."""
+    cid = db.canonical_chat_id(chat_id)
+    if cid not in _SECURITY_CODE_EXISTS_CACHE:
+        await asyncio.to_thread(db.ensure_user_security_code, cid)
+        _SECURITY_CODE_EXISTS_CACHE.add(cid)
+
+    sync_info = await asyncio.to_thread(db.get_user_sync_version, cid)
+    cur_ver = sync_info.get("version", 1) if isinstance(sync_info, dict) else 1
+    now_ts = pytime.time()
+    cached_snap = _SNAPSHOT_CACHE.get((cid, cur_ver))
+    if cached_snap and now_ts < cached_snap.get("exp", 0):
+        return cached_snap["data"]
+
+    bundle = await asyncio.to_thread(_fetch_single_conn_snapshot_db, cid)
+    events = list(bundle["local_events"])
+    is_g_conn = bundle["google_connected"]
+    if is_g_conn:
+        try:
+            cal_res = await asyncio.wait_for(
+                get_calendar_events_route(view="upcoming", date_str=None, month_str=None, chat_id=cid),
+                timeout=2.5
+            )
+            if isinstance(cal_res, dict) and cal_res.get("events"):
+                events = cal_res["events"]
+        except Exception:
+            pass
+
+    now = timeutil.now(IST)
+    hr = now.hour
+    time_greeting = "Good morning" if hr < 12 else ("Good afternoon" if hr < 17 else "Good evening")
+    p_name = (bundle["persona"] or "explorer").lower()
+
+    clean_board = bundle["board"]
+    clean_lists = bundle["lists"]
+    clean_rems = bundle["reminders"]
+
+    all_tasks = []
+    for col, cards in clean_board.items():
+        for c in cards:
+            all_tasks.append({**c, "column": col})
+
+    integ_cards = [
+        {"id": "google_workspace", "name": "Google Workspace", "description": "Connect Gmail, Calendar & Drive workspace access.", "icon": "google", "connected": is_g_conn, "account": bundle["google_email"]},
+        {"id": "google_calendar", "name": "Google Calendar", "description": "Two-way schedule and meeting sync with Google Calendar.", "icon": "calendar", "connected": is_g_conn, "account": bundle["google_email"]},
+        {"id": "email_link", "name": "Email Link", "description": "Verified companion email for cross-device alerts.", "icon": "email", "connected": bool(bundle.get("email_linked")), "account": bundle.get("email_linked")},
+        {"id": "github", "name": "GitHub", "description": "Inspect repositories, issues, and workspace commits.", "icon": "github", "connected": bundle["github_conn"], "account": "Connected" if bundle["github_conn"] else None},
+        {"id": "notion", "name": "Notion Workspace", "description": "Sync pages, databases, and project boards.", "icon": "notion", "connected": bundle["notion_conn"], "account": "Connected" if bundle["notion_conn"] else None},
+    ]
+
+    snap_payload = {
+        "chat_id": cid,
+        "sync_version": cur_ver,
+        "last_source": sync_info.get("last_source", "snapshot") if isinstance(sync_info, dict) else "snapshot",
+        "user_profile": {
+            "public_uid": bundle.get("public_uid"),
+            "username": bundle.get("username"),
+            "first_name": bundle.get("first_name"),
+            "persona": bundle.get("persona"),
+            "avatar_config": bundle.get("avatar_config") or {},
+        },
+        "preferences": {
+            "reply_language": bundle.get("reply_language", "hinglish"),
+            "tone": bundle.get("persona", "concise"),
+            "sounds_enabled": bool((bundle.get("avatar_config") or {}).get("sounds_enabled", True)),
+            "larger_text": bool((bundle.get("avatar_config") or {}).get("larger_text", False)),
+            "theme": (bundle.get("avatar_config") or {}).get("theme", "azure"),
+        },
+        "open_loops": bundle.get("open_loops") or [],
+        "dashboard": {
+            "user_profile": {
+                "name": bundle.get("first_name") or bundle.get("username") or bundle["persona"],
+                "username": bundle.get("username"),
+                "public_uid": bundle.get("public_uid"),
+                "greeting": f"{time_greeting}, {p_name}",
+            },
+            "tasks_card": {"today_count": len(clean_board.get("today", [])), "queue_count": len(clean_board.get("queue", []))},
+            "reminders_card": {"count": len(clean_rems)},
+            "calendars_card": {"events_count": len(events)},
+            "lists_card": {"count": len(clean_lists)},
+        },
+        "tasks": {"board": clean_board, "all": all_tasks},
+        "reminders": {"section": "all", "count": len(clean_rems), "reminders": clean_rems},
+        "calendar": {"view": "upcoming", "is_connected": is_g_conn, "events_count": len(events), "events": events},
+        "lists": clean_lists,
+        "cloudy": bundle["cloudy"],
+        "chat_history": bundle["chat_history"],
+        "integrations": {"title": "Integrations", "cards": integ_cards},
+        "security": {"vault_locked": True, "code_length": 8, "two_step_wipe": True},
+    }
+    _SNAPSHOT_CACHE[(cid, cur_ver)] = {"exp": now_ts + 30.0, "data": snap_payload}
+    return snap_payload
+
+
+@router.post("/sync/all", summary="Force Cross-Service Memory & Data Re-Sync")
+async def force_sync_all(chat_id: int = Depends(get_current_chat_id)):
+    _invalidate_all_app_caches(chat_id)
+    db.bump_user_sync_version(chat_id, source="manual_sync_all")
+    snap = await sync_snapshot(chat_id=chat_id)
+    return {"status": "ok", "message": "All services, Cloudy memories, tasks, reminders & lists synchronized.", "snapshot": snap}
+
+
+@router.post("/security/challenge", summary="Issue One-Time Verification Pass to Unlock Token & 8-Digit Code Vault")
+async def security_vault_challenge(chat_id: int = Depends(get_current_chat_id)):
+    cid = db.canonical_chat_id(chat_id)
+    ch = db.create_security_vault_challenge(cid)
+    pass_code = ch["pass_code"]
+    delivered_via = "app_challenge"
+    delivered = False
+
+    # Try Telegram delivery if real Telegram bot is available
+    try:
+        from main import BOT_TOKEN, send_telegram_text
+        if BOT_TOKEN and cid > 0 and cid not in (100000001, 999999999):
+            await send_telegram_text(
+                cid,
+                f"🔐 SapticAI Vault Access Pass: `{pass_code}`\nSettings me is 6-digit pass ko enter karke apna 8-digit Security Code & Tokens view karein (valid 5 mins)."
+            )
+            delivered_via = "telegram"
+            delivered = True
+    except Exception:
+        pass
+
+    # Try linked Email delivery fallback
+    if not delivered:
+        try:
+            linked = db.get_linked_email(cid)
+            if linked and linked[0]:
+                from main import send_system_email
+                sent = await send_system_email(
+                    to_email=linked[0],
+                    subject=f"SapticAI Security Vault Access Pass: {pass_code}",
+                    body=f"Your one-time verification pass to view Settings Security Vault is: {pass_code}\nValid for 5 minutes."
+                )
+                if sent:
+                    delivered_via = "email"
+                    delivered = True
+        except Exception:
+            pass
+
+    resp_payload: Dict[str, Any] = {
+        "status": "ok",
+        "delivery": delivered_via,
+        "expires_in": ch["expires_in"],
+        "message": (
+            "Random verification pass sent via Telegram. Enter it below and confirm to unlock your 8-digit Security Code & Tokens."
+            if delivered_via == "telegram" else
+            "Verification pass generated for your session. Enter it below and confirm to view your 8-digit Security Code."
+        ),
+    }
+    if not delivered:
+        resp_payload["verification_pass"] = pass_code
+    return resp_payload
+
+
+@router.post("/security/unlock", summary="Verify One-Time Pass and Reveal 8-Digit Security Code & Tokens")
+async def unlock_security_vault(body: VaultUnlockReq, chat_id: int = Depends(get_current_chat_id)):
+    cid = db.canonical_chat_id(chat_id)
+    res = db.verify_security_vault_challenge(cid, body.passcode)
+    if not res.get("ok"):
+        raise HTTPException(status_code=403, detail=res.get("reason", "Invalid verification pass"))
+
+    sec = db.ensure_user_security_code(cid)
+    integ = await get_integrations_cards(chat_id=cid)
+    return {
+        "status": "unlocked",
+        "security_code": sec.get("security_code"),
+        "code_digits": 8,
+        "tokens": [
+            {
+                "id": card["id"],
+                "name": card["name"],
+                "connected": card["connected"],
+                "account": card.get("account") or ("Active" if card["connected"] else "Not linked")
+            }
+            for card in (integ.get("cards") or [])
+        ]
+    }
+
+
+@router.post("/security/rotate-code", summary="Regenerate 8-Digit App Security Code")
+async def rotate_security_code_endpoint(body: VaultUnlockReq, chat_id: int = Depends(get_current_chat_id)):
+    cid = db.canonical_chat_id(chat_id)
+    res = db.verify_security_vault_challenge(cid, body.passcode)
+    if not res.get("ok"):
+        raise HTTPException(status_code=403, detail="Enter valid verification pass or current 8-digit code to regenerate.")
+    new_code = db.rotate_user_security_code(cid)
+    return {"status": "ok", "security_code": new_code, "message": "New 8-digit security code generated and saved."}
+
+
+@router.post("/security/wipe/verify-code", summary="Step 1 of Settings Wipe: Verify 8-Digit Security Code")
+async def verify_settings_wipe_code(body: WipeVerifyCodeReq, chat_id: int = Depends(get_current_chat_id)):
+    cid = db.canonical_chat_id(chat_id)
+    db.ensure_user_security_code(cid)
+    if not db.verify_user_security_code(cid, body.code):
+        raise HTTPException(status_code=403, detail="Incorrect 8-digit Security Code. Unlock Security Vault in Settings to view/copy it.")
+
+    from state.pending import save_pending_action
+    confirm_tok = secrets.token_hex(16)
+    save_pending_action(cid, "settings_wipe_confirm", {"confirm_token": confirm_tok}, expires_minutes=5)
+    return {
+        "status": "code_verified",
+        "confirm_token": confirm_tok,
+        "message": "8-digit Security Code verified. Complete final confirmation to permanently delete all your data."
+    }
+
+
+@router.post("/security/wipe/confirm", summary="Step 2 of Settings Wipe: Final Confirmation & Execute")
+async def confirm_settings_wipe(body: WipeConfirmReq, chat_id: int = Depends(get_current_chat_id)):
+    cid = db.canonical_chat_id(chat_id)
+    if not body.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation required.")
+    from state.pending import get_pending_action, complete_pending_action
+    import hmac
+    pending = get_pending_action(cid)
+    if not pending or pending.get("action_kind") != "settings_wipe_confirm":
+        raise HTTPException(status_code=400, detail="Security verification session expired. Re-enter your 8-digit code.")
+    expected_tok = str((pending.get("payload") or {}).get("confirm_token") or "")
+    if not expected_tok or not hmac.compare_digest(expected_tok, body.confirm_token.strip()):
+        raise HTTPException(status_code=403, detail="Invalid confirmation token.")
+
+    complete_pending_action(pending["id"], status="confirmed")
+    db.wipe_all_user_memories(cid)
+    db.ensure_user(cid)
+    new_sec = db.ensure_user_security_code(cid)
+    _invalidate_all_app_caches(cid)
+    sync_info = db.get_user_sync_version(cid)
+    return {
+        "status": "ok",
+        "wipe_executed": True,
+        "sync_version": sync_info.get("version"),
+        "new_security_code": new_sec.get("security_code"),
+        "message": "All memories, Cloudy bubbles, tasks, reminders, lists, chat history and connected tokens have been permanently deleted."
+    }
 
 
 

@@ -234,7 +234,7 @@ def _embed_with_gemini(content: str, is_query: bool = False) -> Optional[List[fl
                     "content": {"parts": [{"text": text_clean}]},
                     "outputDimensionality": 384
                 }
-                res = sess.post(url, json=payload, timeout=3.0)
+                res = sess.post(url, json=payload, timeout=1.5)
                 if res.status_code == 200:
                     data = res.json()
                     values = data.get("embedding", {}).get("values")
@@ -526,12 +526,14 @@ def invalidate_memory_caches(user_id: Optional[int] = None):
 
 def resolve_user_id(chat_id_or_user_id: int) -> int:
     """Resolves telegram_chat_id or direct user_id into the internal users.id primary key."""
+    # Fast path if already resolved as internal users.id
+    if chat_id_or_user_id in _RESOLVED_USER_ID_CACHE:
+        return _RESOLVED_USER_ID_CACHE[chat_id_or_user_id]
     try:
         from db import canonical_chat_id
         chat_id_or_user_id = canonical_chat_id(chat_id_or_user_id)
     except Exception:
         pass
-
 
     if chat_id_or_user_id in _RESOLVED_USER_ID_CACHE:
         return _RESOLVED_USER_ID_CACHE[chat_id_or_user_id]
@@ -540,19 +542,17 @@ def resolve_user_id(chat_id_or_user_id: int) -> int:
     with db.engine.connect() as conn:
         try:
             row = conn.execute(
-                text("SELECT id FROM users WHERE telegram_chat_id = :c"),
+                text(
+                    "SELECT id FROM users WHERE telegram_chat_id = :c OR id = :c "
+                    "ORDER BY CASE WHEN telegram_chat_id = :c THEN 0 ELSE 1 END LIMIT 1"
+                ),
                 {"c": chat_id_or_user_id}
             ).fetchone()
             if row:
-                _RESOLVED_USER_ID_CACHE[chat_id_or_user_id] = row[0]
-                return row[0]
-            row2 = conn.execute(
-                text("SELECT id FROM users WHERE id = :uid"),
-                {"uid": chat_id_or_user_id}
-            ).fetchone()
-            if row2:
-                _RESOLVED_USER_ID_CACHE[chat_id_or_user_id] = row2[0]
-                return row2[0]
+                uid_val = int(row[0])
+                _RESOLVED_USER_ID_CACHE[chat_id_or_user_id] = uid_val
+                _RESOLVED_USER_ID_CACHE[uid_val] = uid_val
+                return uid_val
         except Exception:
             pass
 
@@ -1040,6 +1040,21 @@ def save_measurement(
             return res.fetchone()[0]
 
 
+_PG_MEAS_COMPAT: Optional[bool] = None
+_PG_WC_COMPAT: Optional[bool] = None
+
+def _has_pg_column(table_name: str, col_name: str) -> bool:
+    try:
+        with db.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT 1 FROM information_schema.columns WHERE table_name = :t AND column_name = :c LIMIT 1"),
+                {"t": table_name, "c": col_name}
+            ).first()
+            return bool(row)
+    except Exception:
+        return False
+
+
 def get_measurements(
     user_id: int,
     metric: Optional[str] = None,
@@ -1049,11 +1064,18 @@ def get_measurements(
     limit: int = 10
 ) -> List[Dict[str, Any]]:
     """Retrieves structured measurements via exact SQL lookup."""
+    global _PG_MEAS_COMPAT
     now_ts = time.time()
     ck = (user_id, metric, subject_entity_id, str(date_from), str(date_to), limit)
     if ck in _MEASUREMENTS_CACHE and (now_ts - _MEASUREMENTS_CACHE[ck]["ts"] < 120.0):
         return _MEASUREMENTS_CACHE[ck]["data"]
     _init_sqlite_if_needed()
+    if db.engine.dialect.name == "postgresql":
+        if _PG_MEAS_COMPAT is None:
+            _PG_MEAS_COMPAT = _has_pg_column("measurements", "metric")
+        if not _PG_MEAS_COMPAT:
+            _MEASUREMENTS_CACHE[ck] = {"ts": now_ts, "data": []}
+            return []
     where_clauses = ["m.user_id = :uid"]
     params: Dict[str, Any] = {"uid": user_id, "lim": limit}
     if metric:
@@ -1849,11 +1871,18 @@ def save_working_context(
 
 def get_working_context(chat_id: int) -> Dict[str, Any]:
     """Retrieves persistent working context across server restarts with short-TTL caching."""
+    global _PG_WC_COMPAT
     now_ts = time.time()
     cached = _WORKING_CTX_CACHE.get(chat_id)
     if cached and (now_ts - cached["ts"] < 60.0):
         return cached["data"]
     _init_sqlite_if_needed()
+    if db.engine.dialect.name == "postgresql":
+        if _PG_WC_COMPAT is None:
+            _PG_WC_COMPAT = _has_pg_column("working_contexts", "active_project")
+        if not _PG_WC_COMPAT:
+            _WORKING_CTX_CACHE[chat_id] = {"ts": now_ts, "data": {}}
+            return {}
     with db.engine.connect() as conn:
         row = conn.execute(
             text("SELECT active_project, current_topic, current_task, last_connector, document_context, pending_action, updated_at FROM working_contexts WHERE chat_id = :cid"),
@@ -2213,11 +2242,20 @@ def update_commitment_status(
         return res.rowcount > 0
 
 
+_PG_COMMIT_DESC_COMPAT: Optional[bool] = None
+
+
 def get_commitments_due_for_nudge(now_dt: Optional[datetime] = None) -> List[Dict[str, Any]]:
     """Returns all pending commitments ready to be nudged (nudge_count < max_nudges)."""
+    global _PG_COMMIT_DESC_COMPAT
     _init_sqlite_if_needed()
     now_dt = now_dt or timeutil.now(IST)
     is_pg = db.engine.dialect.name == "postgresql"
+    if is_pg:
+        if _PG_COMMIT_DESC_COMPAT is None:
+            _PG_COMMIT_DESC_COMPAT = _has_pg_column("commitments", "description")
+        if not _PG_COMMIT_DESC_COMPAT:
+            return []
 
     with db.engine.connect() as conn:
         if is_pg:

@@ -35,6 +35,8 @@ os.environ["TELEGRAM_OTP_BOT_USERNAME"] = "PeculiarAI_Verify_Bot"
 os.environ["PECULIARAI_WEB_VERIFY_DB"] = "test_web_verify.sqlite3"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["AGENT_CORE"] = "v1"
+# Unit-test harness compatibility for legacy endpoint tests; strict production tests override to false
+os.environ.setdefault("ALLOW_UNVERIFIED_CHAT_ID", "true")
 
 import main
 import llm
@@ -45,11 +47,18 @@ import multimodal
 
 @pytest.fixture(autouse=True)
 def reset_provider_cooldowns_fixture():
-    """Ensure LLM provider cooldowns are cleared before and after each test."""
+    """Ensure LLM provider cooldowns and auth rate limiters are cleared before and after each test."""
     from llm.provider import reset_provider_cooldowns
+    from core.security import admin_login_limiter, otp_start_limiter, otp_verify_limiter
     reset_provider_cooldowns()
+    admin_login_limiter.reset()
+    otp_start_limiter.reset()
+    otp_verify_limiter.reset()
     yield
     reset_provider_cooldowns()
+    admin_login_limiter.reset()
+    otp_start_limiter.reset()
+    otp_verify_limiter.reset()
 
 
 @pytest.fixture(scope="session")

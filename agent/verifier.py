@@ -469,7 +469,8 @@ async def audit_claims_with_llm(
             ],
             response_format={"type": "json_object"},
             temperature=0.0,
-            timeout=8.0,
+            timeout=5.0,
+            max_retries_per_provider=0,
             tier="fast"
         )
         if resp.text:

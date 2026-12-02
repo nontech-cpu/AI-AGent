@@ -1,0 +1,4106 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="azure">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>SapticAI — Interactive Companion App</title>
+  <link rel="icon" type="image/png" href="assets/img/sapticai-logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* ==========================================================================
+       SAPTIC AI — INDUSTRY-LEVEL 1-COMMAND DESIGN TOKEN ARCHITECTURE
+       Change --brand-h (Hue) or call setAppTheme('azure'|'indigo'|'emerald'|'amber'|'obsidian')
+       to retheme the entire app, gradients, ambient sky mesh, and liquid glass in 1 command.
+       ========================================================================== */
+    :root {
+      /* 1-COMMAND MASTER COLOR CONTROLS */
+      --brand-h: 215;
+      --brand-s: 84%;
+      --brand-l: 52%;
+
+      /* Derived Palette Tokens (Auto-computed from Master Color) */
+      --brand-primary: hsl(var(--brand-h), var(--brand-s), var(--brand-l));
+      --brand-deep: hsl(var(--brand-h), var(--brand-s), 41%);
+      --brand-light: hsl(var(--brand-h), 92%, 67%);
+      --brand-pale: hsl(var(--brand-h), 88%, 94%);
+      --brand-tint: hsla(var(--brand-h), 90%, 62%, 0.24);
+      --brand-tint-soft: hsla(var(--brand-h), 92%, 74%, 0.16);
+
+      /* Gradients matching UI Reference */
+      --bg-canvas: #EEF2F8;
+      --bg-shell: #F5F7FC;
+      --bg-mesh:
+        radial-gradient(circle at 92% 6%, var(--brand-tint) 0%, transparent 46%),
+        radial-gradient(circle at 12% 32%, var(--brand-tint-soft) 0%, transparent 44%),
+        linear-gradient(180deg, #F6F8FC 0%, #EDF1F8 100%);
+      --hero-gradient: linear-gradient(135deg,
+        hsl(var(--brand-h), 78%, 46%) 0%,
+        hsl(var(--brand-h), 85%, 58%) 52%,
+        hsl(calc(var(--brand-h) - 4), 90%, 72%) 100%);
+      --pill-gradient: linear-gradient(135deg,
+        hsl(var(--brand-h), 78%, 46%) 0%,
+        hsl(var(--brand-h), 86%, 60%) 100%);
+
+      /* Surfaces & Liquid Glass */
+      --surface-card: rgba(255, 255, 255, 0.86);
+      --surface-card-solid: #FFFFFF;
+      --surface-frosted: rgba(255, 255, 255, 0.66);
+      --surface-frosted-hover: rgba(255, 255, 255, 0.88);
+      --glass-dock-bg: linear-gradient(135deg, rgba(255, 255, 255, 0.78) 0%, rgba(242, 246, 255, 0.56) 100%);
+      --glass-border: rgba(255, 255, 255, 0.88);
+      --border-hairline: rgba(15, 23, 42, 0.08);
+      --border-card: hsla(var(--brand-h), 45%, 82%, 0.65);
+
+      /* Typography Colors */
+      --ink-primary: #0F172A;
+      --ink-secondary: #475569;
+      --ink-muted: #64748B;
+      --ink-inverse: #FFFFFF;
+
+      /* Shadows */
+      --shadow-card: 0 12px 30px -10px hsla(var(--brand-h), 60%, 35%, 0.14);
+      --shadow-pill: 0 8px 20px -4px hsla(var(--brand-h), 80%, 45%, 0.34);
+      --shadow-glass-dock:
+        0 16px 38px -8px rgba(15, 23, 42, 0.14),
+        0 2px 10px -2px hsla(var(--brand-h), 70%, 50%, 0.12),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.96),
+        inset 0 -1px 1px hsla(var(--brand-h), 60%, 50%, 0.08);
+
+      /* Fonts & Radii */
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --radius-card: 24px;
+      --radius-md: 16px;
+      --radius-sm: 12px;
+      --radius-pill: 9999px;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* 1-Command Alternate Theme Presets */
+    html[data-theme="indigo"]  { --brand-h: 238; --brand-s: 78%; --brand-l: 58%; }
+    html[data-theme="emerald"] { --brand-h: 160; --brand-s: 76%; --brand-l: 40%; }
+    html[data-theme="amber"]   { --brand-h: 26;  --brand-s: 88%; --brand-l: 52%; }
+    html[data-theme="rose"]    { --brand-h: 342; --brand-s: 82%; --brand-l: 54%; }
+    html[data-theme="obsidian"] {
+      --brand-h: 215; --brand-s: 90%; --brand-l: 60%;
+      --bg-canvas: #090B10;
+      --bg-shell: #0F1219;
+      --bg-mesh:
+        radial-gradient(circle at 90% 8%, hsla(var(--brand-h), 85%, 55%, 0.22) 0%, transparent 48%),
+        linear-gradient(180deg, #111520 0%, #0A0C12 100%);
+      --surface-card: rgba(24, 29, 41, 0.85);
+      --surface-card-solid: #171C28;
+      --surface-frosted: rgba(30, 36, 51, 0.72);
+      --surface-frosted-hover: rgba(40, 48, 66, 0.9);
+      --glass-dock-bg: linear-gradient(135deg, rgba(30, 36, 50, 0.78) 0%, rgba(16, 20, 29, 0.65) 100%);
+      --glass-border: rgba(255, 255, 255, 0.14);
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-card: rgba(255, 255, 255, 0.1);
+      --ink-primary: #F8FAFC;
+      --ink-secondary: #CBD5E1;
+      --ink-muted: #94A3B8;
+      --shadow-card: 0 14px 32px -10px rgba(0, 0, 0, 0.55);
+      --shadow-glass-dock:
+        0 18px 40px -8px rgba(0, 0, 0, 0.65),
+        inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-sans);
+      background: var(--bg-canvas);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(148, 163, 184, 0.22), transparent 50%),
+        radial-gradient(circle at 80% 80%, hsla(var(--brand-h), 80%, 60%, 0.18), transparent 55%),
+        #9AA4B4;
+    }
+
+    html[data-theme="obsidian"] body {
+      background: radial-gradient(circle at 50% 20%, #171B26 0%, #07090D 80%);
+    }
+
+    /* Desktop Preview Frame (390x844 iPhone Viewport) */
+    .phone-frame {
+      width: 100%;
+      max-width: 390px;
+      height: 844px;
+      max-height: 96vh;
+      background: var(--bg-mesh);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border-radius: 46px;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      box-shadow:
+        0 0 0 9px rgba(15, 23, 42, 0.08),
+        0 32px 80px rgba(15, 23, 42, 0.34);
+      transition: background 280ms var(--ease);
+    }
+
+    @media (max-width: 480px) {
+      body { background: var(--bg-shell); }
+      .phone-frame {
+        max-width: 100vw;
+        height: 100vh;
+        max-height: 100vh;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+    }
+
+    /* Status Bar */
+    .status-bar {
+      height: 38px;
+      padding: 10px 22px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      z-index: 30;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dynamic-island {
+      width: 96px;
+      height: 22px;
+      background: #0F172A;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 10px;
+    }
+
+    .island-pulse {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: hsl(var(--brand-h), 92%, 68%);
+      box-shadow: 0 0 8px hsl(var(--brand-h), 92%, 68%);
+    }
+
+    .island-label {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #E2E8F0;
+    }
+
+    /* Top App Bar (Avatar + Frosted Glass Circular Controls like UI Reference) */
+    .top-bar {
+      padding: 10px 20px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      z-index: 30;
+      flex-shrink: 0;
+    }
+
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .brand-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: #0A0C10;
+      border: 2px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+      flex-shrink: 0;
+    }
+
+    .brand-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .brand-meta {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink-primary);
+      line-height: 1.15;
+    }
+
+    .sync-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .sync-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #10B981;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .glass-circle-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: var(--surface-frosted);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--glass-border);
+      color: var(--ink-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.08);
+      transition: transform 150ms var(--ease), background-color 150ms var(--ease);
+    }
+
+    .glass-circle-btn:hover { background: var(--surface-frosted-hover); }
+    .glass-circle-btn:active { transform: scale(0.93); }
+
+    /* Main Scrollable Content Viewport */
+    .main-scroll {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 6px 20px 110px;
+      scrollbar-width: none;
+    }
+    .main-scroll::-webkit-scrollbar { display: none; }
+
+    .tab-view { display: none; animation: viewEnter 220ms var(--ease); }
+    .tab-view.active { display: block; }
+
+    @keyframes viewEnter {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Typography */
+    .page-h1 {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.12;
+      color: var(--ink-primary);
+      margin-bottom: 14px;
+    }
+
+    .section-row-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 20px 0 10px;
+    }
+
+    .section-label {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink-primary);
+    }
+
+    .section-action-link {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--brand-primary);
+      background: none;
+      border: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    /* Horizontal Filter Pills (Matched to Reference Screen 1 & 2) */
+    .pill-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 2px 0 14px;
+      scrollbar-width: none;
+    }
+    .pill-strip::-webkit-scrollbar { display: none; }
+
+    .filter-pill {
+      padding: 9px 18px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--glass-border);
+      background: var(--surface-frosted);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--ink-secondary);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 150ms var(--ease), background 180ms var(--ease), color 180ms var(--ease), box-shadow 180ms var(--ease);
+    }
+
+    .filter-pill.active {
+      background: var(--pill-gradient);
+      color: var(--ink-inverse);
+      border-color: transparent;
+      box-shadow: var(--shadow-pill);
+    }
+
+    .filter-pill:active { transform: scale(0.96); }
+
+    /* Signature Blue Gradient Hero Card (Matched directly to Reference Image!) */
+    .azure-hero-card {
+      position: relative;
+      background: var(--hero-gradient);
+      border-radius: 26px;
+      padding: 22px;
+      color: #FFFFFF;
+      box-shadow: 0 18px 36px -10px hsla(var(--brand-h), 78%, 42%, 0.44);
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+
+    .azure-hero-card::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 85% 15%, rgba(255, 255, 255, 0.24) 0%, transparent 55%);
+      pointer-events: none;
+    }
+
+    .hero-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .hero-card-kicker {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.82);
+      margin-bottom: 4px;
+    }
+
+    .hero-card-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: #FFFFFF;
+    }
+
+    .hero-card-orb {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      overflow: hidden;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+      background: #0A0C10;
+      flex-shrink: 0;
+      cursor: pointer;
+    }
+
+    .hero-card-orb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .hero-card-desc {
+      font-size: 13px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.9);
+      margin: 12px 0 16px;
+      position: relative;
+      z-index: 2;
+    }
+
+    /* Glowing Progress Slider Track (Direct match to Reference Screen 2!) */
+    .glow-progress-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: relative;
+      z-index: 2;
+      margin-bottom: 16px;
+    }
+
+    .glow-pct {
+      font-family: var(--font-sans);
+      font-size: 24px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      min-width: 56px;
+    }
+
+    .glow-track {
+      flex: 1;
+      height: 10px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.22);
+      position: relative;
+      overflow: visible;
+    }
+
+    .glow-fill {
+      height: 100%;
+      border-radius: 9999px;
+      background: linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0%, #FFFFFF 100%);
+      position: relative;
+      transition: width 320ms var(--ease);
+    }
+
+    .glow-knob {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      position: absolute;
+      right: -6px;
+      top: 50%;
+      transform: translateY(-50%);
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.95);
+    }
+
+    .hero-card-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      position: relative;
+      z-index: 2;
+    }
+
+    .hero-glass-btn {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.38);
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 150ms var(--ease), transform 150ms var(--ease);
+    }
+
+    .hero-glass-btn.solid {
+      background: #FFFFFF;
+      color: var(--brand-deep);
+      border-color: #FFFFFF;
+    }
+
+    .hero-glass-btn:active { transform: scale(0.97); }
+
+    /* Telemetry Strip */
+    .telemetry-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .telemetry-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: var(--surface-frosted);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--glass-border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Standard Frosted Glass Cards */
+    .glass-card {
+      background: var(--surface-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border-card);
+      border-radius: 20px;
+      padding: 16px;
+      margin-bottom: 10px;
+      box-shadow: var(--shadow-card);
+      transition: transform 150ms var(--ease), border-color 150ms var(--ease);
+    }
+
+    .item-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .time-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--brand-primary);
+      background: var(--brand-pale);
+      padding: 5px 9px;
+      border-radius: 10px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .item-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.35;
+      margin-bottom: 3px;
+    }
+
+    .item-sub {
+      font-size: 12px;
+      color: var(--ink-muted);
+      line-height: 1.4;
+    }
+
+    .action-btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .btn-mini {
+      padding: 7px 14px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border-card);
+      background: var(--surface-card-solid);
+      color: var(--ink-primary);
+      cursor: pointer;
+      transition: transform 140ms var(--ease), background 140ms var(--ease);
+    }
+
+    .btn-mini.primary {
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      border-color: transparent;
+      box-shadow: 0 4px 12px hsla(var(--brand-h), 80%, 50%, 0.28);
+    }
+
+    .btn-mini:active { transform: scale(0.96); }
+    .btn-mini[disabled], .btn-danger-solid[disabled], .chat-send-btn[disabled], .hero-glass-btn[disabled], .filter-pill[disabled] {
+      opacity: 0.72;
+      cursor: wait;
+      pointer-events: none;
+    }
+
+    @keyframes sapticSpin {
+      to { transform: rotate(360deg); }
+    }
+    .saptic-spin {
+      width: 13px;
+      height: 13px;
+      border-radius: 999px;
+      border: 2px solid currentColor;
+      border-top-color: transparent;
+      display: inline-block;
+      animation: sapticSpin 0.65s linear infinite;
+      vertical-align: middle;
+    }
+    /* Interactive 3D Chrome Saturn Orb Animations */
+    @keyframes orbFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes orbSpinFast {
+      0% { transform: perspective(600px) rotateY(0deg); }
+      100% { transform: perspective(600px) rotateY(360deg); }
+    }
+    @keyframes orbSway3D {
+      0%, 100% { transform: perspective(600px) rotateY(-12deg) rotateX(4deg); }
+      50% { transform: perspective(600px) rotateY(14deg) rotateX(-4deg); }
+    }
+    @keyframes ringPrecess {
+      0%, 100% { transform: rotate(-18deg) scaleY(0.95); }
+      50% { transform: rotate(-11deg) scaleY(1.06); }
+    }
+    @keyframes packetFly {
+      0% { transform: translate(0px, 0px) scale(0.55); opacity: 0; }
+      20% { opacity: 1; }
+      55% { transform: translate(62px, -20px) scale(1.1); opacity: 1; }
+      100% { transform: translate(118px, -2px) scale(0.6); opacity: 0; }
+    }
+    @keyframes eyeGlowPulse {
+      0%, 100% { filter: drop-shadow(0 0 3px currentColor); opacity: 0.92; }
+      50% { filter: drop-shadow(0 0 8px currentColor); opacity: 1; }
+    }
+    .saptic-orb-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .saptic-orb-float {
+      position: relative;
+      animation: orbFloat 2.8s ease-in-out infinite;
+    }
+    .saptic-orb-float.fast {
+      animation: orbFloat 0.9s ease-in-out infinite;
+    }
+    .saptic-orb-sphere {
+      animation: orbSway3D 4.6s ease-in-out infinite;
+    }
+    .saptic-orb-sphere.spin {
+      animation: orbSpinFast 1.3s linear infinite;
+    }
+    .saptic-orb-ring {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      animation: ringPrecess 3.2s ease-in-out infinite;
+    }
+    .saptic-orb-eyes {
+      animation: eyeGlowPulse 2.1s ease-in-out infinite;
+    }
+    .saptic-packet-stage {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      position: relative;
+    }
+    .saptic-packet {
+      position: absolute;
+      left: 44px;
+      top: 18px;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 10px;
+      font-weight: 800;
+      color: #FFF;
+      background: var(--brand-primary);
+      box-shadow: 0 2px 10px hsla(var(--brand-h), 85%, 55%, 0.45);
+      animation: packetFly 1.15s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      pointer-events: none;
+    }
+    .saptic-packet.p2 { animation-delay: 0.36s; }
+    .saptic-packet.p3 { animation-delay: 0.72s; }
+    .saptic-target-node {
+      margin-left: auto;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: #0F172A;
+      color: #FFF;
+      font-size: 11px;
+      font-weight: 800;
+      border: 1.5px solid var(--brand-light);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+    }
+    body.large-text .phone-frame { font-size: 16px; }
+    body.large-text .item-title, body.large-text .bubble-ai, body.large-text .bubble-user { font-size: 15.5px; }
+    .star-row { display: flex; gap: 6px; margin: 8px 0; }
+    .star-btn { border: none; background: transparent; font-size: 22px; cursor: pointer; color: #CBD5E1; padding: 2px; }
+    .star-btn.lit { color: #F59E0B; }
+      margin-right: 6px;
+      flex-shrink: 0;
+    }
+    .saptic-spin.solo { margin-right: 0; }
+
+    /* Tasks Tab Specifics */
+    .task-check-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 7px;
+      border: 1.8px solid var(--brand-primary);
+      background: transparent;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-top: 1px;
+      color: #FFFFFF;
+      transition: background 150ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .task-check-btn.checked {
+      background: var(--pill-gradient);
+      border-color: transparent;
+    }
+
+    .task-done .item-title {
+      text-decoration: line-through;
+      color: var(--ink-muted);
+    }
+
+    .tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      background: var(--brand-pale);
+      color: var(--brand-deep);
+      margin-top: 6px;
+      margin-right: 4px;
+    }
+
+    .tag-chip.neutral {
+      background: rgba(100, 116, 139, 0.1);
+      color: var(--ink-secondary);
+    }
+
+    .tag-chip.synced {
+      background: rgba(16, 185, 129, 0.12);
+      color: #047857;
+    }
+
+    /* Primary Full-Width Floating Pill Action (like "Start Cycling >>>" in Reference!) */
+    .cta-pill-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 14px 6px 6px;
+      border-radius: 9999px;
+      background: var(--surface-frosted);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+      width: 100%;
+      margin-top: 12px;
+      transition: transform 150ms var(--ease);
+    }
+    .cta-pill-bar:active { transform: scale(0.98); }
+
+    .cta-pill-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: var(--shadow-pill);
+    }
+
+    .cta-pill-label {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+
+    .cta-pill-chevrons {
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: var(--ink-muted);
+    }
+
+    /* Center AI Chat View */
+    .chat-context-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      background: var(--surface-frosted);
+      border: 1px solid var(--glass-border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin-bottom: 12px;
+    }
+
+    .chat-stream {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .bubble-user {
+      align-self: flex-end;
+      max-width: 82%;
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      padding: 12px 16px;
+      border-radius: 20px 20px 6px 20px;
+      font-size: 13.5px;
+      line-height: 1.45;
+      box-shadow: var(--shadow-pill);
+    }
+
+    .bubble-ai {
+      align-self: flex-start;
+      max-width: 90%;
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      color: var(--ink-primary);
+      padding: 13px 16px;
+      border-radius: 20px 20px 20px 6px;
+      font-size: 13.5px;
+      line-height: 1.5;
+      box-shadow: var(--shadow-card);
+    }
+
+    .bubble-ai-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--brand-primary);
+      margin-bottom: 4px;
+    }
+
+    .inline-action-card {
+      margin-top: 10px;
+      padding: 12px;
+      border-radius: 14px;
+      background: var(--bg-shell);
+      border: 1px solid var(--border-card);
+    }
+
+    .chat-composer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 6px 6px 14px;
+      border-radius: 9999px;
+      background: var(--surface-card-solid);
+      border: 1px solid var(--border-card);
+      box-shadow: var(--shadow-card);
+      margin-top: 10px;
+    }
+
+    .chat-input {
+      flex: 1;
+      border: none;
+      background: transparent;
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      color: var(--ink-primary);
+      outline: none;
+    }
+
+    .chat-send-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: none;
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* Calendar Day Strip */
+    .day-strip {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .day-cell {
+      padding: 8px 2px;
+      border-radius: 14px;
+      background: var(--surface-frosted);
+      border: 1px solid var(--glass-border);
+      text-align: center;
+      cursor: pointer;
+      transition: background 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .day-cell.active {
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      border-color: transparent;
+      box-shadow: var(--shadow-pill);
+    }
+
+    .day-name { font-size: 10px; font-weight: 600; opacity: 0.75; }
+    .day-num  { font-size: 14px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    /* ==========================================================================
+       BOTTOM 5-TAB LIQUID GLASS NAVIGATION DOCK
+       Order: Dashboard -> Tasks -> [AI Chat Center Orb] -> Calendar -> Lists
+       ========================================================================== */
+    .liquid-dock-wrap {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 14px;
+      z-index: 40;
+      pointer-events: none;
+    }
+
+    .liquid-dock {
+      pointer-events: auto;
+      position: relative;
+      height: 68px;
+      border-radius: 9999px;
+      background: var(--glass-dock-bg);
+      backdrop-filter: blur(28px) saturate(195%);
+      -webkit-backdrop-filter: blur(28px) saturate(195%);
+      border: 1px solid var(--glass-border);
+      box-shadow: var(--shadow-glass-dock);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      padding: 0 6px;
+    }
+
+    /* Subtle liquid refraction sheen across dock */
+    .liquid-dock::before {
+      content: "";
+      position: absolute;
+      inset: 1px;
+      border-radius: 9999px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.0) 52%);
+      pointer-events: none;
+    }
+
+    .dock-tab {
+      position: relative;
+      z-index: 2;
+      background: none;
+      border: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      height: 52px;
+      border-radius: 9999px;
+      color: var(--ink-muted);
+      font-family: var(--font-sans);
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 160ms var(--ease), background 180ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .dock-tab.active:not(.center-chat) {
+      color: var(--brand-primary);
+      background: rgba(255, 255, 255, 0.65);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 12px rgba(15, 23, 42, 0.06);
+    }
+
+    html[data-theme="obsidian"] .dock-tab.active:not(.center-chat) {
+      background: rgba(255, 255, 255, 0.1);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+
+    .dock-tab:active { transform: scale(0.94); }
+
+    /* Center Elevated AI Chat Orb Tab */
+    .dock-tab.center-chat {
+      height: 60px;
+      transform: translateY(-10px);
+    }
+
+    .center-orb-btn {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: var(--pill-gradient);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2.5px solid rgba(255, 255, 255, 0.92);
+      box-shadow:
+        0 10px 24px hsla(var(--brand-h), 82%, 46%, 0.45),
+        inset 0 2px 4px rgba(255, 255, 255, 0.45);
+      transition: transform 180ms var(--ease), box-shadow 180ms var(--ease);
+    }
+
+    .dock-tab.center-chat.active .center-orb-btn {
+      transform: scale(1.06);
+      box-shadow:
+        0 12px 28px hsla(var(--brand-h), 85%, 48%, 0.58),
+        0 0 0 4px hsla(var(--brand-h), 90%, 62%, 0.2);
+    }
+
+    .dock-tab.center-chat .dock-label {
+      color: var(--brand-primary);
+      font-weight: 700;
+      margin-top: 1px;
+    }
+
+    /* 3-Dots Popover Menu */
+    .kebab-menu {
+      position: absolute;
+      top: 90px;
+      right: 18px;
+      width: 248px;
+      background: var(--surface-card-solid);
+      border: 1px solid var(--border-card);
+      border-radius: 22px;
+      padding: 8px;
+      box-shadow: 0 20px 44px -8px rgba(15, 23, 42, 0.2);
+      z-index: 60;
+      display: none;
+      animation: viewEnter 180ms var(--ease);
+    }
+    .kebab-menu.open { display: block; }
+
+    .kebab-item {
+      width: 100%;
+      padding: 11px 12px;
+      border: none;
+      background: none;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      cursor: pointer;
+      text-align: left;
+      transition: background 140ms var(--ease);
+    }
+    .kebab-item:hover { background: var(--brand-pale); color: var(--brand-deep); }
+
+    /* Full Stack Sub-Screens (SuperSaptic, Voice Capture, Integrations, Settings) */
+    .stack-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--bg-mesh);
+      z-index: 70;
+      display: none;
+      flex-direction: column;
+      animation: viewEnter 220ms var(--ease);
+    }
+    .stack-overlay.open { display: flex; }
+
+    .stack-header {
+      padding: 46px 20px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .stack-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .stack-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px 32px;
+    }
+
+    /* SuperSaptic Bubble Grid */
+    .bubbles-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .bubble-node {
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      border-radius: 22px;
+      padding: 16px;
+      cursor: pointer;
+      box-shadow: var(--shadow-card);
+      transition: transform 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .bubble-node.selected {
+      background: var(--hero-gradient);
+      color: #FFFFFF;
+      border-color: transparent;
+    }
+    .bubble-node.selected .item-title,
+    .bubble-node.selected .item-sub { color: #FFFFFF; }
+    .bubble-node:active { transform: scale(0.97); }
+
+    /* Acoustic Equalizer Animation */
+    .eq-bars {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 54px;
+      margin: 20px 0;
+    }
+    .eq-bar {
+      width: 5px;
+      border-radius: 9999px;
+      background: var(--pill-gradient);
+      animation: eqPulse 0.9s infinite ease-in-out alternate;
+    }
+    .eq-bar:nth-child(2) { animation-delay: 0.15s; height: 34px; }
+    .eq-bar:nth-child(3) { animation-delay: 0.3s; height: 48px; }
+    .eq-bar:nth-child(4) { animation-delay: 0.45s; height: 28px; }
+    .eq-bar:nth-child(5) { animation-delay: 0.2s; height: 42px; }
+    .eq-bar:nth-child(6) { animation-delay: 0.35s; height: 22px; }
+    .eq-bar:nth-child(7) { animation-delay: 0.1s; height: 38px; }
+
+    @keyframes eqPulse {
+      from { transform: scaleY(0.35); opacity: 0.6; }
+      to   { transform: scaleY(1); opacity: 1; }
+    }
+
+    /* Theme Swatch Grid */
+    .theme-swatches {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .swatch-btn {
+      padding: 8px 4px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border-card);
+      background: var(--surface-card-solid);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-primary);
+    }
+    .swatch-btn.active { border-color: var(--brand-primary); background: var(--brand-pale); }
+    .swatch-dot { width: 22px; height: 22px; border-radius: 50%; }
+
+    /* Modal Sheet */
+    .modal-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(4px);
+      z-index: 80;
+      display: none;
+      align-items: flex-end;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-sheet {
+      width: 100%;
+      background: var(--surface-card-solid);
+      border-radius: 26px 26px 0 0;
+      padding: 20px 20px 28px;
+      box-shadow: 0 -10px 40px rgba(15, 23, 42, 0.18);
+      animation: sheetUp 220ms var(--ease);
+    }
+
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to   { transform: translateY(0); }
+    }
+
+    .field-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      margin: 12px 0 6px;
+    }
+
+    .field-input, .field-select {
+      width: 100%;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-card);
+      background: var(--bg-shell);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .field-input:focus { border-color: var(--brand-primary); }
+
+    /* Toggle Switch */
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .switch-row:last-child { border-bottom: none; }
+
+    .toggle-switch {
+      width: 44px;
+      height: 24px;
+      border-radius: 9999px;
+      background: rgba(100, 116, 139, 0.28);
+      position: relative;
+      cursor: pointer;
+      border: none;
+      transition: background 180ms var(--ease);
+      flex-shrink: 0;
+    }
+    .toggle-switch.on { background: var(--pill-gradient); }
+    .toggle-knob {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #FFFFFF;
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      transition: transform 180ms var(--ease);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    }
+    .toggle-switch.on .toggle-knob { transform: translateX(20px); }
+
+    /* Floating Toast */
+    .toast {
+      position: absolute;
+      top: 94px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 8px 16px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 95;
+      white-space: nowrap;
+      box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
+      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Cloudy Bubble Graph (Memorae-inspired volumetric memory clouds) */
+    .cloudy-orbit-canvas {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .cloudy-bubble {
+      position: relative;
+      padding: 16px 14px;
+      border-radius: 26px;
+      background: linear-gradient(155deg, rgba(255,255,255,0.92), rgba(241,246,255,0.75));
+      border: 1.5px solid rgba(255,255,255,0.95);
+      box-shadow: 0 12px 28px rgba(var(--brand-rgb), 0.12), inset 0 1px 0 rgba(255,255,255,0.95);
+      cursor: pointer;
+      transition: transform 200ms var(--ease), box-shadow 200ms var(--ease);
+      overflow: hidden;
+    }
+    .cloudy-bubble::before {
+      content: "";
+      position: absolute;
+      inset: -25% auto auto -18%;
+      width: 90px;
+      height: 90px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--bubble-aura, rgba(59,130,246,0.28)), transparent 70%);
+      pointer-events: none;
+    }
+    .cloudy-bubble:hover { transform: translateY(-2px) scale(1.01); }
+    .cloudy-bubble.selected {
+      background: var(--hero-gradient);
+      color: #FFFFFF;
+      border-color: rgba(255,255,255,0.5);
+      box-shadow: 0 14px 30px rgba(var(--brand-rgb), 0.34);
+    }
+    .cloudy-bubble.selected .item-sub,
+    .cloudy-bubble.selected .item-title { color: #FFFFFF; }
+    .cloudy-node-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 9999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: rgba(var(--brand-rgb), 0.12);
+      color: var(--brand-primary);
+      margin-top: 8px;
+    }
+    .cloudy-bubble.selected .cloudy-node-pill {
+      background: rgba(255,255,255,0.22);
+      color: #FFFFFF;
+    }
+
+    /* Security Vault & Code Display */
+    .security-code-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      margin-top: 10px;
+      border-radius: 16px;
+      background: rgba(var(--brand-rgb), 0.08);
+      border: 1px dashed rgba(var(--brand-rgb), 0.35);
+    }
+    .security-code-digits {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      color: var(--ink-primary);
+    }
+    .btn-danger-outline {
+      width: 100%;
+      padding: 12px;
+      border-radius: 16px;
+      border: 1px solid rgba(220, 38, 38, 0.35);
+      background: rgba(220, 38, 38, 0.07);
+      color: #DC2626;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-danger-solid {
+      border-radius: 14px;
+      border: none;
+      background: linear-gradient(135deg, #DC2626, #EF4444);
+      color: #FFFFFF;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .live-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #059669;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="phone-frame" id="app-shell">
+    <!-- Toast Feedback -->
+    <div id="app-toast" class="toast">Action updated</div>
+
+    <!-- iOS-style Status Bar -->
+    <div class="status-bar">
+      <span id="live-clock">9:41</span>
+      <div class="dynamic-island">
+        <span class="island-pulse"></span>
+        <span class="island-label">SAPTIC OS</span>
+      </div>
+      <span>5G · 94%</span>
+    </div>
+
+    <!-- Persistent Top Header -->
+    <header class="top-bar">
+      <div class="brand-cluster" onclick="switchTab('dashboard')" title="Back to Dashboard">
+        <div class="brand-avatar">
+          <img src="assets/img/sapticai-logo.png" alt="SapticAI Logo">
+        </div>
+        <div class="brand-meta">
+          <span class="brand-name">SapticAI</span>
+          <span class="sync-status" id="header-sync-status"><span class="sync-dot"></span> Connecting...</span>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="glass-circle-btn" onclick="openOverlay('screen-capture')" aria-label="Voice Capture" title="Voice Capture">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="23"/>
+          </svg>
+        </button>
+
+        <button type="button" class="glass-circle-btn" onclick="openOverlay('screen-supersaptic')" aria-label="SuperSaptic Bubbles" title="SuperSaptic">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"/>
+            <ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(-22 12 12)"/>
+          </svg>
+        </button>
+
+        <button type="button" class="glass-circle-btn" id="kebab-trigger" onclick="toggleKebab()" aria-label="More Options" title="Menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="5" r="1"/>
+            <circle cx="12" cy="12" r="1"/>
+            <circle cx="12" cy="19" r="1"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 3-Dots Popover Menu -->
+    <div id="kebab-menu" class="kebab-menu">
+      <button type="button" class="kebab-item" onclick="closeKebab(); openOverlay('screen-supersaptic')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="9" ry="3.5" transform="rotate(-22 12 12)"/></svg>
+        <span>SuperSaptic Cloudy</span>
+      </button>
+      <button type="button" class="kebab-item" onclick="closeKebab(); switchTab('calendar'); setCalendarMode('reminders')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        <span>Reminders Engine</span>
+      </button>
+      <button type="button" class="kebab-item" onclick="closeKebab(); openOverlay('screen-integrations')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span>Connected Integrations</span>
+      </button>
+      <button type="button" class="kebab-item" onclick="closeKebab(); openOverlay('screen-settings')">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.4 1H21a2 2 0 0 1 0 4h-.09c-.63 0-1.14.4-1.51 1z"/></svg>
+        <span>Settings &amp; Theme Studio</span>
+      </button>
+    </div>
+
+    <!-- MAIN CONTENT AREA (5 Bottom Tabs) -->
+    <main class="main-scroll" id="main-scroll">
+
+      <!-- ===============================================================
+           TAB 1: DASHBOARD
+           =============================================================== -->
+      <section id="tab-dashboard" class="tab-view active">
+        <div class="telemetry-bar" style="justify-content:space-between;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="telemetry-chip" id="dash-sync-badge"><span class="saptic-spin"></span>Syncing status...</span>
+            <span class="telemetry-chip" id="dash-identity-chip" style="display:none;" onclick="openOverlay('screen-settings')"></span>
+          </div>
+          <button type="button" id="dash-sync-btn" class="btn-mini" style="padding:4px 10px; font-size:11px;" onclick="forceSyncAllNow(this)">Sync Cloud</button>
+        </div>
+
+        <h1 class="page-h1">Your Day, In Sync</h1>
+
+        <div class="pill-strip" id="dash-pills">
+          <button type="button" class="filter-pill active" onclick="filterDash(this, 'all')">All Orbit</button>
+          <button type="button" class="filter-pill" onclick="filterDash(this, 'orbit')">Schedule</button>
+          <button type="button" class="filter-pill" onclick="filterDash(this, 'actions')">AI Actions</button>
+        </div>
+
+        <!-- Hero Signature Gradient Card -->
+        <div class="azure-hero-card">
+          <div class="hero-card-top">
+            <div>
+              <div class="hero-card-kicker">COGNITIVE SYNTHESIS</div>
+              <div class="hero-card-title">Live Focus Brief</div>
+            </div>
+            <div class="hero-card-orb" onclick="openOverlay('screen-capture')" title="Tap for Voice Capture">
+              <img src="assets/img/sapticai-logo.png" alt="SapticAI Orb">
+            </div>
+          </div>
+          <p class="hero-card-desc" id="dash-hero-summary">
+            <span class="saptic-spin"></span>Loading your live schedule, reminders &amp; tasks...
+          </p>
+          <div class="glow-progress-row">
+            <span class="glow-pct" id="dash-pace-pct">0%</span>
+            <div class="glow-track">
+              <div class="glow-fill" id="dash-pace-fill" style="width: 0%;">
+                <span class="glow-knob"></span>
+              </div>
+            </div>
+          </div>
+          <div class="hero-card-actions">
+            <button type="button" class="hero-glass-btn solid" onclick="switchTab('chat')">Start Briefing →</button>
+            <button type="button" class="hero-glass-btn" onclick="openOverlay('screen-supersaptic')">Cloudy Graph</button>
+          </div>
+        </div>
+
+        <!-- Today's Orbit -->
+        <div id="dash-orbit-block">
+          <div class="section-row-head">
+            <span class="section-label">Today's Orbit</span>
+            <button type="button" class="section-action-link" onclick="switchTab('calendar')">Open Calendar →</button>
+          </div>
+          <div id="dash-orbit-list"></div>
+        </div>
+
+        <!-- AI-Extracted Actions Queue -->
+        <div id="dash-actions-block">
+          <div class="section-row-head">
+            <span class="section-label">AI-Extracted Actions</span>
+            <button type="button" class="section-action-link" onclick="openOverlay('screen-capture')">+ Voice Note</button>
+          </div>
+          <div id="dash-actions-list"></div>
+        </div>
+
+        <!-- Open Loops with People (Synced Contact Commitments) -->
+        <div id="dash-loops-block">
+          <div class="section-row-head">
+            <span class="section-label">Open Loops with People</span>
+            <button type="button" class="section-action-link" onclick="switchTab('chat')">Ask About Loops →</button>
+          </div>
+          <div id="dash-loops-list"></div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           TAB 2: TASKS
+           =============================================================== -->
+      <section id="tab-tasks" class="tab-view">
+        <h1 class="page-h1">Tasks &amp; Focus</h1>
+
+        <!-- Reference Screen 2 Signature Progress Card -->
+        <div class="azure-hero-card">
+          <div class="hero-card-top">
+            <div>
+              <div class="hero-card-kicker">TARGET PACE</div>
+              <div class="hero-card-title">Complete Daily Tasks</div>
+            </div>
+            <button type="button" id="tasks-ai-btn" class="hero-glass-btn" style="flex:0; width:38px; height:38px; padding:0;" onclick="synthesizeDemoTasks(this)" title="AI Synthesize Tasks">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </button>
+          </div>
+          <p class="hero-card-desc" id="tasks-pace-summary" style="margin: 8px 0 12px;">
+            4 of 6 focus items completed across active orbits.
+          </p>
+          <div class="glow-progress-row" style="margin-bottom: 4px;">
+            <span class="glow-pct" id="tasks-pace-pct">67%</span>
+            <div class="glow-track">
+              <div class="glow-fill" id="tasks-pace-fill" style="width: 67%;">
+                <span class="glow-knob"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pill-strip" id="tasks-filter-pills">
+          <button type="button" class="filter-pill active" onclick="setTaskFilter('all', this)">All</button>
+          <button type="button" class="filter-pill" onclick="setTaskFilter('todo', this)">To Do</button>
+          <button type="button" class="filter-pill" onclick="setTaskFilter('progress', this)">In Progress</button>
+          <button type="button" class="filter-pill" onclick="setTaskFilter('done', this)">Done</button>
+        </div>
+
+        <div id="tasks-list"></div>
+
+        <button type="button" class="cta-pill-bar" onclick="openModal('modal-task')">
+          <span style="display:flex; align-items:center; gap:10px;">
+            <span class="cta-pill-circle">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+            <span class="cta-pill-label">Add New Task</span>
+          </span>
+          <span class="cta-pill-chevrons">&rsaquo;&rsaquo;&rsaquo;</span>
+        </button>
+      </section>
+
+      <!-- ===============================================================
+           TAB 3 (CENTER ELEVATED): AI CHAT
+           =============================================================== -->
+      <section id="tab-chat" class="tab-view">
+        <div class="chat-context-strip">
+          <span id="chat-context-summary">Private Web Chat · Cloud Memory Synced</span>
+          <span id="chat-mode-badge" style="color: var(--brand-primary); font-weight: 700;">Live Memory Sync</span>
+        </div>
+
+        <div class="chat-stream" id="chat-stream"></div>
+
+        <div class="pill-strip" style="padding-bottom: 8px;">
+          <button type="button" class="filter-pill" onclick="sendQuickPrompt('Summarize my schedule today')">Summarize today</button>
+          <button type="button" class="filter-pill" onclick="sendQuickPrompt('Remind me at 6 PM to call Marcus')">Remind 6 PM</button>
+          <button type="button" class="filter-pill" onclick="sendQuickPrompt('Are my Google and Notion accounts connected?')">Check Integrations</button>
+        </div>
+
+        <form class="chat-composer" onsubmit="handleChatSubmit(event)">
+          <input type="file" id="chat-doc-file-input" style="display:none;" accept=".pdf,.txt,.md,.csv,.json,image/*" onchange="uploadChatDocument(this)">
+          <button type="button" class="glass-circle-btn" style="width:32px; height:32px; border:none; box-shadow:none;" onclick="document.getElementById('chat-doc-file-input').click()" title="Upload Document / Receipt">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          </button>
+          <button type="button" class="glass-circle-btn" style="width:32px; height:32px; border:none; box-shadow:none;" onclick="openOverlay('screen-capture')" title="Voice Input">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+          </button>
+          <input type="text" id="chat-input" class="chat-input" placeholder="Ask SapticAI or give a directive..." autocomplete="off">
+          <button type="submit" id="chat-send-btn" class="chat-send-btn" aria-label="Send message">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+          </button>
+        </form>
+      </section>
+
+      <!-- ===============================================================
+           TAB 4: CALENDAR & REMINDERS
+           =============================================================== -->
+      <section id="tab-calendar" class="tab-view">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+          <h1 class="page-h1" style="margin-bottom:0;">Schedule</h1>
+          <button type="button" class="filter-pill active" id="gcal-sync-pill" onclick="toggleCalendarSync()" style="padding:7px 14px; font-size:12px;">
+            Sync Active
+          </button>
+        </div>
+
+        <div class="pill-strip">
+          <button type="button" class="filter-pill active" id="cal-mode-events" onclick="setCalendarMode('events')">Calendar Orbit</button>
+          <button type="button" class="filter-pill" id="cal-mode-reminders" onclick="setCalendarMode('reminders')">Reminders Engine</button>
+        </div>
+
+        <!-- Calendar Events Sub-view -->
+        <div id="calendar-events-panel">
+          <div class="day-strip" id="calendar-day-strip"></div>
+          <div id="calendar-events-list"></div>
+          <button type="button" class="cta-pill-bar" onclick="openModal('modal-event')">
+            <span style="display:flex; align-items:center; gap:10px;">
+              <span class="cta-pill-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </span>
+              <span class="cta-pill-label">Add Calendar Event</span>
+            </span>
+            <span class="cta-pill-chevrons">&rsaquo;&rsaquo;&rsaquo;</span>
+          </button>
+        </div>
+
+        <!-- Reminders Sub-view -->
+        <div id="calendar-reminders-panel" style="display:none;">
+          <div id="reminders-list"></div>
+          <button type="button" class="cta-pill-bar" onclick="openModal('modal-reminder')">
+            <span style="display:flex; align-items:center; gap:10px;">
+              <span class="cta-pill-circle">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </span>
+              <span class="cta-pill-label">Set New Reminder</span>
+            </span>
+            <span class="cta-pill-chevrons">&rsaquo;&rsaquo;&rsaquo;</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           TAB 5: SYNCABLE SMART LISTS
+           =============================================================== -->
+      <section id="tab-lists" class="tab-view">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:12px;">
+          <h1 class="page-h1" style="margin-bottom:0;">Smart Lists</h1>
+          <button type="button" class="filter-pill active" id="lists-sync-btn" onclick="syncAllLists()" style="padding:7px 14px; font-size:12px;">
+            Sync All
+          </button>
+        </div>
+
+        <div class="telemetry-bar">
+          <span class="telemetry-chip" id="lists-sync-time">Local Cloud Vault</span>
+        </div>
+
+        <div id="lists-container"></div>
+
+        <button type="button" class="cta-pill-bar" onclick="openModal('modal-list')">
+          <span style="display:flex; align-items:center; gap:10px;">
+            <span class="cta-pill-circle">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </span>
+            <span class="cta-pill-label">Create Syncable List</span>
+          </span>
+          <span class="cta-pill-chevrons">&rsaquo;&rsaquo;&rsaquo;</span>
+        </button>
+      </section>
+
+    </main>
+
+    <!-- =================================================================
+         PERSISTENT LIQUID GLASS 5-TAB DOCK
+         Dashboard | Tasks | [AI Chat Center Orb] | Calendar | Lists
+         ================================================================= -->
+    <div class="liquid-dock-wrap">
+      <nav class="liquid-dock" aria-label="Bottom Navigation">
+        <button type="button" class="dock-tab active" data-tab="dashboard" onclick="switchTab('dashboard')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="9" rx="2"/>
+            <rect x="14" y="3" width="7" height="5" rx="2"/>
+            <rect x="14" y="12" width="7" height="9" rx="2"/>
+            <rect x="3" y="16" width="7" height="5" rx="2"/>
+          </svg>
+          <span>Dashboard</span>
+        </button>
+
+        <button type="button" class="dock-tab" data-tab="tasks" onclick="switchTab('tasks')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 11 12 14 22 4"/>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+          </svg>
+          <span>Tasks</span>
+        </button>
+
+        <button type="button" class="dock-tab center-chat" data-tab="chat" onclick="switchTab('chat')" aria-label="AI Chat">
+          <span class="center-orb-btn">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+            </svg>
+          </span>
+          <span class="dock-label">AI Chat</span>
+        </button>
+
+        <button type="button" class="dock-tab" data-tab="calendar" onclick="switchTab('calendar')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="3"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <span>Calendar</span>
+        </button>
+
+        <button type="button" class="dock-tab" data-tab="lists" onclick="switchTab('lists')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"/>
+            <line x1="8" y1="12" x2="21" y2="12"/>
+            <line x1="8" y1="18" x2="21" y2="18"/>
+            <circle cx="4" cy="6" r="1"/>
+            <circle cx="4" cy="12" r="1"/>
+            <circle cx="4" cy="18" r="1"/>
+          </svg>
+          <span>Lists</span>
+        </button>
+      </nav>
+    </div>
+
+    <!-- =================================================================
+         STACK SUB-SCREENS (SuperSaptic, Voice Capture, Integrations, Settings)
+         ================================================================= -->
+
+    <!-- 1. SuperSaptic Cloudy (Memorae Semantic Memory Bubbles) -->
+    <div id="screen-supersaptic" class="stack-overlay">
+      <div class="stack-header">
+        <button type="button" class="glass-circle-btn" style="width:36px; height:36px;" onclick="closeOverlay('screen-supersaptic')">←</button>
+        <span class="stack-title">SuperSaptic Cloudy</span>
+        <span class="tag-chip" id="cloudy-cluster-count" style="margin:0;">Syncing...</span>
+      </div>
+      <div class="stack-body">
+        <div class="azure-hero-card">
+          <div class="hero-card-top">
+            <div>
+              <div class="hero-card-kicker">CLOUDY MEMORY GRAPH</div>
+              <div class="hero-card-title">Cloudy Semantic Bubbles</div>
+            </div>
+            <button type="button" class="hero-glass-btn" style="flex:0; white-space:nowrap; padding:7px 12px;" onclick="openModal('modal-cloudy-bubble')">+ Cluster</button>
+          </div>
+          <p class="hero-card-desc" style="margin-bottom:10px;">All reminders, tasks, lists &amp; chat facts sync instantly into visual Cloudy clusters.</p>
+          <input type="text" id="cloudy-search-input" class="field-input" placeholder="Search memories across all Cloudy clusters..." style="background:rgba(255,255,255,0.92); color:#0F172A;" oninput="handleCloudySearch(this.value)">
+        </div>
+
+        <div id="cloudy-search-results" style="display:none; margin-bottom:12px;"></div>
+
+        <div class="cloudy-orbit-canvas" id="supersaptic-grid"></div>
+
+        <div id="bubble-inspector" class="glass-card" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="section-label" id="inspector-title">Cloudy Cluster</div>
+            <button type="button" class="btn-mini primary" onclick="injectSelectedBubbleToChat()">Inject into AI Chat →</button>
+          </div>
+          <p class="item-sub" id="inspector-thesis" style="margin: 6px 0 10px;"></p>
+          <div id="inspector-tags" style="margin-bottom:10px;"></div>
+          <div id="inspector-nodes-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;"></div>
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="cloudy-quick-memory-input" class="field-input" placeholder="Save a new memory into this Cloudy cluster..." style="padding:8px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter') addMemoryToSelectedCloudy(document.getElementById('cloudy-save-node-btn'))">
+            <button type="button" id="cloudy-save-node-btn" class="btn-mini primary" onclick="addMemoryToSelectedCloudy(this)">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Voice Capture -->
+    <div id="screen-capture" class="stack-overlay">
+      <div class="stack-header">
+        <button type="button" class="glass-circle-btn" style="width:36px; height:36px;" onclick="stopMicIfActive(); closeOverlay('screen-capture')">✕</button>
+        <span class="stack-title">Voice Capture</span>
+        <span class="tag-chip" id="voice-status-badge" style="margin:0;">● READY</span>
+      </div>
+      <div class="stack-body" style="display:flex; flex-direction:column; align-items:center; text-align:center;">
+        <div class="hero-card-orb" id="voice-mic-btn" style="width:104px; height:104px; margin-top:16px; cursor:pointer;" onclick="toggleMicRecording()" title="Tap to Record Voice">
+          <img src="assets/img/sapticai-logo.png" alt="Voice Orb">
+        </div>
+        <div style="font-size:12px; color:var(--ink-muted); margin-top:8px;" id="voice-mic-hint">Tap the orb to record or edit voice command below</div>
+
+        <div class="eq-bars">
+          <div class="eq-bar" style="height:26px;"></div>
+          <div class="eq-bar"></div>
+          <div class="eq-bar"></div>
+          <div class="eq-bar"></div>
+          <div class="eq-bar"></div>
+          <div class="eq-bar"></div>
+          <div class="eq-bar"></div>
+        </div>
+
+        <div class="glass-card" style="width:100%; text-align:left;">
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <span class="tag-chip" style="margin:0;">Whisper Turbo · Live AI</span>
+            <span class="item-sub" id="voice-timer">00:00</span>
+          </div>
+          <textarea id="voice-transcript-input" class="field-input" rows="3" style="margin-top:4px; resize:none;">Set a reminder for tomorrow at 8 AM about morning focus review</textarea>
+        </div>
+
+        <div style="display:flex; gap:12px; width:100%; margin-top:auto;">
+          <button type="button" class="btn-mini" style="flex:1; padding:12px;" onclick="stopMicIfActive(); closeOverlay('screen-capture')">Discard</button>
+          <button type="button" class="btn-mini primary" id="voice-commit-btn" style="flex:2; padding:12px;" onclick="commitVoiceCapture()">Save &amp; Structure →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Connected Integrations -->
+    <div id="screen-integrations" class="stack-overlay">
+      <div class="stack-header">
+        <button type="button" class="glass-circle-btn" style="width:36px; height:36px;" onclick="closeOverlay('screen-integrations')">←</button>
+        <span class="stack-title">Connected Sync</span>
+        <button type="button" id="integ-sync-btn" class="btn-mini primary" onclick="forceSyncAllNow(this)">Sync</button>
+      </div>
+      <div class="stack-body" id="integrations-list"></div>
+    </div>
+
+    <!-- 4. Settings, Security Vault & 1-Command Theme Studio -->
+    <div id="screen-settings" class="stack-overlay">
+      <div class="stack-header">
+        <button type="button" class="glass-circle-btn" style="width:36px; height:36px;" onclick="closeOverlay('screen-settings')">←</button>
+        <span class="stack-title">Settings &amp; Security</span>
+        <span style="width:36px;"></span>
+      </div>
+      <div class="stack-body">
+        <!-- Account Identity & Unique @username Handle -->
+        <div class="glass-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <div class="section-label">Connected Account</div>
+              <div class="item-sub" id="settings-account-meta" style="margin-top:3px;">Checking active session...</div>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button type="button" class="btn-mini" onclick="openModal('modal-auth')">Switch</button>
+              <button type="button" class="btn-mini" style="color:#DC2626;" onclick="logoutAppAccount()">Log Out</button>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; margin-top:10px;">
+            <input type="text" id="settings-username-input" class="field-input" placeholder="Claim @username" style="margin-top:0; padding:8px 10px; font-size:12.5px;">
+            <button type="button" class="btn-mini" onclick="checkUsernameAvailability()">Check</button>
+            <button type="button" class="btn-mini primary" onclick="claimUniqueUsername(this)">Claim</button>
+          </div>
+          <div class="item-sub" id="settings-username-hint" style="margin-top:4px;"></div>
+        </div>
+
+        <!-- 8-Digit App Security Code & Token Vault -->
+        <div class="glass-card" id="security-vault-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div class="section-label">Security Vault · 8-Digit Code</div>
+            <span class="tag-chip neutral" id="vault-lock-badge" style="margin:0;">🔒 Locked</span>
+          </div>
+          <p class="item-sub" style="margin-top:4px;">Your unique 8-digit code protects token access and permanent data deletion. Confirm a 1-time verification pass to reveal &amp; copy it.</p>
+
+          <div class="security-code-box">
+            <span class="security-code-digits" id="vault-code-display">••••••••</span>
+            <button type="button" class="btn-mini primary" id="vault-copy-btn" style="display:none;" onclick="copyVaultSecurityCode()">Copy Code</button>
+            <button type="button" class="btn-mini primary" id="vault-unlock-trigger-btn" onclick="startSecurityVaultChallenge()">Unlock Vault</button>
+          </div>
+
+          <div id="vault-challenge-panel" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid rgba(15,23,42,0.08);">
+            <div class="item-sub" id="vault-challenge-hint" style="margin-bottom:8px;">Enter the 1-time verification pass and confirm to access your 8-digit code &amp; tokens.</div>
+            <div style="display:flex; gap:8px;">
+              <input type="text" id="vault-pass-input" class="field-input" placeholder="Enter verification pass" style="margin-top:0;">
+              <button type="button" id="vault-confirm-btn" class="btn-mini primary" onclick="confirmSecurityVaultUnlock(this)">Confirm</button>
+            </div>
+          </div>
+
+          <div id="vault-tokens-panel" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid rgba(15,23,42,0.08);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+              <span class="section-label" style="font-size:12px;">Unlocked Token Access</span>
+              <button type="button" id="vault-rotate-btn" class="btn-mini" onclick="rotateSecurityCodeFromVault(this)">Regenerate 8-Digit Code</button>
+            </div>
+            <div id="vault-tokens-list" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+        </div>
+
+        <!-- 1-Command Theme Switcher -->
+        <div class="glass-card">
+          <div class="section-label">1-Command Color &amp; Theme Switcher</div>
+          <p class="item-sub" style="margin-top:4px;">Swaps master CSS color variables (--brand-h) across the entire UI instantly.</p>
+          <div class="theme-swatches" id="theme-swatches">
+            <button type="button" class="swatch-btn active" data-theme-id="azure" onclick="setAppTheme('azure')">
+              <span class="swatch-dot" style="background:linear-gradient(135deg,#2B72D6,#7CB4F8);"></span>
+              <span>Azure</span>
+            </button>
+            <button type="button" class="swatch-btn" data-theme-id="indigo" onclick="setAppTheme('indigo')">
+              <span class="swatch-dot" style="background:linear-gradient(135deg,#4F46E5,#818CF8);"></span>
+              <span>Indigo</span>
+            </button>
+            <button type="button" class="swatch-btn" data-theme-id="emerald" onclick="setAppTheme('emerald')">
+              <span class="swatch-dot" style="background:linear-gradient(135deg,#059669,#34D399);"></span>
+              <span>Emerald</span>
+            </button>
+            <button type="button" class="swatch-btn" data-theme-id="amber" onclick="setAppTheme('amber')">
+              <span class="swatch-dot" style="background:linear-gradient(135deg,#D97706,#FBBF24);"></span>
+              <span>Amber</span>
+            </button>
+            <button type="button" class="swatch-btn" data-theme-id="obsidian" onclick="setAppTheme('obsidian')">
+              <span class="swatch-dot" style="background:linear-gradient(135deg,#1E293B,#0F172A);"></span>
+              <span>Dark</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Cognitive Preferences & AI Behavioral Rules -->
+        <div class="glass-card">
+          <div class="section-label" style="margin-bottom:6px;">Cloud Preferences &amp; AI Rules</div>
+          <div class="switch-row">
+            <div>
+              <div class="item-title" style="margin:0;">Real-Time Cross-Surface Memory Sync</div>
+              <div class="item-sub">Instant sync across Telegram, Web Chat, Cloudy &amp; Reminders</div>
+            </div>
+            <button type="button" class="toggle-switch on" onclick="this.classList.toggle('on'); forceSyncAllNow(this)"><span class="toggle-knob"></span></button>
+          </div>
+          <div class="switch-row" style="padding:6px 0;">
+            <span class="item-title" style="margin:0;">Larger Text (Accessibility)</span>
+            <button type="button" id="pref-larger-toggle" class="toggle-switch" onclick="toggleWebPreference('larger_text')"><span class="toggle-knob"></span></button>
+          </div>
+          <div class="switch-row" style="padding:6px 0;">
+            <span class="item-title" style="margin:0;">Reply Language</span>
+            <select id="pref-lang-select" class="field-select" style="width:130px; margin-top:0; padding:6px 8px;" onchange="saveWebLanguagePref(this.value)">
+              <option value="hinglish">Hinglish</option>
+              <option value="english">English</option>
+              <option value="hindi">Hindi</option>
+            </select>
+          </div>
+          <div style="margin-top:10px; padding-top:10px; border-top:1px solid rgba(15,23,42,0.08);">
+            <div class="item-title" style="font-size:12.5px;">Teach AI Behavioral Rule</div>
+            <div style="display:flex; gap:6px; margin-top:6px;">
+              <input type="text" id="new-ai-rule-input" class="field-input" placeholder="e.g. Never schedule calls before 10 AM" style="margin-top:0; padding:8px 10px; font-size:12.5px;">
+              <button type="button" class="btn-mini primary" onclick="addAiRule(this)">Add</button>
+            </div>
+            <div id="settings-rules-list" style="display:flex; flex-direction:column; gap:6px; margin-top:8px;"></div>
+          </div>
+        </div>
+
+        <!-- Send Feedback -->
+        <div class="glass-card">
+          <div class="section-label">Send Feedback</div>
+          <div class="star-row" id="fb-stars">
+            <button type="button" class="star-btn lit" onclick="setWebFeedbackRating(1)">★</button>
+            <button type="button" class="star-btn lit" onclick="setWebFeedbackRating(2)">★</button>
+            <button type="button" class="star-btn lit" onclick="setWebFeedbackRating(3)">★</button>
+            <button type="button" class="star-btn lit" onclick="setWebFeedbackRating(4)">★</button>
+            <button type="button" class="star-btn lit" onclick="setWebFeedbackRating(5)">★</button>
+          </div>
+          <select id="fb-cat-select" class="field-select" style="margin-top:2px;">
+            <option value="ui">UI &amp; Cloud Sync</option>
+            <option value="speed">Speed &amp; Latency</option>
+            <option value="memory">Memory &amp; Cloudy</option>
+            <option value="bug">Bug Report</option>
+          </select>
+          <textarea id="fb-msg-input" class="field-input" rows="2" placeholder="Share suggestions or issues..." style="resize:none;"></textarea>
+          <button type="button" class="btn-mini primary" style="margin-top:8px; width:100%; padding:10px;" onclick="submitWebFeedback(this)">Submit Feedback →</button>
+        </div>
+
+        <!-- Danger Zone: Delete All My Data -->
+        <div class="glass-card" style="border-color: rgba(220,38,38,0.25);">
+          <div class="section-label" style="color:#DC2626;">Privacy Danger Zone</div>
+          <p class="item-sub" style="margin:4px 0 10px;">Permanently delete all memories, tasks, reminders, lists, Cloudy bubbles, chat logs &amp; connected tokens (requires 8-digit code + final confirmation).</p>
+          <button type="button" class="btn-danger-outline" onclick="openSettingsWipeModal()">Delete All My Data</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =================================================================
+         MODAL SHEETS (Task, Event, Reminder, List, Cloudy Cluster, Auth, Wipe)
+         ================================================================= -->
+    <div id="modal-task" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-task')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">Add New Task</div>
+        <label class="field-label">Task title</label>
+        <input type="text" id="new-task-title" class="field-input" placeholder="e.g. Finalize Q4 architecture spec">
+        <label class="field-label">Board Column</label>
+        <select id="new-task-column" class="field-select">
+          <option value="today">Today</option>
+          <option value="this_week">This Week</option>
+          <option value="queue">Queue</option>
+        </select>
+        <label class="field-label">Priority</label>
+        <select id="new-task-priority" class="field-select">
+          <option value="high">High Impact</option>
+          <option value="medium" selected>Focus Orbit</option>
+          <option value="low">Routine</option>
+        </select>
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-task')">Cancel</button>
+          <button type="button" id="modal-task-submit-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="submitNewTask(this)">Create Task</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-event" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-event')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">Add Calendar Event</div>
+        <label class="field-label">Event title</label>
+        <input type="text" id="new-event-title" class="field-input" placeholder="e.g. Product Sync with Design Team">
+        <label class="field-label">Date</label>
+        <input type="date" id="new-event-date" class="field-input">
+        <label class="field-label">Time (24h HH:MM)</label>
+        <input type="time" id="new-event-time" class="field-input" value="16:00">
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-event')">Cancel</button>
+          <button type="button" id="modal-event-submit-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="submitNewEvent(this)">Save Event</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-reminder" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-reminder')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">Set Reminder (Synced Across All Surfaces)</div>
+        <label class="field-label">Reminder title</label>
+        <input type="text" id="new-rem-title" class="field-input" placeholder="e.g. Pay cloud hosting invoice">
+        <label class="field-label">Date</label>
+        <input type="date" id="new-rem-date" class="field-input">
+        <label class="field-label">Time</label>
+        <input type="time" id="new-rem-time" class="field-input" value="18:30">
+        <label class="field-label">Category</label>
+        <select id="new-rem-freq" class="field-select">
+          <option value="reminder">Reminder</option>
+          <option value="bill">Bill / Finance</option>
+          <option value="health">Health</option>
+          <option value="travel">Travel</option>
+        </select>
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-reminder')">Cancel</button>
+          <button type="button" id="modal-rem-submit-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="submitNewReminder(this)">Set Reminder</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-list" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-list')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">Create Syncable List</div>
+        <label class="field-label">List name</label>
+        <input type="text" id="new-list-name" class="field-input" placeholder="e.g. Weekend Trip Checklist">
+        <label class="field-label">Category</label>
+        <select id="new-list-sync" class="field-select">
+          <option value="general">General</option>
+          <option value="travel">Travel &amp; Packing</option>
+          <option value="work">Work &amp; Projects</option>
+          <option value="grocery">Groceries &amp; Home</option>
+        </select>
+        <label class="field-label">Initial items (comma separated, optional)</label>
+        <input type="text" id="new-list-items" class="field-input" placeholder="e.g. Charger, Passport, Water bottle">
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-list')">Cancel</button>
+          <button type="button" id="modal-list-submit-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="submitNewList(this)">Create List</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-cloudy-bubble" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-cloudy-bubble')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">Create Cloudy Memory Cluster</div>
+        <label class="field-label">Cluster Name</label>
+        <input type="text" id="new-cloudy-name" class="field-input" placeholder="e.g. Tokyo Summit, Startup Ideas">
+        <label class="field-label">Cloud Aura Color</label>
+        <select id="new-cloudy-color" class="field-select">
+          <option value="#3B82F6">Azure Blue</option>
+          <option value="#6366F1">Indigo Orbit</option>
+          <option value="#10B981">Emerald Mint</option>
+          <option value="#EC4899">Rose Cloud</option>
+          <option value="#F59E0B">Amber Glow</option>
+        </select>
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-cloudy-bubble')">Cancel</button>
+          <button type="button" id="modal-cloudy-submit-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="submitNewCloudyBubble(this)">Create Cloudy Cluster</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Account Sign-In & Onboarding Modal -->
+    <div id="modal-auth" class="modal-backdrop">
+      <div class="modal-sheet">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+          <div class="section-label" style="font-size:16px;">Sign In to SapticAI</div>
+          <button type="button" class="btn-mini" id="auth-close-btn" style="display:none;" onclick="closeModal('modal-auth')">✕</button>
+        </div>
+        <p class="item-sub" style="margin-bottom:10px;">Verify via Telegram OTP to sync memories, reminders, calendar &amp; issue your 8-digit Security Code.</p>
+
+        <div id="auth-step-phone">
+          <label class="field-label">Phone Number (with country code)</label>
+          <input type="tel" id="auth-phone-input" class="field-input" placeholder="+919876543210" value="+91">
+          <div id="auth-msg" class="item-sub" style="margin-top:6px; color:var(--brand-primary);"></div>
+          <div class="action-btn-row" style="margin-top:14px;">
+            <button type="button" class="btn-mini primary" style="flex:1; padding:11px;" id="auth-start-btn" onclick="startInAppOtp(this)">Send Telegram OTP →</button>
+          </div>
+          <div style="margin-top:12px; padding-top:10px; border-top:1px solid rgba(15,23,42,0.08); display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <span class="item-sub" style="margin:0;">Just exploring?</span>
+            <button type="button" id="auth-quick-btn" class="btn-mini" onclick="quickConnectSession(this)">Try Demo Sandbox →</button>
+          </div>
+        </div>
+
+        <div id="auth-step-otp" style="display:none;">
+          <div class="glass-card" style="padding:10px 12px; margin-bottom:10px;">
+            <div class="item-sub" style="margin-bottom:6px;">Open the SapticAI Telegram bot to get your 6-digit login OTP:</div>
+            <a id="auth-tg-link" href="https://t.me/PeculiarAI_Verify_Bot" target="_blank" class="btn-mini primary" style="display:inline-block; text-decoration:none;">Open Telegram Bot ↗</a>
+          </div>
+          <label class="field-label">Enter 6-digit Telegram OTP</label>
+          <input type="text" id="auth-otp-input" class="field-input" maxlength="6" placeholder="000000" style="text-align:center; font-size:18px; letter-spacing:0.25em;">
+          <div id="auth-otp-msg" class="item-sub" style="margin-top:6px; color:#DC2626;"></div>
+          <div class="action-btn-row" style="margin-top:14px;">
+            <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="resetAuthToPhone()">← Back</button>
+            <button type="button" id="auth-verify-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="verifyInAppOtp(this)">Verify &amp; Enter App</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- One-Time 8-Digit Code Issued Modal (On Login) -->
+    <div id="modal-security-code" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-security-code')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px;">🔐 Your 8-Digit App Security Code</div>
+        <p class="item-sub" style="margin-top:6px;">Save or copy this code. It is stored securely in <strong>Settings → Security Vault</strong> and protects token access &amp; permanent data deletion.</p>
+        <div class="security-code-box">
+          <span class="security-code-digits" id="issued-security-code-text">00000000</span>
+          <button type="button" class="btn-mini primary" id="copy-issued-code-btn" onclick="copyIssuedSecurityCode()">Copy</button>
+        </div>
+        <div class="action-btn-row" style="margin-top:16px;">
+          <button type="button" class="btn-mini primary" style="flex:1; padding:11px;" onclick="closeModal('modal-security-code')">Got It — Continue</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2-Step Danger Zone Modal: Delete All My Data -->
+    <div id="modal-wipe" class="modal-backdrop" onclick="if(event.target===this) closeModal('modal-wipe')">
+      <div class="modal-sheet">
+        <div class="section-label" style="font-size:16px; color:#DC2626;">⚠️ Delete All My Data</div>
+
+        <div id="wipe-step-1">
+          <p class="item-sub" style="margin-top:6px;">Step 1 of 2: Enter or paste your <strong>8-digit App Security Code</strong> (you can copy it from Settings → Security Vault).</p>
+          <label class="field-label">8-Digit App Security Code</label>
+          <input type="text" id="wipe-code-input" class="field-input" maxlength="8" placeholder="Paste 8-digit code" style="text-align:center; font-size:18px; letter-spacing:0.2em;">
+          <div id="wipe-step1-err" class="item-sub" style="margin-top:6px; color:#DC2626;"></div>
+          <div class="action-btn-row" style="margin-top:16px;">
+            <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-wipe')">Cancel</button>
+            <button type="button" class="btn-danger-solid" style="flex:2; padding:11px;" onclick="verifySettingsWipeCode(this)">Verify Code →</button>
+          </div>
+        </div>
+
+        <div id="wipe-step-2" style="display:none;">
+          <p class="item-sub" style="margin-top:6px;">Step 2 of 2: <strong>8-Digit Code Verified ✅</strong>. Confirm permanent deletion of all memories, Cloudy bubbles, tasks, reminders, lists, chat history &amp; connected tokens.</p>
+          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:12px; font-size:12.5px; color:var(--ink-primary); cursor:pointer;">
+            <input type="checkbox" id="wipe-final-checkbox" style="margin-top:3px;">
+            <span>I confirm that all my SapticAI data should be permanently erased and cannot be recovered.</span>
+          </label>
+          <div id="wipe-step2-err" class="item-sub" style="margin-top:6px; color:#DC2626;"></div>
+          <div class="action-btn-row" style="margin-top:16px;">
+            <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="closeModal('modal-wipe')">Cancel</button>
+            <button type="button" class="btn-danger-solid" style="flex:2; padding:11px;" onclick="confirmSettingsWipeFinal(this)">Permanently Delete All Data</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    /* =========================================================================
+       SAPTIC AI — LIVE BACKEND INTEGRATION + INSTANT REAL-TIME SYNC ENGINE
+       ========================================================================= */
+    const API_BASE = (function() {
+      if (window.__SAPTIC_API_BASE_URL__) return window.__SAPTIC_API_BASE_URL__.replace(/\/+$/, '');
+      if (window.__PECULIAR_API_BASE_URL__) return window.__PECULIAR_API_BASE_URL__.replace(/\/+$/, '');
+      const proto = window.location.protocol;
+      const host = window.location.hostname;
+      const port = window.location.port;
+      if (proto === 'file:') return 'http://127.0.0.1:8000';
+      if (host === 'localhost' || host === '127.0.0.1') {
+        // When served directly by FastAPI backend (e.g. :8000), always prefer same-origin over stale localStorage overrides
+        if (['3000', '5173', '4173', '5500', '8080'].includes(port)) return 'http://127.0.0.1:8000';
+        return '';
+      }
+      try {
+        const stored = localStorage.getItem('peculiar_api_base_url');
+        if (stored) return stored.replace(/\/+$/, '');
+      } catch (_) {}
+      if (host === 'peculiar-ai-backend.onrender.com') return '';
+      return 'https://peculiar-ai-backend.onrender.com';
+    })();
+
+    const todayDateStr = (() => {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    })();
+
+    const state = {
+      theme: localStorage.getItem('saptic_ui_theme') || 'azure',
+      activeTab: localStorage.getItem('saptic_ui_active_tab') || 'dashboard',
+      taskFilter: 'all',
+      calendarMode: 'events',
+      selectedDate: todayDateStr,
+      calendarSynced: false,
+      selectedBubbleSlug: 'everything',
+      chatId: localStorage.getItem('saptic_chat_id') || null,
+      token: localStorage.getItem('saptic_app_token') || localStorage.getItem('saptic_verification_id') || localStorage.getItem('peculiar_verification_id') || null,
+      verificationId: localStorage.getItem('saptic_verification_id') || localStorage.getItem('peculiar_verification_id') || null,
+      syncVersion: 0,
+      dashboard: {},
+      tasks: [],
+      events: [],
+      reminders: [],
+      lists: [],
+      bubbles: [],
+      integrations: [],
+      messages: [],
+      userProfile: null,
+      preferences: {},
+      openLoops: [],
+      rules: [],
+      feedbackRating: 5,
+      unlockedSecurityCode: null,
+      pendingWipeConfirmToken: null,
+      pendingIssuedCode: null,
+      pendingVerificationId: null,
+      chatPendingAction: null,
+      voiceRecorder: null,
+      voiceChunks: [],
+      voiceRecording: false,
+      voiceTimerInterval: null,
+      voiceSeconds: 0,
+    };
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str == null ? '' : String(str);
+      return div.innerHTML;
+    }
+
+    function copyTextSafe(txt) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(txt).catch(() => fallbackCopy(txt));
+      }
+      fallbackCopy(txt);
+      return Promise.resolve();
+    }
+    function fallbackCopy(txt) {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+
+    async function apiFetch(path, opts = {}) {
+      const headers = { 'Accept': 'application/json', ...(opts.headers || {}) };
+      if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+      if (state.chatId) headers['X-Chat-Id'] = String(state.chatId);
+      const rawBody = opts.body;
+      let serializedBody = rawBody;
+      if (rawBody && typeof rawBody === 'object' && !(rawBody instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+        serializedBody = JSON.stringify(rawBody);
+      }
+      const sep = path.includes('?') ? '&' : '?';
+      const url = `${API_BASE}${path}${state.chatId && path.startsWith('/api/') ? `${sep}chat_id=${encodeURIComponent(state.chatId)}` : ''}`;
+      const method = (opts.method || 'GET').toUpperCase();
+      const timeoutMs = opts.timeoutMs || (path.includes('/chat/') ? 65000 : 25000);
+      const maxAttempts = (method === 'GET' || opts.retryOnNetworkError) ? 2 : 1;
+
+      let res;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          res = await fetch(url, { ...opts, method, body: serializedBody, headers, signal: controller.signal });
+          clearTimeout(timer);
+          break;
+        } catch (netErr) {
+          clearTimeout(timer);
+          const isAbort = netErr && netErr.name === 'AbortError';
+          if (attempt < maxAttempts && !isAbort) {
+            await new Promise(r => setTimeout(r, 400));
+            continue;
+          }
+          const targetLabel = API_BASE || window.location.origin;
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            throw new Error('Network offline — please check your internet connection.');
+          }
+          if (isAbort) {
+            throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s. Please try again.`);
+          }
+          throw new Error(`Cannot connect to SapticAI server (${targetLabel}). Please verify the server is running.`);
+        }
+      }
+
+      const text = await res.text();
+      let data = {};
+      try { data = text ? JSON.parse(text) : {}; } catch (_) { data = { raw: text }; }
+      if (!res.ok) {
+        const err = new Error(data.detail || data.message || `HTTP ${res.status}`);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+      }
+      return data;
+    }
+
+    /* 1-Command Theme Switcher */
+    window.setAppTheme = function(themeName, syncToCloud = true) {
+      document.documentElement.setAttribute('data-theme', themeName);
+      state.theme = themeName;
+      try { localStorage.setItem('saptic_ui_theme', themeName); } catch (_) {}
+      document.querySelectorAll('.swatch-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.themeId === themeName);
+      });
+      if (syncToCloud && (state.chatId || state.token)) {
+        apiFetch('/api/v1/user/preferences', { method: 'POST', body: { theme: themeName } }).catch(() => {});
+      }
+      if (syncToCloud) showToast(`Theme switched to ${themeName}`);
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('app-toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.remove('show'), 2300);
+    }
+
+    function setSyncBadge(text, ok = true, spin = false) {
+      const el = document.getElementById('header-sync-status');
+      if (!el) return;
+      el.innerHTML = spin
+        ? `<span class="saptic-spin" style="width:10px;height:10px;margin-right:4px;"></span> ${escapeHtml(text)}`
+        : `<span class="sync-dot" style="background:${ok ? '#10B981' : '#F59E0B'};"></span> ${escapeHtml(text)}`;
+    }
+
+    function setBtnBusy(target, busy, busyLabel) {
+      const btn = typeof target === 'string' ? document.getElementById(target) : target;
+      if (!btn) return;
+      if (busy) {
+        if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = `<span class="saptic-spin${busyLabel ? '' : ' solo'}"></span>${busyLabel ? `<span>${escapeHtml(busyLabel)}</span>` : ''}`;
+      } else {
+        btn.disabled = false;
+        if (btn.dataset.origHtml !== undefined) {
+          btn.innerHTML = btn.dataset.origHtml;
+          delete btn.dataset.origHtml;
+        }
+      }
+    }
+
+    function getConnectedIntegrationLabels() {
+      const labels = [];
+      const connectedIds = new Set(
+        (state.integrations || []).filter(c => c && c.connected).map(c => c.id)
+      );
+      if (connectedIds.has('google_workspace') || connectedIds.has('google_calendar') || state.calendarSynced) {
+        labels.push('Google');
+      }
+      if (connectedIds.has('notion')) labels.push('Notion');
+      if (connectedIds.has('github')) labels.push('GitHub');
+      if (connectedIds.has('email_link')) labels.push('Email');
+      return labels;
+    }
+
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      try { localStorage.setItem('saptic_ui_active_tab', tabId); } catch (_) {}
+      document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+      document.getElementById(`tab-${tabId}`)?.classList.add('active');
+      document.querySelectorAll('.dock-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      const sc = document.getElementById('main-scroll');
+      if (sc) sc.scrollTop = 0;
+    }
+
+    function toggleKebab() { document.getElementById('kebab-menu').classList.toggle('open'); }
+    function closeKebab() { document.getElementById('kebab-menu').classList.remove('open'); }
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('kebab-menu');
+      const trig = document.getElementById('kebab-trigger');
+      if (menu && trig && !menu.contains(e.target) && !trig.contains(e.target)) menu.classList.remove('open');
+    });
+
+    function openOverlay(id) { document.getElementById(id)?.classList.add('open'); }
+    function closeOverlay(id) { document.getElementById(id)?.classList.remove('open'); }
+    function openModal(id) { document.getElementById(id)?.classList.add('open'); }
+    function closeModal(id) { document.getElementById(id)?.classList.remove('open'); }
+
+    /* =========================================================================
+       AUTH & ONBOARDING + 8-DIGIT CODE ISSUANCE
+       ========================================================================= */
+    async function bootstrapApp() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('chat_id')) {
+        state.chatId = params.get('chat_id');
+        localStorage.setItem('saptic_chat_id', state.chatId);
+      }
+
+      // Check preview from connect/login flow
+      try {
+        const previewCode = sessionStorage.getItem('saptic_login_security_code_preview');
+        if (previewCode) {
+          sessionStorage.removeItem('saptic_login_security_code_preview');
+          showIssuedCodeModal(previewCode);
+        }
+      } catch (_) {}
+
+      if (state.chatId || state.verificationId || state.token) {
+        try {
+          const sess = await apiFetch('/api/v1/auth/session', {
+            method: 'POST',
+            body: {
+              chat_id: state.chatId ? Number(state.chatId) : null,
+              verification_id: state.verificationId || null
+            }
+          });
+          applySessionResponse(sess, false);
+          await fetchSyncSnapshot();
+          startSyncPulseLoop();
+          return;
+        } catch (err) {
+          console.warn('Session bootstrap note:', err);
+          state.chatId = null;
+          state.token = null;
+          localStorage.removeItem('saptic_chat_id');
+          localStorage.removeItem('saptic_app_token');
+        }
+      }
+
+      // Fresh visitor: open Sign-In modal cleanly
+      document.getElementById('auth-close-btn').style.display = 'none';
+      openModal('modal-auth');
+      setSyncBadge('Sign in to sync', false);
+    }
+
+    function applySessionResponse(sess, showCodeModal = false) {
+      state.chatId = String(sess.chat_id);
+      state.token = sess.token;
+      localStorage.setItem('saptic_chat_id', state.chatId);
+      localStorage.setItem('saptic_app_token', state.token);
+      const acctEl = document.getElementById('settings-account-meta');
+      if (acctEl) acctEl.textContent = `Account ID: ${state.chatId} · ${sess.persona || 'General'} · Live Postgres Sync`;
+      document.getElementById('auth-close-btn').style.display = 'inline-block';
+      if (showCodeModal && sess.security_code) {
+        showIssuedCodeModal(sess.security_code);
+      }
+      if (typeof loadAiRules === 'function') loadAiRules();
+    }
+
+    function showIssuedCodeModal(code) {
+      state.pendingIssuedCode = code;
+      const el = document.getElementById('issued-security-code-text');
+      if (el) el.textContent = code;
+      openModal('modal-security-code');
+    }
+
+    function copyIssuedSecurityCode() {
+      if (!state.pendingIssuedCode) return;
+      copyTextSafe(state.pendingIssuedCode).then(() => {
+        const btn = document.getElementById('copy-issued-code-btn');
+        if (btn) { btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = 'Copy'; }, 1800); }
+        showToast('8-digit Security Code copied');
+      });
+    }
+
+    async function startInAppOtp(btn) {
+      const phone = document.getElementById('auth-phone-input')?.value.trim();
+      const msgEl = document.getElementById('auth-msg');
+      if (!phone || phone.length < 7) {
+        if (msgEl) msgEl.textContent = 'Enter a valid phone number with country code.';
+        return;
+      }
+      setBtnBusy(btn || 'auth-start-btn', true, 'Sending OTP...');
+      try {
+        if (msgEl) msgEl.innerHTML = '<span class="saptic-spin"></span>Connecting to verification bot...';
+        const res = await apiFetch('/web/verification/start', {
+          method: 'POST',
+          body: { phone }
+        });
+        state.pendingVerificationId = res.verification_id;
+        localStorage.setItem('saptic_verification_id', res.verification_id);
+        const link = document.getElementById('auth-tg-link');
+        if (link && res.telegram_url) link.href = res.telegram_url;
+        document.getElementById('auth-step-phone').style.display = 'none';
+        document.getElementById('auth-step-otp').style.display = 'block';
+        if (msgEl) msgEl.textContent = '';
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message || 'Verification start failed';
+      } finally {
+        setBtnBusy(btn || 'auth-start-btn', false);
+      }
+    }
+
+    function resetAuthToPhone() {
+      document.getElementById('auth-step-otp').style.display = 'none';
+      document.getElementById('auth-step-phone').style.display = 'block';
+    }
+
+    async function verifyInAppOtp(btn) {
+      const otp = document.getElementById('auth-otp-input')?.value.trim();
+      const errEl = document.getElementById('auth-otp-msg');
+      if (!otp || otp.length < 6) {
+        if (errEl) errEl.textContent = 'Enter the 6-digit OTP from Telegram.';
+        return;
+      }
+      setBtnBusy(btn || 'auth-verify-btn', true, 'Verifying...');
+      try {
+        if (errEl) errEl.innerHTML = '<span class="saptic-spin"></span>Verifying Telegram OTP &amp; loading workspace...';
+        const vres = await apiFetch('/web/verification/verify', {
+          method: 'POST',
+          body: { verification_id: state.pendingVerificationId, otp }
+        });
+        state.verificationId = state.pendingVerificationId;
+        localStorage.setItem('saptic_is_verified', 'true');
+        const sess = await apiFetch('/api/v1/auth/session', {
+          method: 'POST',
+          body: { chat_id: vres.chat_id || null, verification_id: state.verificationId }
+        });
+        closeModal('modal-auth');
+        applySessionResponse({ ...sess, security_code: vres.security_code || sess.security_code }, true);
+        if (errEl) errEl.textContent = '';
+        await fetchSyncSnapshot();
+        startSyncPulseLoop();
+        showToast('Logged in & synced!');
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || 'Invalid OTP';
+      } finally {
+        setBtnBusy(btn || 'auth-verify-btn', false);
+      }
+    }
+
+    async function quickConnectSession(btn) {
+      setBtnBusy(btn || 'auth-quick-btn', true, 'Starting Demo...');
+      try {
+        const sess = await apiFetch('/api/v1/auth/session', {
+          method: 'POST',
+          body: { demo: true }
+        });
+        closeModal('modal-auth');
+        applySessionResponse(sess, true);
+        await fetchSyncSnapshot();
+        startSyncPulseLoop();
+        showToast('Demo sandbox connected');
+      } catch (err) {
+        showToast(err.message || 'Connection failed');
+      } finally {
+        setBtnBusy(btn || 'auth-quick-btn', false);
+      }
+    }
+
+    /* =========================================================================
+       INSTANT SNAPSHOT & REAL-TIME PULSE SYNC
+       ========================================================================= */
+    function mergeSyncedChatMessages(serverMsgs, localMsgs) {
+      const base = Array.isArray(serverMsgs) ? [...serverMsgs] : [];
+      const pending = (Array.isArray(localMsgs) ? localMsgs : []).filter(m => m && (m._optimistic || m.pendingTyping));
+      if (!pending.length) return base;
+      // Preserve any optimistic user/AI tail messages not yet committed to serverMsgs
+      const norm = m => `${m.role === 'user' ? 'user' : 'ai'}::${String(m.text || '').trim()}`;
+      const tailKeys = new Set(base.slice(-Math.max(8, pending.length * 2)).map(norm));
+      for (const m of pending) {
+        if (m.pendingTyping) {
+          base.push(m);
+        } else if (!tailKeys.has(norm(m))) {
+          base.push(m);
+        }
+      }
+      return base;
+    }
+
+    let _syncInFlight = null;
+    let _syncDirty = false;
+    let _chatMsgSeq = 0;
+    async function fetchSyncSnapshot() {
+      if (!state.chatId && !state.token) return;
+      if (_syncInFlight) {
+        _syncDirty = true;
+        return _syncInFlight;
+      }
+      _syncInFlight = (async () => {
+        do {
+          _syncDirty = false;
+          const chatSeqAtStart = _chatMsgSeq;
+          try {
+            const snap = await apiFetch('/api/v1/sync/snapshot');
+            state.syncVersion = snap.sync_version || Date.now();
+            state.dashboard = snap.dashboard || {};
+            state.tasks = (snap.tasks && snap.tasks.all) ? snap.tasks.all : [];
+            state.events = (snap.calendar && snap.calendar.events) ? snap.calendar.events : [];
+            state.calendarSynced = Boolean(snap.calendar && snap.calendar.is_connected);
+            state.reminders = (snap.reminders && snap.reminders.reminders) ? snap.reminders.reminders : [];
+            state.lists = Array.isArray(snap.lists) ? snap.lists : [];
+            state.bubbles = (snap.cloudy && Array.isArray(snap.cloudy.bubbles)) ? snap.cloudy.bubbles : [];
+            state.integrations = (snap.integrations && Array.isArray(snap.integrations.cards)) ? snap.integrations.cards : [];
+            state.userProfile = snap.user_profile || null;
+            state.preferences = snap.preferences || {};
+            state.openLoops = Array.isArray(snap.open_loops) ? snap.open_loops : [];
+            applyCloudPreferencesToUi();
+            if (!_chatInFlight && chatSeqAtStart === _chatMsgSeq) {
+              const serverMsgs = Array.isArray(snap.chat_history) ? snap.chat_history.map((m, i) => ({
+                id: `h_${i}`,
+                role: m.role === 'user' ? 'user' : 'ai',
+                text: m.text || m.message || ''
+              })) : [];
+              if (serverMsgs.length > 0 || !window._preserveWipeBanner) {
+                const lastLocalPending = state.messages.length ? state.messages[state.messages.length - 1].pendingAction : null;
+                state.messages = mergeSyncedChatMessages(serverMsgs, state.messages);
+                if (lastLocalPending && state.messages.length && state.messages[state.messages.length - 1].role === 'ai' && !state.messages[state.messages.length - 1].pendingAction) {
+                  state.messages[state.messages.length - 1].pendingAction = lastLocalPending;
+                }
+              }
+            }
+
+            if (!state.bubbles.some(b => b.slug === state.selectedBubbleSlug) && state.bubbles.length) {
+              state.selectedBubbleSlug = state.bubbles[0].slug;
+            }
+            setSyncBadge('Live Synced', true);
+            renderAll();
+          } catch (err) {
+            console.warn('Snapshot sync error:', err);
+            setSyncBadge('Reconnecting...', false);
+          }
+        } while (_syncDirty);
+      })();
+      try {
+        await _syncInFlight;
+      } finally {
+        _syncInFlight = null;
+      }
+    }
+
+    let _pulseTimer = null;
+    let _chatInFlight = false;
+    function startSyncPulseLoop() {
+      clearInterval(_pulseTimer);
+      _pulseTimer = setInterval(async () => {
+        if (document.visibilityState !== 'visible' || (!state.chatId && !state.token) || _syncInFlight || _chatInFlight) return;
+        try {
+          const pulse = await apiFetch('/api/v1/sync/pulse');
+          if (pulse.sync_version && Number(pulse.sync_version) !== Number(state.syncVersion)) {
+            await fetchSyncSnapshot();
+          }
+        } catch (_) {}
+      }, 4000);
+    }
+
+    async function forceSyncAllNow(btnEl) {
+      const btn = btnEl || document.getElementById('lists-sync-btn');
+      setBtnBusy(btn, true, 'Syncing...');
+      setSyncBadge('Syncing...', true, true);
+      try {
+        const res = await apiFetch('/api/v1/sync/all', { method: 'POST' });
+        if (res && res.snapshot) {
+          state.syncVersion = res.snapshot.sync_version || state.syncVersion;
+          await fetchSyncSnapshot();
+        } else {
+          await fetchSyncSnapshot();
+        }
+        await loadAiRules();
+        const st = document.getElementById('lists-sync-time');
+        const connLabels = getConnectedIntegrationLabels();
+        if (st) {
+          st.textContent = connLabels.length
+            ? `${connLabels.join(' · ')} · Cloud Synced just now`
+            : 'Local Postgres · Synced just now (Connect external apps in Integrations)';
+        }
+        showToast('All data & Cloudy memories synchronized');
+      } catch (err) {
+        showToast(err.message || 'Sync error');
+      } finally {
+        setBtnBusy(btn, false);
+      }
+    }
+
+    /* =========================================================================
+       DASHBOARD ACTIONS
+       ========================================================================= */
+    function filterDash(btn, mode) {
+      document.querySelectorAll('#dash-pills .filter-pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('dash-orbit-block').style.display = (mode === 'all' || mode === 'orbit') ? 'block' : 'none';
+      document.getElementById('dash-actions-block').style.display = (mode === 'all' || mode === 'actions') ? 'block' : 'none';
+    }
+
+    async function completeReminderFromDash(remId) {
+      await toggleReminderDone(remId, false);
+    }
+
+    /* =========================================================================
+       TASKS CRUD (REAL BACKEND)
+       ========================================================================= */
+    function setTaskFilter(filter, btn) {
+      state.taskFilter = filter;
+      document.querySelectorAll('#tasks-filter-pills .filter-pill').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      renderTasks();
+    }
+
+    async function toggleTask(id, currentCol, btnEl) {
+      const nextCol = currentCol === 'done' ? 'today' : 'done';
+      if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.innerHTML = '<span class="saptic-spin solo" style="width:11px;height:11px;border-width:1.8px;color:var(--brand-primary);"></span>';
+      }
+      try {
+        await apiFetch(`/api/v1/boards/cards/${id}/move`, { method: 'PATCH', body: { status: nextCol } });
+        state.tasks.forEach(t => { if (t.id === id) { t.column = nextCol; t.status = nextCol; } });
+        renderTasks();
+        renderDashboard();
+        fetchSyncSnapshot();
+      } catch (err) {
+        if (btnEl) { btnEl.disabled = false; renderTasks(); }
+        showToast(err.message || 'Could not update task');
+      }
+    }
+
+    async function deleteTask(id, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/boards/cards/${id}`, { method: 'DELETE' });
+        state.tasks = state.tasks.filter(t => t.id !== id);
+        renderTasks();
+        renderDashboard();
+        showToast('Task removed');
+        fetchSyncSnapshot();
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    async function submitNewTask(btn) {
+      const title = document.getElementById('new-task-title').value.trim();
+      const status = document.getElementById('new-task-column')?.value || 'today';
+      const priority = document.getElementById('new-task-priority')?.value || 'medium';
+      if (!title) return showToast('Enter a task title');
+      setBtnBusy(btn || 'modal-task-submit-btn', true, 'Saving Task...');
+      try {
+        const res = await apiFetch('/api/v1/tasks', { method: 'POST', body: { title, status, priority } });
+        document.getElementById('new-task-title').value = '';
+        closeModal('modal-task');
+        state.tasks.unshift({ id: res.task_id || Date.now(), title, status, column: status, priority });
+        renderTasks();
+        renderDashboard();
+        showToast('Task saved & synced to Cloudy');
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Task creation failed');
+      } finally {
+        setBtnBusy(btn || 'modal-task-submit-btn', false);
+      }
+    }
+
+    async function synthesizeDemoTasks(btn) {
+      setBtnBusy(btn || 'tasks-ai-btn', true, '');
+      try {
+        showToast('Synthesizing tasks from Memory...');
+        const res = await apiFetch('/api/v1/tasks/generate-ai', { method: 'POST' });
+        await fetchSyncSnapshot();
+        showToast(`Synthesized ${res.generated_count || 0} tasks`);
+      } catch (err) {
+        showToast(err.message || 'AI synthesis error');
+      } finally {
+        setBtnBusy(btn || 'tasks-ai-btn', false);
+      }
+    }
+
+    /* =========================================================================
+       AI CHAT + 2-STEP DATA DELETION IN CHAT
+       ========================================================================= */
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      if (_chatInFlight) {
+        showToast('Please wait for the current reply...');
+        return;
+      }
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      sendQuickPrompt(text);
+    }
+
+    async function sendQuickPrompt(text) {
+      if (_chatInFlight) {
+        showToast('Please wait for the current reply...');
+        return;
+      }
+      _chatMsgSeq++;
+      const turnSeq = _chatMsgSeq;
+      window._preserveWipeBanner = false;
+      state.messages.push({ id: 'tmp_u_' + turnSeq + '_' + Date.now(), role: 'user', text, _optimistic: true });
+      const typingId = 'tmp_ai_' + turnSeq + '_' + Date.now();
+      state.messages.push({ id: typingId, role: 'ai', text: 'Thinking & checking live state...', pendingTyping: true, _optimistic: true });
+      renderChat();
+      const stream = document.getElementById('main-scroll');
+      if (stream) setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 40);
+
+      const sendBtn = document.getElementById('chat-send-btn');
+      setBtnBusy(sendBtn, true, '');
+      _chatInFlight = true;
+      const t0 = performance.now();
+      try {
+        const res = await apiFetch('/api/v1/chat/message', {
+          method: 'POST',
+          body: { message: text, history: state.messages.filter(m => !m.pendingTyping).slice(-8).map(m => ({ role: m.role === 'ai' ? 'assistant' : 'user', content: m.text })) }
+        });
+        state.chatPendingAction = res.pending_action || null;
+        state.lastChatMs = Math.round(performance.now() - t0);
+
+        // Render assistant reply IMMEDIATELY without blocking on full snapshot refresh
+        state.messages = state.messages.filter(m => m.id !== typingId);
+        state.messages.push({ id: 'live_ai_' + turnSeq + '_' + Date.now(), role: 'ai', text: res.reply, pendingAction: res.pending_action, _optimistic: true });
+        renderChat();
+        if (stream) setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 30);
+
+        if (res.wipe_executed) {
+          state.unlockedSecurityCode = null;
+          window._preserveWipeBanner = true;
+          showToast('All user data permanently deleted');
+        }
+        _chatInFlight = false;
+        // Sync updated reminders/tasks/cloudy in background while mergeSyncedChatMessages keeps BOTH user prompt and AI reply intact
+        fetchSyncSnapshot().then(() => {
+          if (res.pending_action && state.messages.length && state.messages[state.messages.length - 1].role === 'ai') {
+            state.messages[state.messages.length - 1].pendingAction = res.pending_action;
+            renderChat();
+          }
+          if (stream) setTimeout(() => { stream.scrollTop = stream.scrollHeight; }, 30);
+        }).catch(() => {});
+      } catch (err) {
+        state.messages = state.messages.filter(m => m.id !== typingId);
+        state.messages.push({ id: 'err_' + turnSeq + '_' + Date.now(), role: 'ai', text: `⚠️ ${err.message || 'Unable to reach SapticAI backend.'}`, _optimistic: true });
+        renderChat();
+      } finally {
+        _chatInFlight = false;
+        setBtnBusy(sendBtn, false);
+        const inp = document.getElementById('chat-input');
+        if (inp) inp.focus();
+      }
+    }
+
+    function sendPendingConfirmation(phrase) {
+      sendQuickPrompt(phrase);
+    }
+
+    /* =========================================================================
+       CALENDAR & REMINDERS (REAL BACKEND + INSTANT CROSS-SURFACE SYNC)
+       ========================================================================= */
+    function setCalendarMode(mode) {
+      state.calendarMode = mode;
+      document.getElementById('cal-mode-events').classList.toggle('active', mode === 'events');
+      document.getElementById('cal-mode-reminders').classList.toggle('active', mode === 'reminders');
+      document.getElementById('calendar-events-panel').style.display = mode === 'events' ? 'block' : 'none';
+      document.getElementById('calendar-reminders-panel').style.display = mode === 'reminders' ? 'block' : 'none';
+    }
+
+    function selectDay(dateIso) {
+      state.selectedDate = dateIso;
+      renderCalendar();
+    }
+
+    function toggleCalendarSync() {
+      if (!state.calendarSynced) {
+        openOverlay('screen-integrations');
+        showToast('Connect Google Calendar below for two-way sync');
+      } else {
+        forceSyncAllNow();
+      }
+    }
+
+    async function submitNewEvent(btn) {
+      const title = document.getElementById('new-event-title').value.trim();
+      const dateStr = document.getElementById('new-event-date')?.value || state.selectedDate || todayDateStr;
+      const timeStr = document.getElementById('new-event-time')?.value || '16:00';
+      if (!title) return showToast('Enter an event title');
+      setBtnBusy(btn || 'modal-event-submit-btn', true, 'Saving Event...');
+      try {
+        const res = await apiFetch('/api/v1/calendar/events', {
+          method: 'POST',
+          body: { title, start_iso: `${dateStr}T${timeStr}:00`, duration_minutes: 30 }
+        });
+        document.getElementById('new-event-title').value = '';
+        closeModal('modal-event');
+        state.events.unshift({
+          id: res.id || `local_${Date.now()}`,
+          title,
+          start: `${dateStr}T${timeStr}:00`,
+          source: state.calendarSynced ? 'meeting' : 'local',
+          description: 'Scheduled Event'
+        });
+        state.selectedDate = dateStr;
+        renderCalendar();
+        renderDashboard();
+        showToast('Event scheduled & synced');
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Failed to schedule event');
+      } finally {
+        setBtnBusy(btn || 'modal-event-submit-btn', false);
+      }
+    }
+
+    async function deleteCalendarEvent(eventId, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/calendar/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' });
+        state.events = state.events.filter(e => e.id !== eventId);
+        renderCalendar();
+        renderDashboard();
+        showToast('Event removed');
+        fetchSyncSnapshot();
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    async function toggleReminderDone(id, currentDone, btnEl) {
+      setBtnBusy(btnEl, true, '...');
+      try {
+        await apiFetch(`/api/v1/reminders/${id}`, { method: 'PATCH', body: { completed: !currentDone } });
+        state.reminders.forEach(r => { if (r.id === id) r.completed = !currentDone; });
+        renderReminders();
+        renderDashboard();
+        showToast(!currentDone ? 'Reminder completed' : 'Reminder reopened');
+        fetchSyncSnapshot();
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Update failed');
+      }
+    }
+
+    async function deleteReminder(id, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/reminders/${id}`, { method: 'DELETE' });
+        state.reminders = state.reminders.filter(r => r.id !== id);
+        renderReminders();
+        renderDashboard();
+        showToast('Reminder deleted');
+        fetchSyncSnapshot();
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    async function submitNewReminder(btn) {
+      const title = document.getElementById('new-rem-title').value.trim();
+      const due_date = document.getElementById('new-rem-date')?.value || state.selectedDate || todayDateStr;
+      const due_time = document.getElementById('new-rem-time')?.value || '18:30';
+      const category = document.getElementById('new-rem-freq')?.value || 'reminder';
+      if (!title) return showToast('Enter reminder text');
+      setBtnBusy(btn || 'modal-rem-submit-btn', true, 'Saving...');
+      try {
+        const res = await apiFetch('/api/v1/reminders', {
+          method: 'POST',
+          body: { title, due_date, due_time, category }
+        });
+        document.getElementById('new-rem-title').value = '';
+        closeModal('modal-reminder');
+        // Optimistic render across Reminders, Dashboard AND Cloudy bubbles immediately
+        state.reminders.unshift({
+          id: res.reminder_id || Date.now(),
+          title, due_date, due_time, category, completed: false
+        });
+        const tLow = `${category} ${title}`.toLowerCase();
+        const slugMatch = /bill|pay|invoice|upi|expense|rent|bank/.test(tLow) ? 'finance'
+          : (/flight|train|trip|travel|hotel/.test(tLow) ? 'travel'
+          : (/med|doctor|gym|health|water/.test(tLow) ? 'health'
+          : (/meeting|code|github|notion|work|deck/.test(tLow) ? 'work' : 'everything')));
+        const cloudNode = {
+          id: `rem_opt_${Date.now()}`, kind: 'reminder', category, title,
+          content: `Synced Reminder (${category}) · ${due_date}${due_time ? ' · ' + due_time : ''}`, deletable: false
+        };
+        state.bubbles.forEach(b => {
+          if (b.slug === slugMatch || b.slug === 'everything') {
+            b.items = [cloudNode, ...(b.items || [])];
+            b.count = b.items.length;
+          }
+        });
+        renderReminders();
+        renderDashboard();
+        renderSuperSaptic();
+        showToast('Reminder created & synced everywhere!');
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Reminder failed');
+      } finally {
+        setBtnBusy(btn || 'modal-rem-submit-btn', false);
+      }
+    }
+
+    /* =========================================================================
+       SYNCABLE SMART LISTS
+       ========================================================================= */
+    async function toggleListItem(itemId, nextChecked) {
+      try {
+        await apiFetch(`/api/v1/lists/items/${itemId}/toggle`, { method: 'PATCH', body: { checked: nextChecked } });
+        state.lists.forEach(l => (l.items || []).forEach(it => { if (it.id === itemId) it.checked = nextChecked; }));
+        renderLists();
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Toggle failed');
+      }
+    }
+
+    async function addQuickListItem(listId, btnEl) {
+      const input = document.getElementById(`add-item-${listId}`);
+      const title = input?.value.trim();
+      if (!title) return;
+      setBtnBusy(btnEl, true, 'Adding...');
+      try {
+        const res = await apiFetch(`/api/v1/lists/${listId}/items`, { method: 'POST', body: { title } });
+        input.value = '';
+        const list = state.lists.find(l => l.id === listId);
+        if (list) {
+          list.items = list.items || [];
+          list.items.push({ id: res.item_id || Date.now(), title, checked: false });
+        }
+        renderLists();
+        showToast('Item added & synced');
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Failed to add item');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function deleteSmartListById(listId, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/lists/${listId}`, { method: 'DELETE' });
+        state.lists = state.lists.filter(l => l.id !== listId);
+        renderLists();
+        showToast('List deleted');
+        fetchSyncSnapshot();
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    function syncAllLists() {
+      forceSyncAllNow();
+    }
+
+    async function submitNewList(btn) {
+      const name = document.getElementById('new-list-name').value.trim();
+      const category = document.getElementById('new-list-sync')?.value || 'general';
+      const itemsRaw = document.getElementById('new-list-items')?.value || '';
+      const items = itemsRaw.split(',').map(s => s.trim()).filter(Boolean);
+      if (!name) return showToast('Enter a list name');
+      setBtnBusy(btn || 'modal-list-submit-btn', true, 'Creating...');
+      try {
+        const res = await apiFetch('/api/v1/lists', { method: 'POST', body: { name, category, items } });
+        document.getElementById('new-list-name').value = '';
+        if (document.getElementById('new-list-items')) document.getElementById('new-list-items').value = '';
+        closeModal('modal-list');
+        state.lists.push({
+          id: res.list_id || Date.now(),
+          name, category,
+          items: items.map((t, i) => ({ id: Date.now() + i, title: t, checked: false }))
+        });
+        renderLists();
+        renderDashboard();
+        showToast('Syncable list created');
+        fetchSyncSnapshot();
+      } catch (err) {
+        showToast(err.message || 'Failed to create list');
+      } finally {
+        setBtnBusy(btn || 'modal-list-submit-btn', false);
+      }
+    }
+
+    /* =========================================================================
+       SUPERSAPTIC CLOUDY MEMORY GRAPH
+       ========================================================================= */
+    function selectBubble(slug) {
+      state.selectedBubbleSlug = slug;
+      renderSuperSaptic();
+    }
+
+    function injectSelectedBubbleToChat() {
+      const b = state.bubbles.find(x => x.slug === state.selectedBubbleSlug);
+      if (!b) return;
+      closeOverlay('screen-supersaptic');
+      switchTab('chat');
+      sendQuickPrompt(`Review my "${b.name}" Cloudy cluster (${b.count || 0} synced nodes) and summarize key priorities.`);
+    }
+
+    async function submitNewCloudyBubble(btn) {
+      const name = document.getElementById('new-cloudy-name')?.value.trim();
+      const color_hex = document.getElementById('new-cloudy-color')?.value || '#3B82F6';
+      if (!name) return showToast('Enter a Cloudy cluster name');
+      setBtnBusy(btn || 'modal-cloudy-submit-btn', true, 'Creating...');
+      try {
+        const res = await apiFetch('/api/v1/cloudy/bubbles', { method: 'POST', body: { name, color_hex } });
+        document.getElementById('new-cloudy-name').value = '';
+        closeModal('modal-cloudy-bubble');
+        state.selectedBubbleSlug = res.slug;
+        await fetchSyncSnapshot();
+        showToast(`Cloudy cluster '${name}' created`);
+      } catch (err) {
+        showToast(err.message || 'Cluster creation failed');
+      } finally {
+        setBtnBusy(btn || 'modal-cloudy-submit-btn', false);
+      }
+    }
+
+    async function addMemoryToSelectedCloudy(btn) {
+      const inp = document.getElementById('cloudy-quick-memory-input');
+      const content = inp?.value.trim();
+      if (!content) return showToast('Enter a memory note to save');
+      setBtnBusy(btn || 'cloudy-save-node-btn', true, 'Saving...');
+      try {
+        await apiFetch('/api/v1/cloudy/memories', {
+          method: 'POST',
+          body: { bubble_slug: state.selectedBubbleSlug || 'everything', content, title: content.slice(0, 56) }
+        });
+        inp.value = '';
+        await fetchSyncSnapshot();
+        showToast('Memory saved into Cloudy cluster');
+      } catch (err) {
+        showToast(err.message || 'Save memory failed');
+      } finally {
+        setBtnBusy(btn || 'cloudy-save-node-btn', false);
+      }
+    }
+
+    async function deleteCloudyNode(rawId, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/cloudy/memories/${rawId}`, { method: 'DELETE' });
+        await fetchSyncSnapshot();
+        showToast('Memory removed from Cloudy');
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    let _cloudySearchTimer = null;
+    function handleCloudySearch(q) {
+      clearTimeout(_cloudySearchTimer);
+      const box = document.getElementById('cloudy-search-results');
+      if (!q || q.trim().length < 2) {
+        if (box) box.style.display = 'none';
+        return;
+      }
+      _cloudySearchTimer = setTimeout(async () => {
+        try {
+          const res = await apiFetch(`/api/v1/cloudy/search?q=${encodeURIComponent(q.trim())}`);
+          const matches = res.matches || [];
+          if (!box) return;
+          box.style.display = 'block';
+          box.innerHTML = matches.length
+            ? matches.slice(0, 6).map(m => `
+              <div class="glass-card" style="padding:10px 12px; margin-bottom:6px;">
+                <div class="item-title" style="font-size:13px;">${escapeHtml(m.title)}</div>
+                <div class="item-sub">${escapeHtml(m.content || '')}</div>
+              </div>
+            `).join('')
+            : `<div class="glass-card"><div class="item-sub">No matching Cloudy nodes for "${escapeHtml(q)}".</div></div>`;
+        } catch (_) {}
+      }, 250);
+    }
+
+    /* =========================================================================
+       VOICE CAPTURE (LIVE MIC + TEXT FALLBACK)
+       ========================================================================= */
+    async function toggleMicRecording() {
+      if (state.voiceRecording) {
+        stopMicIfActive();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast('Mic unavailable here — edit text below & tap Save');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        state.voiceChunks = [];
+        state.voiceRecorder = new MediaRecorder(stream);
+        state.voiceRecorder.ondataavailable = (e) => { if (e.data.size > 0) state.voiceChunks.push(e.data); };
+        state.voiceRecorder.onstop = () => { stream.getTracks().forEach(t => t.stop()); };
+        state.voiceRecorder.start();
+        state.voiceRecording = true;
+        state.voiceSeconds = 0;
+        document.getElementById('voice-status-badge').textContent = '● RECORDING';
+        document.getElementById('voice-mic-hint').textContent = 'Recording live audio... Tap orb to stop.';
+        clearInterval(state.voiceTimerInterval);
+        state.voiceTimerInterval = setInterval(() => {
+          state.voiceSeconds++;
+          const m = String(Math.floor(state.voiceSeconds / 60)).padStart(2, '0');
+          const s = String(state.voiceSeconds % 60).padStart(2, '0');
+          document.getElementById('voice-timer').textContent = `${m}:${s}`;
+        }, 1000);
+      } catch (_) {
+        showToast('Mic permission declined — type command below & save');
+      }
+    }
+
+    function stopMicIfActive() {
+      clearInterval(state.voiceTimerInterval);
+      if (state.voiceRecorder && state.voiceRecording) {
+        try { state.voiceRecorder.stop(); } catch (_) {}
+      }
+      state.voiceRecording = false;
+      const badge = document.getElementById('voice-status-badge');
+      if (badge) badge.textContent = '● READY';
+    }
+
+    async function commitVoiceCapture() {
+      stopMicIfActive();
+      const btn = document.getElementById('voice-commit-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Processing...'; }
+      try {
+        if (state.voiceChunks.length > 0) {
+          const blob = new Blob(state.voiceChunks, { type: 'audio/webm' });
+          state.voiceChunks = [];
+          const fd = new FormData();
+          fd.append('file', blob, 'voice.webm');
+          const res = await apiFetch('/api/v1/chat/voice', { method: 'POST', body: fd });
+          if (res.transcript) document.getElementById('voice-transcript-input').value = res.transcript;
+          await fetchSyncSnapshot();
+          closeOverlay('screen-capture');
+          showToast('Voice transcribed & structured!');
+        } else {
+          const text = document.getElementById('voice-transcript-input')?.value.trim();
+          if (!text) return showToast('Enter voice command or record audio');
+          closeOverlay('screen-capture');
+          switchTab('chat');
+          await sendQuickPrompt(text);
+          showToast('Structured across Reminders, Lists & Cloudy!');
+        }
+      } catch (err) {
+        showToast(err.message || 'Voice processing error');
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Save & Structure →'; }
+      }
+    }
+
+    /* =========================================================================
+       SECURITY VAULT (UNLOCK PASS -> REVEAL/COPY 8-DIGIT CODE) + 2-STEP WIPE
+       ========================================================================= */
+    async function startSecurityVaultChallenge(btn) {
+      const trigBtn = btn || document.getElementById('vault-unlock-trigger-btn');
+      setBtnBusy(trigBtn, true, 'Generating Pass...');
+      try {
+        const res = await apiFetch('/api/v1/security/challenge', { method: 'POST' });
+        const panel = document.getElementById('vault-challenge-panel');
+        const hint = document.getElementById('vault-challenge-hint');
+        if (panel) panel.style.display = 'block';
+        if (hint) {
+          hint.innerHTML = res.verification_pass
+            ? `One-time verification pass: <strong style="color:var(--brand-primary);">${escapeHtml(res.verification_pass)}</strong> — enter &amp; confirm to view 8-digit code.`
+            : escapeHtml(res.message || 'Enter the verification pass sent to Telegram/Email.');
+        }
+        document.getElementById('vault-pass-input')?.focus();
+      } catch (err) {
+        showToast(err.message || 'Could not start security challenge');
+      } finally {
+        setBtnBusy(trigBtn, false);
+      }
+    }
+
+    async function confirmSecurityVaultUnlock(btn) {
+      const passcode = document.getElementById('vault-pass-input')?.value.trim();
+      if (!passcode) return showToast('Enter verification pass');
+      setBtnBusy(btn || 'vault-confirm-btn', true, 'Unlocking...');
+      try {
+        const res = await apiFetch('/api/v1/security/unlock', { method: 'POST', body: { passcode } });
+        state.unlockedSecurityCode = res.security_code;
+        document.getElementById('vault-code-display').textContent = res.security_code;
+        document.getElementById('vault-copy-btn').style.display = 'inline-block';
+        document.getElementById('vault-unlock-trigger-btn').style.display = 'none';
+        document.getElementById('vault-challenge-panel').style.display = 'none';
+        document.getElementById('vault-tokens-panel').style.display = 'block';
+        document.getElementById('vault-lock-badge').textContent = '🔓 Unlocked';
+        document.getElementById('vault-lock-badge').classList.remove('neutral');
+
+        document.getElementById('vault-tokens-list').innerHTML = (res.tokens || []).map(t => `
+          <div style="display:flex; justify-content:space-between; font-size:12px; padding:6px 8px; border-radius:10px; background:rgba(255,255,255,0.65);">
+            <span style="font-weight:600;">${escapeHtml(t.name)}</span>
+            <span style="color:${t.connected ? '#059669' : '#64748B'}; font-weight:600;">${t.connected ? escapeHtml(t.account || 'Connected') : 'Not linked'}</span>
+          </div>
+        `).join('');
+        showToast('Vault unlocked — code ready to copy');
+      } catch (err) {
+        showToast(err.message || 'Verification failed');
+      } finally {
+        setBtnBusy(btn || 'vault-confirm-btn', false);
+      }
+    }
+
+    function copyVaultSecurityCode() {
+      if (!state.unlockedSecurityCode) return;
+      copyTextSafe(state.unlockedSecurityCode).then(() => {
+        const btn = document.getElementById('vault-copy-btn');
+        if (btn) { btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = 'Copy Code'; }, 1800); }
+        showToast('8-digit code copied — paste in Chat or Delete screen');
+      });
+    }
+
+    async function rotateSecurityCodeFromVault(btn) {
+      const current = state.unlockedSecurityCode || document.getElementById('vault-pass-input')?.value.trim();
+      if (!current) return showToast('Unlock vault first');
+      setBtnBusy(btn || 'vault-rotate-btn', true, 'Rotating...');
+      try {
+        const res = await apiFetch('/api/v1/security/rotate-code', { method: 'POST', body: { passcode: current } });
+        state.unlockedSecurityCode = res.security_code;
+        document.getElementById('vault-code-display').textContent = res.security_code;
+        showToast('New 8-digit Security Code generated');
+      } catch (err) {
+        showToast(err.message || 'Rotation failed');
+      } finally {
+        setBtnBusy(btn || 'vault-rotate-btn', false);
+      }
+    }
+
+    function openSettingsWipeModal() {
+      document.getElementById('wipe-step-1').style.display = 'block';
+      document.getElementById('wipe-step-2').style.display = 'none';
+      document.getElementById('wipe-code-input').value = '';
+      document.getElementById('wipe-step1-err').textContent = '';
+      document.getElementById('wipe-step2-err').textContent = '';
+      document.getElementById('wipe-final-checkbox').checked = false;
+      state.pendingWipeConfirmToken = null;
+      openModal('modal-wipe');
+    }
+
+    async function verifySettingsWipeCode(btn) {
+      const code = document.getElementById('wipe-code-input')?.value.trim();
+      const errEl = document.getElementById('wipe-step1-err');
+      if (!code || code.length < 8) {
+        errEl.textContent = 'Enter your 8-digit App Security Code.';
+        return;
+      }
+      setBtnBusy(btn, true, 'Verifying...');
+      try {
+        errEl.textContent = '';
+        const res = await apiFetch('/api/v1/security/wipe/verify-code', { method: 'POST', body: { code } });
+        state.pendingWipeConfirmToken = res.confirm_token;
+        document.getElementById('wipe-step-1').style.display = 'none';
+        document.getElementById('wipe-step-2').style.display = 'block';
+      } catch (err) {
+        errEl.textContent = err.message || 'Incorrect 8-digit Security Code.';
+      } finally {
+        setBtnBusy(btn, false);
+      }
+    }
+
+    async function confirmSettingsWipeFinal(btn) {
+      const errEl = document.getElementById('wipe-step2-err');
+      if (!document.getElementById('wipe-final-checkbox')?.checked) {
+        errEl.textContent = 'Please check the confirmation box first.';
+        return;
+      }
+      setBtnBusy(btn, true, 'Deleting...');
+      try {
+        errEl.textContent = '';
+        const res = await apiFetch('/api/v1/security/wipe/confirm', {
+          method: 'POST',
+          body: { confirm_token: state.pendingWipeConfirmToken, confirm: true }
+        });
+        closeModal('modal-wipe');
+        state.unlockedSecurityCode = null;
+        document.getElementById('vault-code-display').textContent = '••••••••';
+        document.getElementById('vault-copy-btn').style.display = 'none';
+        document.getElementById('vault-unlock-trigger-btn').style.display = 'inline-block';
+        document.getElementById('vault-tokens-panel').style.display = 'none';
+        document.getElementById('vault-lock-badge').textContent = '🔒 Locked';
+        await fetchSyncSnapshot();
+        showToast('All user data permanently erased');
+        if (res.new_security_code) {
+          showIssuedCodeModal(res.new_security_code);
+        }
+      } catch (err) {
+        errEl.textContent = err.message || 'Deletion failed';
+      } finally {
+        setBtnBusy(btn, false);
+      }
+    }
+
+    /* =========================================================================
+       INTEGRATIONS ACTIONS
+       ========================================================================= */
+    async function connectIntegrationCard(cardId, btnEl) {
+      const retUrl = window.location.href.split('#')[0];
+      setBtnBusy(btnEl, true, 'Opening...');
+      try {
+        if (cardId === 'google_workspace' || cardId === 'google_calendar') {
+          const res = await apiFetch(`/api/v1/tools/google/connect-url?return_url=${encodeURIComponent(retUrl)}`);
+          if (res.auth_url) {
+            window.location.href = res.auth_url;
+            return;
+          }
+        } else if (cardId === 'notion' || cardId === 'github') {
+          if (state.chatId) {
+            const origin = API_BASE || window.location.origin;
+            window.location.href = `${origin}/auth/${cardId}/start?chat_id=${encodeURIComponent(state.chatId)}&source=app&return_url=${encodeURIComponent(retUrl)}`;
+            return;
+          }
+          window.location.href = 'connect.html';
+          return;
+        } else if (cardId === 'email_link') {
+          window.location.href = 'connect.html#email';
+          return;
+        }
+      } catch (err) {
+        showToast(err.message || 'Could not start integration login');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function disconnectGoogleIntegration(btnEl) {
+      setBtnBusy(btnEl, true, 'Disconnecting...');
+      try {
+        await apiFetch('/api/v1/tools/google/disconnect', { method: 'POST' });
+        await fetchSyncSnapshot();
+        showToast('Google Workspace disconnected');
+      } catch (err) {
+        showToast(err.message || 'Disconnect failed');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    /* =========================================================================
+       MASTER RENDERERS (ESCAPED, RESPONSIVE TO LIVE BACKEND DATA)
+       ========================================================================= */
+    function renderDashboard() {
+      const total = state.tasks.length;
+      const done = state.tasks.filter(t => t.column === 'done' || t.status === 'done').length;
+      const pendingTasks = Math.max(0, total - done);
+      const pct = total ? Math.round((done / total) * 100) : 0;
+
+      const pacePctEl = document.getElementById('dash-pace-pct');
+      const paceFillEl = document.getElementById('dash-pace-fill');
+      const heroSummaryEl = document.getElementById('dash-hero-summary');
+      const syncBadgeEl = document.getElementById('dash-sync-badge');
+
+      if (pacePctEl) pacePctEl.textContent = `${pct}%`;
+      if (paceFillEl) paceFillEl.style.width = `${pct}%`;
+
+      const connLabels = getConnectedIntegrationLabels();
+      if (syncBadgeEl) {
+        if (!state.syncVersion) {
+          syncBadgeEl.innerHTML = '<span class="saptic-spin"></span>Syncing status...';
+        } else {
+          syncBadgeEl.textContent = connLabels.length
+            ? `${connLabels.join(' + ')} Synced`
+            : 'Cloud Vault Active · No External Apps Linked';
+        }
+      }
+
+      const todayEvents = state.events.filter(e => String(e.start || '').slice(0, 10) === todayDateStr).slice(0, 4);
+      const pendingRemsCount = state.reminders.filter(r => !r.completed).length;
+      if (heroSummaryEl) {
+        const calText = state.calendarSynced
+          ? `${todayEvents.length} Google Calendar event${todayEvents.length === 1 ? '' : 's'} today`
+          : `${todayEvents.length} local schedule item${todayEvents.length === 1 ? '' : 's'} today`;
+        heroSummaryEl.innerHTML = `You have <strong>${calText}</strong>, <span id="dash-pending-count">${pendingTasks} pending task${pendingTasks === 1 ? '' : 's'}</span>, and ${pendingRemsCount} active reminder${pendingRemsCount === 1 ? '' : 's'}.`;
+      }
+
+      const greetingTitle = state.dashboard?.user_profile?.greeting;
+      const h1 = document.querySelector('#tab-dashboard .page-h1');
+      if (h1 && greetingTitle) {
+        h1.textContent = greetingTitle.charAt(0).toUpperCase() + greetingTitle.slice(1);
+      }
+
+      document.getElementById('dash-orbit-list').innerHTML = todayEvents.length
+        ? todayEvents.map(ev => {
+            const tStr = String(ev.start || '').includes('T') ? String(ev.start).split('T')[1].slice(0, 5) : 'All Day';
+            return `
+              <div class="glass-card">
+                <div class="item-row">
+                  <span class="time-badge">${escapeHtml(tStr)}</span>
+                  <div style="flex:1;">
+                    <div class="item-title">${escapeHtml(ev.title)}</div>
+                    <div class="item-sub">${escapeHtml(ev.description || ev.location || 'Synced Schedule')}</div>
+                    <span class="tag-chip synced">${escapeHtml(ev.source || 'Calendar')}</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="glass-card"><div class="item-sub">No events yet for today. Ask AI Chat or tap Calendar to schedule.</div></div>`;
+
+      const pendingRems = state.reminders.filter(r => !r.completed).slice(0, 4);
+      document.getElementById('dash-actions-list').innerHTML = pendingRems.length
+        ? pendingRems.map(rem => `
+          <div class="glass-card">
+            <div class="item-row">
+              <span class="time-badge">${escapeHtml((rem.due_time || '').slice(0, 5) || rem.due_date || 'Soon')}</span>
+              <div style="flex:1;">
+                <div class="item-title">${escapeHtml(rem.title)}</div>
+                <div class="item-sub">Category: ${escapeHtml(rem.category || 'reminder')} · Instant Sync</div>
+                <div class="action-btn-row">
+                  <button type="button" class="btn-mini primary" onclick="completeReminderFromDash(${rem.id})">Complete</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `).join('')
+        : `<div class="glass-card"><div class="item-sub">All active reminders completed. Create one in Chat, Voice, or Calendar.</div></div>`;
+
+      const loopsEl = document.getElementById('dash-loops-list');
+      if (loopsEl) {
+        loopsEl.innerHTML = state.openLoops.length
+          ? state.openLoops.slice(0, 4).map(lp => `
+            <div class="glass-card">
+              <div class="item-row">
+                <span class="time-badge">${escapeHtml(lp.company || 'Loop')}</span>
+                <div style="flex:1;">
+                  <div class="item-title">${escapeHtml(lp.person)}</div>
+                  <div class="item-sub">${escapeHtml(lp.commitment)}</div>
+                </div>
+              </div>
+            </div>
+          `).join('')
+          : `<div class="glass-card"><div class="item-sub">No open commitments yet — mention promises or follow-ups in Chat or Telegram and they sync here automatically.</div></div>`;
+      }
+    }
+
+    function applyCloudPreferencesToUi() {
+      const p = state.preferences || {};
+      const up = state.userProfile || {};
+      if (p.theme && p.theme !== state.theme) {
+        window.setAppTheme(p.theme, false);
+      }
+      document.body.classList.toggle('large-text', Boolean(p.larger_text));
+      const largerBtn = document.getElementById('pref-larger-toggle');
+      if (largerBtn) largerBtn.classList.toggle('on', Boolean(p.larger_text));
+      const langSel = document.getElementById('pref-lang-select');
+      if (langSel && p.reply_language) langSel.value = p.reply_language;
+
+      const idChip = document.getElementById('dash-identity-chip');
+      if (idChip && (up.username || up.public_uid)) {
+        idChip.style.display = 'inline-flex';
+        idChip.textContent = `@${up.username || 'user'} · ${up.public_uid || ''}`;
+      }
+      const acctMeta = document.getElementById('settings-account-meta');
+      if (acctMeta && state.chatId) {
+        acctMeta.textContent = `@${up.username || 'user'} · ${up.public_uid || ('ID ' + state.chatId)} · Postgres Cloud Sync`;
+      }
+      const uInp = document.getElementById('settings-username-input');
+      if (uInp && up.username && document.activeElement !== uInp) {
+        uInp.value = up.username;
+      }
+    }
+
+    async function checkUsernameAvailability() {
+      const val = document.getElementById('settings-username-input')?.value.trim();
+      const hint = document.getElementById('settings-username-hint');
+      if (!val) return;
+      try {
+        const res = await apiFetch(`/api/v1/user/check-username?username=${encodeURIComponent(val)}`);
+        if (hint) {
+          hint.style.color = res.available ? '#059669' : '#DC2626';
+          hint.textContent = res.message;
+        }
+      } catch (err) {
+        if (hint) { hint.style.color = '#DC2626'; hint.textContent = err.message; }
+      }
+    }
+
+    async function claimUniqueUsername(btnEl) {
+      const val = document.getElementById('settings-username-input')?.value.trim();
+      const hint = document.getElementById('settings-username-hint');
+      if (!val) return showToast('Enter a username handle');
+      setBtnBusy(btnEl, true, 'Saving...');
+      try {
+        const res = await apiFetch('/api/v1/user/claim-username', { method: 'POST', body: { username: val } });
+        if (hint) { hint.style.color = '#059669'; hint.textContent = res.message; }
+        await fetchSyncSnapshot();
+        showToast(`Username @${res.username} claimed`);
+      } catch (err) {
+        if (hint) { hint.style.color = '#DC2626'; hint.textContent = err.message; }
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    function logoutAppAccount() {
+      localStorage.removeItem('saptic_chat_id');
+      localStorage.removeItem('saptic_app_token');
+      localStorage.removeItem('saptic_verification_id');
+      localStorage.removeItem('saptic_is_verified');
+      state.chatId = null;
+      state.token = null;
+      state.messages = [];
+      closeOverlay('screen-settings');
+      document.getElementById('auth-close-btn').style.display = 'none';
+      openModal('modal-auth');
+      setSyncBadge('Signed out', false);
+      showToast('Logged out cleanly');
+    }
+
+    async function toggleWebPreference(key) {
+      const nextVal = !Boolean(state.preferences[key]);
+      state.preferences[key] = nextVal;
+      applyCloudPreferencesToUi();
+      try {
+        await apiFetch('/api/v1/user/preferences', { method: 'POST', body: { [key]: nextVal } });
+        showToast('Preference synced across cloud');
+      } catch (err) {
+        showToast(err.message || 'Preference update failed');
+      }
+    }
+
+    async function saveWebLanguagePref(lang) {
+      state.preferences.reply_language = lang;
+      try {
+        await apiFetch('/api/v1/user/preferences', { method: 'POST', body: { reply_language: lang } });
+        showToast(`Reply language set to ${lang}`);
+      } catch (err) {
+        showToast(err.message || 'Language update failed');
+      }
+    }
+
+    async function loadAiRules() {
+      if (!state.chatId && !state.token) return;
+      try {
+        const res = await apiFetch('/api/v1/user/rules');
+        state.rules = res.rules || [];
+        renderAiRules();
+      } catch (_) {}
+    }
+
+    function renderAiRules() {
+      const el = document.getElementById('settings-rules-list');
+      if (!el) return;
+      el.innerHTML = state.rules.length
+        ? state.rules.map(r => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px; border-radius:10px; background:rgba(var(--brand-rgb),0.06);">
+            <span style="font-size:12px; color:var(--ink-primary);">${escapeHtml(r.rule || r.text || r)}</span>
+            ${r.id ? `<button type="button" class="btn-mini" style="padding:2px 7px;" onclick="deleteAiRule(${r.id}, this)">✕</button>` : ''}
+          </div>
+        `).join('')
+        : `<div class="item-sub">No custom AI rules yet. Teach SapticAI your schedule rules above.</div>`;
+    }
+
+    async function addAiRule(btnEl) {
+      const inp = document.getElementById('new-ai-rule-input');
+      const rule = inp?.value.trim();
+      if (!rule || rule.length < 3) return showToast('Enter a clear rule (min 3 chars)');
+      setBtnBusy(btnEl, true, 'Saving...');
+      try {
+        await apiFetch('/api/v1/user/rules', { method: 'POST', body: { rule } });
+        inp.value = '';
+        await loadAiRules();
+        showToast('AI Rule saved to Cloud');
+      } catch (err) {
+        showToast(err.message || 'Failed to add rule');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function deleteAiRule(ruleId, btnEl) {
+      setBtnBusy(btnEl, true, '');
+      try {
+        await apiFetch(`/api/v1/user/rules/${ruleId}`, { method: 'DELETE' });
+        await loadAiRules();
+        showToast('Rule removed');
+      } catch (err) {
+        setBtnBusy(btnEl, false);
+        showToast(err.message || 'Delete failed');
+      }
+    }
+
+    function setWebFeedbackRating(n) {
+      state.feedbackRating = n;
+      document.querySelectorAll('#fb-stars .star-btn').forEach((b, idx) => {
+        b.classList.toggle('lit', idx < n);
+      });
+    }
+
+    async function submitWebFeedback(btnEl) {
+      const msgEl = document.getElementById('fb-msg-input');
+      const cat = document.getElementById('fb-cat-select')?.value || 'ui';
+      const message = msgEl?.value.trim();
+      if (!message || message.length < 2) return showToast('Write a short feedback message');
+      setBtnBusy(btnEl, true, 'Sending...');
+      try {
+        await apiFetch('/api/v1/feedback', { method: 'POST', body: { category: cat, rating: state.feedbackRating || 5, message, platform: 'web' } });
+        msgEl.value = '';
+        showToast('Feedback received — thank you!');
+      } catch (err) {
+        showToast(err.message || 'Feedback failed');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function uploadChatDocument(inputEl) {
+      const file = inputEl?.files?.[0];
+      if (!file) return;
+      inputEl.value = '';
+      if (_chatInFlight) return showToast('Please wait for current chat reply...');
+      _chatMsgSeq++;
+      const typingId = 'tmp_doc_' + Date.now();
+      state.messages.push({ id: 'tmp_u_' + Date.now(), role: 'user', text: `📎 Uploaded: ${file.name}`, _optimistic: true });
+      state.messages.push({ id: typingId, role: 'ai', text: `Reading & indexing ${file.name}...`, pendingTyping: true, _optimistic: true });
+      renderChat();
+      _chatInFlight = true;
+      try {
+        const fd = new FormData();
+        fd.append('file', file);
+        const res = await apiFetch('/api/v1/chat/document', { method: 'POST', body: fd });
+        state.messages = state.messages.filter(m => m.id !== typingId);
+        state.messages.push({
+          id: 'doc_ai_' + Date.now(),
+          role: 'ai',
+          text: res.reply || res.summary || `Indexed ${file.name} into your Cloud Vault. Ask me anything about it!`,
+          _optimistic: true
+        });
+        renderChat();
+        fetchSyncSnapshot();
+      } catch (err) {
+        state.messages = state.messages.filter(m => m.id !== typingId);
+        state.messages.push({ id: 'err_' + Date.now(), role: 'ai', text: `⚠️ Upload failed: ${err.message}`, _optimistic: true });
+        renderChat();
+      } finally {
+        _chatInFlight = false;
+      }
+    }
+
+    function renderTasks() {
+      const total = state.tasks.length;
+      const done = state.tasks.filter(t => t.column === 'done' || t.status === 'done').length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById('tasks-pace-pct').textContent = `${pct}%`;
+      document.getElementById('tasks-pace-fill').style.width = `${pct}%`;
+      document.getElementById('tasks-pace-summary').textContent = `${done} of ${total} focus items completed across active orbits.`;
+
+      const filterMap = { all: null, todo: 'queue', progress: 'today', done: 'done' };
+      const targetCol = filterMap[state.taskFilter];
+      const filtered = state.tasks.filter(t => !targetCol || (t.column || t.status) === targetCol);
+
+      document.getElementById('tasks-list').innerHTML = filtered.length
+        ? filtered.map(t => {
+            const isDone = (t.column || t.status) === 'done';
+            return `
+              <div class="glass-card ${isDone ? 'task-done' : ''}">
+                <div class="item-row">
+                  <button type="button" class="task-check-btn ${isDone ? 'checked' : ''}" onclick="toggleTask(${t.id}, '${escapeHtml(t.column || t.status)}', this)" aria-label="Toggle task">
+                    ${isDone ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+                  </button>
+                  <div style="flex:1;">
+                    <div class="item-title">${escapeHtml(t.title)}</div>
+                    <div>
+                      <span class="tag-chip">${escapeHtml(t.priority || 'medium')}</span>
+                      <span class="tag-chip neutral">${escapeHtml(t.column || t.status || 'queue')}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="btn-mini" style="padding:4px 8px;" onclick="deleteTask(${t.id}, this)" title="Delete task">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="glass-card"><div class="item-sub">No tasks in this view. Tap below to create one or AI-Synthesize from Memory.</div></div>`;
+    }
+
+    function renderChat() {
+      const ctxSum = document.getElementById('chat-context-summary');
+      const ctxMode = document.getElementById('chat-mode-badge');
+      if (ctxSum) {
+        const msStr = state.lastChatMs ? ` · ${state.lastChatMs}ms` : '';
+        ctxSum.textContent = `Neural Context · ${state.bubbles.length} Bubbles${msStr}`;
+      }
+      if (ctxMode) {
+        const labels = getConnectedIntegrationLabels();
+        ctxMode.textContent = labels.length ? `${labels.join(' + ')} Connected` : 'Cloud Vault Sync';
+      }
+
+      const container = document.getElementById('chat-stream');
+      if (!state.messages.length) {
+        container.innerHTML = `
+          <div class="bubble-ai">
+            <div class="bubble-ai-head">SAPTIC AI</div>
+            <div>Namaste! Main aapka synced SapticAI companion hu. Mujhse reminders set karwayein, tasks banwayein, Cloudy memory search karein, ya <code>"delete all my data"</code> se 2-step security wipe check test karein.</div>
+          </div>
+        `;
+        return;
+      }
+      container.innerHTML = state.messages.map(m => {
+        if (m.role === 'user') {
+          return `<div class="bubble-user">${escapeHtml(m.text)}</div>`;
+        }
+        if (m.pendingTyping) {
+          return `
+            <div class="bubble-ai">
+              <div class="bubble-ai-head">SAPTIC AI</div>
+              <div style="display:flex; align-items:center; gap:8px; color:var(--brand-primary); font-weight:600;">
+                <span class="saptic-spin solo"></span>
+                <span>${escapeHtml(m.text || 'Thinking...')}</span>
+              </div>
+            </div>
+          `;
+        }
+        let extraCard = '';
+        if (m.pendingAction && m.pendingAction.kind === 'app_wipe_awaiting_confirm') {
+          extraCard = `
+            <div class="inline-action-card">
+              <div class="item-title" style="font-size:13px; color:#DC2626;">Final Wipe Confirmation</div>
+              <div class="action-btn-row" style="margin-top:8px;">
+                <button type="button" class="btn-danger-solid" style="padding:7px 12px;" onclick="sendPendingConfirmation('CONFIRM DELETE')">CONFIRM DELETE</button>
+                <button type="button" class="btn-mini" onclick="sendPendingConfirmation('cancel')">Cancel</button>
+              </div>
+            </div>
+          `;
+        }
+        const formatted = escapeHtml(m.text).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>');
+        return `
+          <div class="bubble-ai">
+            <div class="bubble-ai-head">SAPTIC AI</div>
+            <div>${formatted}</div>
+            ${extraCard}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCalendar() {
+      const base = new Date();
+      const days = [];
+      const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      for (let i = 0; i < 7; i++) {
+        const d = new Date(base);
+        d.setDate(base.getDate() + i);
+        const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        days.push({ label: dayNames[d.getDay()], num: d.getDate(), iso });
+      }
+
+      document.getElementById('calendar-day-strip').innerHTML = days.map(d => `
+        <button type="button" class="day-cell ${state.selectedDate === d.iso ? 'active' : ''}" onclick="selectDay('${d.iso}')">
+          <div class="day-name">${d.label}</div>
+          <div class="day-num">${d.num}</div>
+        </button>
+      `).join('');
+
+      const syncPill = document.getElementById('gcal-sync-pill');
+      if (syncPill) {
+        syncPill.textContent = state.calendarSynced ? 'Google Synced' : 'Connect Google';
+        syncPill.classList.toggle('active', state.calendarSynced);
+      }
+
+      const dayEvs = state.events.filter(e => String(e.start || '').slice(0, 10) === state.selectedDate);
+      document.getElementById('calendar-events-list').innerHTML = dayEvs.length
+        ? dayEvs.map(ev => {
+            const tStr = String(ev.start || '').includes('T') ? String(ev.start).split('T')[1].slice(0, 5) : 'All Day';
+            return `
+              <div class="glass-card">
+                <div class="item-row">
+                  <span class="time-badge">${escapeHtml(tStr)}</span>
+                  <div style="flex:1;">
+                    <div class="item-title">${escapeHtml(ev.title)}</div>
+                    <div class="item-sub">${escapeHtml(ev.description || ev.location || 'Synced Schedule')}</div>
+                    <span class="tag-chip synced">${escapeHtml(ev.source || 'Calendar')}</span>
+                  </div>
+                  <button type="button" class="btn-mini" style="padding:4px 8px;" onclick="deleteCalendarEvent('${escapeHtml(ev.id)}', this)">✕</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="glass-card"><div class="item-sub">No events scheduled for ${escapeHtml(state.selectedDate)}. Tap below to add one.</div></div>`;
+    }
+
+    function renderReminders() {
+      document.getElementById('reminders-list').innerHTML = state.reminders.length
+        ? state.reminders.map(r => `
+          <div class="glass-card ${r.completed ? 'task-done' : ''}">
+            <div class="item-row" style="align-items:center;">
+              <div style="flex:1;">
+                <div class="item-title">${escapeHtml(r.title)}</div>
+                <div class="item-sub">${escapeHtml(r.due_date || 'No date')}${r.due_time ? ' · ' + escapeHtml(String(r.due_time).slice(0, 5)) : ''} · ${escapeHtml(r.category || 'reminder')}</div>
+              </div>
+              <button type="button" class="btn-mini ${r.completed ? '' : 'primary'}" onclick="toggleReminderDone(${r.id}, ${Boolean(r.completed)}, this)">
+                ${r.completed ? 'Undo' : 'Done'}
+              </button>
+              <button type="button" class="btn-mini" style="padding:6px 8px;" onclick="deleteReminder(${r.id}, this)">✕</button>
+            </div>
+          </div>
+        `).join('')
+        : `<div class="glass-card"><div class="item-sub">No reminders yet. Create one below or via Telegram / AI Chat — it syncs here automatically!</div></div>`;
+    }
+
+    function renderLists() {
+      const st = document.getElementById('lists-sync-time');
+      if (st) {
+        const labels = getConnectedIntegrationLabels();
+        st.textContent = labels.length ? `${labels.join(' · ')} · Cloud Synced` : 'Local Postgres Vault · Ready';
+      }
+      const hasNotion = (state.integrations || []).some(c => c.id === 'notion' && c.connected);
+      document.getElementById('lists-container').innerHTML = state.lists.length
+        ? state.lists.map(list => {
+            const items = list.items || [];
+            const doneCount = items.filter(i => i.checked).length;
+            return `
+              <div class="glass-card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                  <div>
+                    <div class="item-title" style="font-size:15px;">${escapeHtml(list.name)}</div>
+                    <span class="tag-chip synced">${escapeHtml(list.category || 'general')} · ${hasNotion ? 'Notion + Cloud Synced' : 'Cloud Synced'}</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:6px;">
+                    <span class="time-badge">${doneCount}/${items.length}</span>
+                    <button type="button" class="btn-mini" style="padding:4px 8px;" onclick="deleteSmartListById(${list.id}, this)">✕</button>
+                  </div>
+                </div>
+                <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:10px;">
+                  ${items.map(it => `
+                    <div style="display:flex; align-items:center; gap:10px; cursor:pointer;" onclick="toggleListItem(${it.id}, ${!it.checked})">
+                      <span class="task-check-btn ${it.checked ? 'checked' : ''}" style="width:18px; height:18px; border-radius:6px;">
+                        ${it.checked ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
+                      </span>
+                      <span style="font-size:13px; ${it.checked ? 'text-decoration:line-through; color:var(--ink-muted);' : 'color:var(--ink-primary);'}">${escapeHtml(it.title)}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <input type="text" id="add-item-${list.id}" class="field-input" placeholder="+ Add syncable item..." style="padding:7px 10px; font-size:12.5px;" onkeydown="if(event.key==='Enter') addQuickListItem(${list.id}, this.nextElementSibling)">
+                  <button type="button" class="btn-mini primary" onclick="addQuickListItem(${list.id}, this)">Add</button>
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="glass-card"><div class="item-sub">No Smart Lists yet. Tap below to create one.</div></div>`;
+    }
+
+    function renderSuperSaptic() {
+      const cntBadge = document.getElementById('cloudy-cluster-count');
+      if (cntBadge) cntBadge.textContent = `${state.bubbles.length} Cloudy`;
+
+      document.getElementById('supersaptic-grid').innerHTML = state.bubbles.map(b => `
+        <div class="cloudy-bubble ${state.selectedBubbleSlug === b.slug ? 'selected' : ''}" style="--bubble-aura:${escapeHtml(b.color_hex || '#3B82F6')}33;" onclick="selectBubble('${escapeHtml(b.slug)}')">
+          <div class="item-title" style="font-size:14px;">☁️ ${escapeHtml(b.name)}</div>
+          <div class="cloudy-node-pill">${b.count || 0} nodes · ${b.coherence || 90}%</div>
+        </div>
+      `).join('');
+
+      const sel = state.bubbles.find(b => b.slug === state.selectedBubbleSlug);
+      const insp = document.getElementById('bubble-inspector');
+      if (sel && insp) {
+        insp.style.display = 'block';
+        document.getElementById('inspector-title').textContent = `☁️ ${sel.name} (${sel.count || 0} nodes)`;
+        document.getElementById('inspector-thesis').textContent = sel.summary || '';
+        document.getElementById('inspector-tags').innerHTML = (sel.tags || []).map(t => `<span class="tag-chip">${escapeHtml(t)}</span>`).join('');
+        const nodes = sel.items || [];
+        document.getElementById('inspector-nodes-list').innerHTML = nodes.length
+          ? nodes.slice(0, 12).map(n => `
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; padding:8px 10px; border-radius:12px; background:rgba(var(--brand-rgb),0.06);">
+              <div style="flex:1;">
+                <div style="font-size:12.5px; font-weight:700; color:var(--ink-primary);">${escapeHtml(n.title)}</div>
+                <div style="font-size:11.5px; color:var(--ink-muted);">${escapeHtml(n.content || '')}</div>
+              </div>
+              ${n.deletable && n.raw_id ? `<button type="button" class="btn-mini" style="padding:3px 7px;" onclick="deleteCloudyNode(${n.raw_id}, this)">✕</button>` : ''}
+            </div>
+          `).join('')
+          : `<div class="item-sub">No synced items in this cluster yet. Add a memory note below!</div>`;
+      } else if (insp) {
+        insp.style.display = 'none';
+      }
+    }
+
+    function renderIntegrations() {
+      document.getElementById('integrations-list').innerHTML = state.integrations.length
+        ? state.integrations.map(card => `
+          <div class="glass-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+              <div style="flex:1;">
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <div class="item-title">${escapeHtml(card.name)}</div>
+                  <span class="tag-chip ${card.connected ? 'synced' : 'neutral'}" style="margin:0; font-size:10px; padding:2px 7px;">${card.connected ? 'Connected' : 'Not Connected'}</span>
+                </div>
+                <div class="item-sub" style="margin-top:3px;">${escapeHtml(card.account || card.description || '')}</div>
+              </div>
+              ${card.connected
+                ? (card.id === 'google_workspace' || card.id === 'google_calendar'
+                    ? `<button type="button" class="btn-mini" onclick="disconnectGoogleIntegration(this)">Disconnect</button>`
+                    : `<span class="tag-chip synced" style="margin:0;">Active ✓</span>`)
+                : `<button type="button" class="btn-mini primary" onclick="connectIntegrationCard('${escapeHtml(card.id)}', this)">Connect</button>`
+              }
+            </div>
+          </div>
+        `).join('')
+        : `<div class="glass-card"><div class="item-sub">Sign in to manage Google, Notion &amp; GitHub integrations.</div></div>`;
+    }
+
+    function renderAll() {
+      renderDashboard();
+      renderTasks();
+      renderChat();
+      renderCalendar();
+      renderReminders();
+      renderLists();
+      renderSuperSaptic();
+      renderIntegrations();
+    }
+
+    // Boot
+    document.documentElement.setAttribute('data-theme', state.theme || 'azure');
+    document.querySelectorAll('.swatch-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.themeId === (state.theme || 'azure'));
+    });
+    if (document.getElementById('new-event-date')) document.getElementById('new-event-date').value = todayDateStr;
+    if (document.getElementById('new-rem-date')) document.getElementById('new-rem-date').value = todayDateStr;
+    switchTab(state.activeTab || 'dashboard');
+    setCalendarMode(state.calendarMode || 'events');
+    renderAll();
+    bootstrapApp();
+  </script>
+</body>
+</html>
