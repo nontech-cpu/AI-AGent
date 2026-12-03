@@ -207,6 +207,7 @@ class SessionLoginRequest(BaseModel):
     chat_id: Optional[int] = Field(None, description="Telegram Chat ID or unique User ID")
     phone: Optional[str] = Field(None, description="User phone number (optional)")
     verification_id: Optional[str] = Field(None, description="Verified web login verification token")
+    invite_code: Optional[str] = Field(None, description="Optional invite code to redeem immediately on login")
     demo: bool = Field(False, description="Enter isolated sandbox demo account (100000001)")
 
 class SessionResponse(BaseModel):
@@ -216,10 +217,30 @@ class SessionResponse(BaseModel):
     username: Optional[str] = None
     persona: Optional[str] = None
     has_consent: bool = False
+    access_status: str = "active"
+    cohort_batch: str = "founder_batch"
+    invite_only_mode: bool = False
     categories: List[str] = []
     security_code: Optional[str] = None
     avatar_config: Dict[str, Any] = Field(default_factory=dict)
     message: str
+
+
+class InviteCodeReq(BaseModel):
+    code: str = Field(..., min_length=4, max_length=32)
+
+
+async def require_active_batch_user(chat_id: int = Depends(get_current_chat_id)) -> int:
+    from services.invite_service import is_user_batch_active
+    allowed, status = await asyncio.to_thread(is_user_batch_active, chat_id)
+    if not allowed:
+        msg = (
+            "Your account access has been revoked by an administrator."
+            if status == "revoked"
+            else "Selective Batch Access: Redeem an invite code or wait for batch approval."
+        )
+        raise HTTPException(status_code=403, detail=msg)
+    return chat_id
 
 class ChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=4000, description="User message text")
@@ -399,6 +420,14 @@ async def create_app_session(body: SessionLoginRequest, authorization: Optional[
         return persona_val, consent_val, cats_val, sec_info
 
     persona, consent, cats, sec_info = await asyncio.to_thread(_load_session_bundle)
+    if body.invite_code and body.invite_code.strip():
+        try:
+            from services.invite_service import redeem_invite_code
+            await asyncio.to_thread(redeem_invite_code, cid, body.invite_code.strip())
+        except Exception:
+            pass
+    from services.invite_service import get_user_invite_status
+    inv_st = await asyncio.to_thread(get_user_invite_status, cid)
     prof_info = await asyncio.to_thread(db.get_user_profile, cid)
     sv = await asyncio.to_thread(db.get_user_session_version, cid)
     token = issue_user_token(cid, session_version=sv)
@@ -410,6 +439,9 @@ async def create_app_session(body: SessionLoginRequest, authorization: Optional[
         username=prof_info.get("username"),
         persona=persona,
         has_consent=consent,
+        access_status=inv_st.get("access_status", "active"),
+        cohort_batch=inv_st.get("cohort_batch", "founder_batch"),
+        invite_only_mode=bool(inv_st.get("invite_only_mode", False)),
         categories=cats,
         security_code=sec_info.get("security_code"),
         avatar_config=prof_info.get("avatar_config") or {},
@@ -439,6 +471,47 @@ async def unlink_phone_endpoint(chat_id: int = Depends(get_current_chat_id)):
     ok, msg = await asyncio.to_thread(db.unlink_user_phone_number, chat_id)
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
+    return {"status": "ok", "message": msg}
+
+
+# ---------- Selective Batch & Streak Invite Endpoints ----------
+
+@router.get("/invites/status", summary="Get Streak, Engagement Score & Invite Quota")
+async def get_invites_status_route(chat_id: int = Depends(get_current_chat_id)):
+    from services.invite_service import get_user_invite_status
+    return await asyncio.to_thread(get_user_invite_status, chat_id)
+
+
+@router.post("/invites/generate", summary="Generate Single-Use Invite Link")
+async def generate_invite_route(chat_id: int = Depends(require_active_batch_user)):
+    from services.invite_service import generate_invite_code
+    ok, msg, data = await asyncio.to_thread(generate_invite_code, chat_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _invalidate_all_app_caches(chat_id)
+    db.bump_user_sync_version(chat_id, source="invite_generate")
+    return {"status": "ok", "message": msg, **(data or {})}
+
+
+@router.post("/invites/redeem", summary="Redeem Invite Code to Activate Account")
+async def redeem_invite_route(body: InviteCodeReq, chat_id: int = Depends(get_current_chat_id)):
+    from services.invite_service import redeem_invite_code
+    ok, msg, data = await asyncio.to_thread(redeem_invite_code, chat_id, body.code)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _invalidate_all_app_caches(chat_id)
+    db.bump_user_sync_version(chat_id, source="invite_redeem")
+    return {"status": "ok", "message": msg, **(data or {})}
+
+
+@router.post("/invites/revoke", summary="Revoke Unredeemed Invite Code")
+async def revoke_invite_route(body: InviteCodeReq, chat_id: int = Depends(require_active_batch_user)):
+    from services.invite_service import revoke_invite_code
+    ok, msg = await asyncio.to_thread(revoke_invite_code, chat_id, body.code)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _invalidate_all_app_caches(chat_id)
+    db.bump_user_sync_version(chat_id, source="invite_revoke")
     return {"status": "ok", "message": msg}
 
 
@@ -689,7 +762,7 @@ def _infer_avatar_animation_hint(executed_tools: List[str]) -> str:
 @router.post("/chat/message", response_model=ChatResponse, summary="Send Message to Assistant")
 async def chat_message(
     body: ChatRequest,
-    chat_id: int = Depends(get_current_chat_id)
+    chat_id: int = Depends(require_active_batch_user)
 ):
     """
     Text-based interaction from the mobile app chat screen.
@@ -771,7 +844,7 @@ async def get_chat_history_endpoint(
 @router.post("/chat/voice", summary="Upload Voice Note & Parse Actions")
 async def chat_voice(
     file: UploadFile = File(...),
-    chat_id: int = Depends(get_current_chat_id)
+    chat_id: int = Depends(require_active_batch_user)
 ):
     """
     Uploads a mobile voice note (.m4a, .wav, .mp3, .ogg).
@@ -859,7 +932,7 @@ async def scan_image(
 @router.post("/chat/document", summary="Upload PDF / Document to Vault")
 async def upload_document(
     document: UploadFile = File(...),
-    chat_id: int = Depends(get_current_chat_id)
+    chat_id: int = Depends(require_active_batch_user)
 ):
     """
     Uploads a PDF or text document to the user's digital trunk.
@@ -3907,10 +3980,17 @@ async def sync_snapshot(chat_id: int = Depends(get_current_chat_id)):
         {"id": "notion", "name": "Notion Workspace", "description": "Sync pages, databases, and project boards.", "icon": "notion", "connected": bundle["notion_conn"], "account": "Connected" if bundle["notion_conn"] else None},
     ]
 
+    from services.invite_service import get_user_invite_status
+    inv_status = await asyncio.to_thread(get_user_invite_status, cid)
+
     snap_payload = {
         "chat_id": cid,
         "sync_version": cur_ver,
         "last_source": sync_info.get("last_source", "snapshot") if isinstance(sync_info, dict) else "snapshot",
+        "access_status": inv_status.get("access_status", "active"),
+        "cohort_batch": inv_status.get("cohort_batch", "founder_batch"),
+        "invite_only_mode": bool(inv_status.get("invite_only_mode", False)),
+        "invites": inv_status,
         "user_profile": {
             "public_uid": bundle.get("public_uid"),
             "username": bundle.get("username"),

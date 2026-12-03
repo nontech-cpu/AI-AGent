@@ -605,6 +605,10 @@
           <span>Users &amp; Integrations</span>
           <span class="nav-pill" id="pill-users">0</span>
         </button>
+        <button class="nav-btn" data-tab="invites" onclick="switchTab('invites')">
+          <span>Batches &amp; Invites</span>
+          <span class="nav-pill warn" id="pill-waitlist">0</span>
+        </button>
         <button class="nav-btn" data-tab="traces" onclick="switchTab('traces')">
           <span>Turn Traces &amp; Guardrails</span>
           <span class="nav-pill warn" id="pill-suspect">0</span>
@@ -797,6 +801,120 @@
                 <tbody id="audit-tbody">
                   <tr><td colspan="6" style="color:var(--text-muted);">Loading audit log...</td></tr>
                 </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: INVITES & BATCHES -->
+        <section id="tab-invites" class="hidden">
+          <div class="kpi-grid" id="invites-kpis"></div>
+
+          <div class="two-col">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Selective Batch Mode &amp; Dynamic Tier Rules</h2>
+                  <div class="panel-sub">Adjust invite thresholds, streak requirements, and batch gating live without code changes</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveInviteRulesConfig()">Save Rules &amp; Mode</button>
+              </div>
+              <div class="toolbar">
+                <label style="display:flex; align-items:center; gap:8px; font-weight:600; cursor:pointer;">
+                  <input id="inv-mode-toggle" type="checkbox" />
+                  Enable Invite-Only Waitlist Mode
+                </label>
+              </div>
+              <div class="two-col" style="margin-bottom:14px;">
+                <div class="field" style="margin:0;">
+                  <label for="inv-batch-name">Default Cohort Batch Name</label>
+                  <input id="inv-batch-name" class="input" type="text" placeholder="Batch 1" />
+                </div>
+                <div class="field" style="margin:0;">
+                  <label for="inv-min-turns">Min Meaningful Daily Turns for Streak</label>
+                  <input id="inv-min-turns" class="input" type="number" min="1" max="20" value="2" />
+                </div>
+              </div>
+              <div class="table-wrap" style="margin-bottom:10px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Tier Name</th>
+                      <th>Min Streak Days</th>
+                      <th>Min Score</th>
+                      <th>Invites Granted</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="inv-rules-tbody"></tbody>
+                </table>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="addInviteRuleRow()">+ Add Invite Tier</button>
+            </div>
+
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Top Referrers Leaderboard</h2>
+                  <div class="panel-sub">Users bringing active friends via single-use invite links</div>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Generated</th>
+                      <th>Redeemed</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inv-leaderboard-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Waitlist Approval Queue</h2>
+                <div class="panel-sub">Approve waitlisted users directly into the active batch</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Phone / Chat ID</th>
+                    <th>Joined</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="inv-waitlist-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">All Users · Streaks, Engagement &amp; Quota Overrides</h2>
+                <div class="panel-sub">Grant bonus invites, freeze abuse, or manage batch access per user</div>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Batch Status</th>
+                    <th>Streak / Score</th>
+                    <th>Invites (Tier + Bonus)</th>
+                    <th>Controls</th>
+                  </tr>
+                </thead>
+                <tbody id="inv-users-tbody"></tbody>
               </table>
             </div>
           </div>
@@ -1042,6 +1160,7 @@
     const TAB_META = {
       overview: ['Overview & Telemetry', 'Real-time database, AI provider, and companion sync health'],
       users: ['Users & Integrations', 'Search accounts, inspect cloud state, and run administrative controls'],
+      invites: ['Batches & Invites', 'Manage selective rollout waitlist, continuous streak rules, and per-user invite quotas'],
       traces: ['Turn Traces & Guardrails', 'Tool execution timelines, LLM latency, and suspect hallucination detection'],
       feedback: ['Feedback Inbox', 'User ratings and product feedback submitted from Companion apps'],
       audit: ['Admin Audit Log', 'Immutable trail of administrative actions'],
@@ -1064,6 +1183,7 @@
     function refreshCurrentTab() {
       if (activeTab === 'overview') return loadOverview();
       if (activeTab === 'users') return loadUsers();
+      if (activeTab === 'invites') return loadInvitesOverview();
       if (activeTab === 'traces') return loadTraces();
       if (activeTab === 'feedback') return loadFeedback();
       if (activeTab === 'audit') return loadAudit();
@@ -1441,6 +1561,141 @@
         document.getElementById('new-pw').value = '';
         document.getElementById('new-pw-confirm').value = '';
         showToast(res.message || 'Password updated');
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    let _inviteRulesDraft = [];
+
+    function renderInviteRulesDraft() {
+      const tbody = document.getElementById('inv-rules-tbody');
+      if (!tbody) return;
+      tbody.innerHTML = _inviteRulesDraft.map((r, i) => `
+        <tr>
+          <td><input class="input" style="padding:6px 9px;" value="${esc(r.tier_name)}" onchange="_inviteRulesDraft[${i}].tier_name=this.value" /></td>
+          <td><input class="input mono" type="number" min="1" style="padding:6px 9px; width:80px;" value="${esc(r.min_streak_days)}" onchange="_inviteRulesDraft[${i}].min_streak_days=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:80px;" value="${esc(r.min_engagement_score)}" onchange="_inviteRulesDraft[${i}].min_engagement_score=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:80px;" value="${esc(r.grant_invites)}" onchange="_inviteRulesDraft[${i}].grant_invites=Number(this.value)" /></td>
+          <td><button type="button" class="btn btn-danger btn-sm" onclick="_inviteRulesDraft.splice(${i},1); renderInviteRulesDraft()">Remove</button></td>
+        </tr>
+      `).join('');
+    }
+
+    function addInviteRuleRow() {
+      _inviteRulesDraft.push({ tier_name: 'New Tier', min_streak_days: 10, min_engagement_score: 40, grant_invites: 30, is_active: true });
+      renderInviteRulesDraft();
+    }
+
+    async function loadInvitesOverview() {
+      try {
+        const data = await apiFetch('/invites/overview');
+        const cfg = data.config || {};
+        const c = data.counts || {};
+        document.getElementById('pill-waitlist').textContent = c.waitlisted ?? 0;
+
+        document.getElementById('invites-kpis').innerHTML = [
+          ['Active Batch Users', c.active ?? 0, 'Full access granted'],
+          ['Waitlisted Users', c.waitlisted ?? 0, 'Awaiting invite or approval'],
+          ['Revoked Access', c.revoked ?? 0, 'Blocked accounts'],
+          ['Invites Generated', c.total_codes ?? 0, `${c.redeemed_codes ?? 0} redeemed`],
+        ].map(([label, val, meta]) => `
+          <div class="kpi-card">
+            <div class="kpi-label">${esc(label)}</div>
+            <div class="kpi-value">${esc(val)}</div>
+            <div class="kpi-meta">${esc(meta)}</div>
+          </div>
+        `).join('');
+
+        document.getElementById('inv-mode-toggle').checked = Boolean(cfg.invite_only_mode);
+        document.getElementById('inv-batch-name').value = cfg.default_batch_name || 'Batch 1';
+        document.getElementById('inv-min-turns').value = cfg.min_daily_turns_for_streak || 2;
+        _inviteRulesDraft = (cfg.rules || []).map(r => ({ ...r }));
+        renderInviteRulesDraft();
+
+        const lb = data.leaderboard || [];
+        document.getElementById('inv-leaderboard-tbody').innerHTML = lb.length
+          ? lb.map(x => `
+            <tr>
+              <td><strong>${esc(x.first_name || 'User')}</strong> <span class="mono" style="color:var(--text-muted); font-size:11.5px;">${x.username ? '@' + esc(x.username) : esc(x.chat_id)}</span></td>
+              <td class="mono">${esc(x.generated)}</td>
+              <td class="mono"><strong>${esc(x.redeemed)}</strong></td>
+            </tr>
+          `).join('')
+          : '<tr><td colspan="3" style="color:var(--text-muted);">No referrals redeemed yet.</td></tr>';
+
+        const wl = data.waitlist || [];
+        document.getElementById('inv-waitlist-tbody').innerHTML = wl.length
+          ? wl.map(u => `
+            <tr>
+              <td><strong>${esc(u.first_name || 'New User')}</strong> <span class="mono" style="color:var(--text-muted);">${u.username ? '@' + esc(u.username) : ''}</span></td>
+              <td class="mono" style="font-size:12px;">${esc(u.phone_number || '—')} · ${esc(u.chat_id)}</td>
+              <td style="font-size:12px; color:var(--text-muted);">${esc(fmtTime(u.created_at))}</td>
+              <td><button type="button" class="btn btn-emerald btn-sm" onclick="adminInviteUserAction(${u.chat_id}, 'approve_batch')">Approve Batch</button></td>
+            </tr>
+          `).join('')
+          : '<tr><td colspan="4" style="color:var(--text-muted);">Waitlist queue is empty.</td></tr>';
+
+        const users = data.users || [];
+        document.getElementById('inv-users-tbody').innerHTML = users.map(u => {
+          const stCls = u.access_status === 'active' ? 'badge-ok' : (u.access_status === 'waitlisted' ? 'badge-warn' : 'badge-err');
+          return `
+            <tr>
+              <td>
+                <div style="font-weight:600;">${esc(u.first_name || 'User')} ${u.username ? '@' + esc(u.username) : ''}</div>
+                <div class="mono" style="font-size:11.5px; color:var(--text-muted);">${esc(u.chat_id)} · ${esc(u.phone_number || 'no-phone')}</div>
+              </td>
+              <td>
+                <span class="badge ${stCls}">${esc(u.access_status)}</span>
+                <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:2px;">${esc(u.cohort_batch)}</div>
+              </td>
+              <td class="mono" style="font-size:12px;">🔥 ${esc(u.streak_days)}d · ${esc(u.engagement_score)} pts</td>
+              <td class="mono" style="font-size:12px;">
+                ${esc(u.unlocked_invites)} + ${esc(u.manual_invite_bonus)} bonus
+                ${u.invites_frozen ? '<span class="badge badge-err">Frozen</span>' : ''}
+              </td>
+              <td>
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${u.access_status !== 'active' ? `<button type="button" class="btn btn-emerald btn-sm" onclick="adminInviteUserAction(${u.chat_id}, 'approve_batch')">Approve</button>` : ''}
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="adminInviteUserAction(${u.chat_id}, 'grant_bonus_invites', 5)">+5 Inv</button>
+                  <button type="button" class="btn btn-amber btn-sm" onclick="adminInviteUserAction(${u.chat_id}, '${u.invites_frozen ? 'unfreeze_invites' : 'freeze_invites'}')">${u.invites_frozen ? 'Unfreeze' : 'Freeze'}</button>
+                  ${u.access_status !== 'revoked' ? `<button type="button" class="btn btn-danger btn-sm" onclick="adminInviteUserAction(${u.chat_id}, 'revoke_access')">Revoke</button>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function saveInviteRulesConfig() {
+      try {
+        const res = await apiFetch('/invites/config', {
+          method: 'POST',
+          body: {
+            invite_only_mode: document.getElementById('inv-mode-toggle').checked,
+            default_batch_name: document.getElementById('inv-batch-name').value.trim() || 'Batch 1',
+            min_daily_turns_for_streak: Number(document.getElementById('inv-min-turns').value) || 2,
+            rules: _inviteRulesDraft,
+          },
+        });
+        showToast(res.message || 'Rules updated');
+        loadInvitesOverview();
+      } catch (err) {
+        showToast(err.message, 'err');
+      }
+    }
+
+    async function adminInviteUserAction(chatId, action, bonus = 0) {
+      try {
+        const res = await apiFetch('/invites/user-action', {
+          method: 'POST',
+          body: { chat_id: chatId, action, bonus_invites: bonus },
+        });
+        showToast(res.message || 'Updated');
+        loadInvitesOverview();
       } catch (err) {
         showToast(err.message, 'err');
       }

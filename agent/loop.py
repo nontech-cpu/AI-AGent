@@ -1678,6 +1678,20 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
         except Exception as ext_err:
             logger.warning(f"Continuous extraction schedule error: {ext_err}")
 
+        # Streak & Engagement Invite Tier Progression (anti-spam qualified turns)
+        try:
+            from services.invite_service import record_user_engagement
+            from agent.verifier import READ_ONLY_TOOL_NAMES
+            mut_cnt = sum(1 for t in tool_calls_executed if t not in READ_ONLY_TOOL_NAMES)
+            await asyncio.to_thread(
+                record_user_engagement,
+                chat_id,
+                user_text=user_text,
+                actions_saved=mut_cnt,
+            )
+        except Exception as inv_err:
+            logger.warning(f"Engagement tracking error: {inv_err}")
+
     asyncio.create_task(_post_turn_persist())
 
     attachments: List[Dict[str, Any]] = []

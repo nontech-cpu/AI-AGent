@@ -715,3 +715,78 @@ async def admin_clear_all_caches(request: Request, admin: Dict[str, Any] = Depen
     _invalidate_all_app_caches(None)
     _record_audit(admin["sub"], "clear_all_app_caches", ip_address=request.client.host if request.client else None)
     return {"status": "ok", "message": "All application snapshot & calendar caches cleared."}
+
+
+# ---------------------------------------------------------------------------
+# Selective Batch Waitlist & Dynamic Invite Rules Controls
+# ---------------------------------------------------------------------------
+
+class AdminInviteRuleSchema(BaseModel):
+    tier_name: str = Field(..., min_length=2, max_length=80)
+    min_streak_days: int = Field(..., ge=1, le=365)
+    min_engagement_score: int = Field(0, ge=0, le=10000)
+    grant_invites: int = Field(..., ge=0, le=500)
+    is_active: bool = True
+
+
+class AdminInviteConfigReq(BaseModel):
+    invite_only_mode: Optional[bool] = None
+    default_batch_name: Optional[str] = Field(None, max_length=64)
+    min_daily_turns_for_streak: Optional[int] = Field(None, ge=1, le=20)
+    rules: Optional[List[AdminInviteRuleSchema]] = None
+
+
+class AdminInviteUserActionReq(BaseModel):
+    chat_id: int
+    action: str = Field(..., pattern="^(approve_batch|waitlist_user|revoke_access|grant_bonus_invites|freeze_invites|unfreeze_invites)$")
+    bonus_invites: int = 0
+    batch_name: Optional[str] = None
+
+
+@router.get("/invites/overview")
+async def admin_invites_overview(admin: Dict[str, Any] = Depends(require_admin)):
+    from services.invite_service import admin_get_invites_overview
+    return admin_get_invites_overview()
+
+
+@router.post("/invites/config")
+async def admin_invites_update_config(body: AdminInviteConfigReq, request: Request, admin: Dict[str, Any] = Depends(require_admin)):
+    from services.invite_service import update_invite_system_config
+    rules_dicts = [r.model_dump() for r in body.rules] if body.rules is not None else None
+    updated = update_invite_system_config(
+        invite_only_mode=body.invite_only_mode,
+        default_batch_name=body.default_batch_name,
+        min_daily_turns_for_streak=body.min_daily_turns_for_streak,
+        rules=rules_dicts,
+    )
+    _record_audit(
+        admin["sub"],
+        "update_invite_config",
+        details={"invite_only_mode": updated["invite_only_mode"], "rules_count": len(updated["rules"])},
+        ip_address=request.client.host if request.client else None,
+    )
+    return {"status": "ok", "config": updated, "message": "Selective batch & invite rules updated."}
+
+
+@router.post("/invites/user-action")
+async def admin_invites_user_action(body: AdminInviteUserActionReq, request: Request, admin: Dict[str, Any] = Depends(require_admin)):
+    from services.invite_service import admin_user_invite_action
+    from api.v1.endpoints import _invalidate_all_app_caches
+    ok, msg = admin_user_invite_action(
+        body.chat_id,
+        body.action,
+        bonus_invites=body.bonus_invites,
+        batch_name=body.batch_name,
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    _invalidate_all_app_caches(body.chat_id)
+    db.bump_user_sync_version(body.chat_id, source="admin_invite_action")
+    _record_audit(
+        admin["sub"],
+        f"invite_user:{body.action}",
+        target=str(body.chat_id),
+        details={"bonus_invites": body.bonus_invites, "batch_name": body.batch_name},
+        ip_address=request.client.host if request.client else None,
+    )
+    return {"status": "ok", "message": msg}

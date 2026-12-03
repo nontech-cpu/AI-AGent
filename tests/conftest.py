@@ -37,6 +37,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["AGENT_CORE"] = "v1"
 # Unit-test harness compatibility for legacy endpoint tests; strict production tests override to false
 os.environ.setdefault("ALLOW_UNVERIFIED_CHAT_ID", "true")
+os.environ.setdefault("INVITE_ONLY_MODE", "false")
 
 import main
 import llm

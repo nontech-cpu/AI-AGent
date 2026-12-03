@@ -1992,6 +1992,7 @@
               <div class="section-label">Connected Account</div>
               <div class="item-sub" id="settings-account-meta" style="margin-top:3px;">Checking active session...</div>
             </div>
+            <div style="display:flex; gap:6px;">
             <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
               <button type="button" class="btn-mini" onclick="unlinkPhoneFromAccount(this)" title="Release phone number to switch Telegram account">Unlink Phone</button>
               <button type="button" class="btn-mini" onclick="openModal('modal-auth')">Switch</button>
@@ -2004,6 +2005,19 @@
             <button type="button" class="btn-mini primary" onclick="claimUniqueUsername(this)">Claim</button>
           </div>
           <div class="item-sub" id="settings-username-hint" style="margin-top:4px;"></div>
+        </div>
+
+        <!-- Selective Batch Streak & Invite Rewards -->
+        <div class="glass-card" id="settings-invites-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div class="section-label">🔥 Streak &amp; Invite Rewards</div>
+            <span class="tag-chip synced" id="settings-invite-quota-badge" style="margin:0;">0 / 0 Invites</span>
+          </div>
+          <div id="settings-invite-progress" class="item-sub" style="margin-top:6px;">Chat daily to unlock friend invites (2d → 5 · 4d → 10 · 7d → 20).</div>
+          <div class="action-btn-row" style="margin-top:10px;">
+            <button type="button" id="generate-invite-btn" class="btn-mini primary" style="width:100%; padding:10px;" onclick="generateAppInvite(this)">+ Generate Single-Use Invite Link</button>
+          </div>
+          <div id="settings-invite-codes-list" style="display:flex; flex-direction:column; gap:6px; margin-top:10px;"></div>
         </div>
 
         <!-- 8-Digit App Security Code & Token Vault -->
@@ -2270,6 +2284,26 @@
             <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="resetAuthToPhone()">← Back</button>
             <button type="button" id="auth-verify-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="verifyInAppOtp(this)">Verify &amp; Enter App</button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Selective Batch Waitlist & Invite Redeem Modal -->
+    <div id="modal-waitlist" class="modal-backdrop" style="z-index:84;">
+      <div class="modal-sheet">
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+          <div class="section-label" style="font-size:16px;" id="waitlist-modal-title">Selective Batch Access</div>
+          <button type="button" class="btn-mini" style="color:#DC2626;" onclick="logoutAppAccount()">Log Out</button>
+        </div>
+        <p class="item-sub" id="waitlist-modal-desc" style="margin-bottom:10px;">
+          SapticAI is rolling out in selective batches. Enter a single-use invite code from a friend to activate instantly, or wait for administrator approval.
+        </p>
+        <label class="field-label">Invite Code</label>
+        <input type="text" id="waitlist-code-input" class="field-input" placeholder="SAPTIC-XXXXXX" style="text-transform:uppercase; font-family:var(--font-mono); letter-spacing:0.08em;">
+        <div id="waitlist-msg" class="item-sub" style="margin-top:6px; color:#DC2626;"></div>
+        <div class="action-btn-row" style="margin-top:14px;">
+          <button type="button" class="btn-mini" style="flex:1; padding:11px;" onclick="refreshWaitlistStatus(this)">Check Status ↻</button>
+          <button type="button" id="waitlist-redeem-btn" class="btn-mini primary" style="flex:2; padding:11px;" onclick="redeemWaitlistInvite(this)">Redeem &amp; Enter App →</button>
         </div>
       </div>
     </div>
@@ -2762,6 +2796,9 @@
        ========================================================================= */
     async function bootstrapApp() {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('invite')) {
+        try { localStorage.setItem('saptic_pending_invite', params.get('invite').trim().toUpperCase()); } catch (_) {}
+      }
       if (params.get('chat_id')) {
         state.chatId = params.get('chat_id');
         localStorage.setItem('saptic_chat_id', state.chatId);
@@ -2782,7 +2819,8 @@
             method: 'POST',
             body: {
               chat_id: state.chatId ? Number(state.chatId) : null,
-              verification_id: state.verificationId || null
+              verification_id: state.verificationId || null,
+              invite_code: localStorage.getItem('saptic_pending_invite') || null
             }
           });
           applySessionResponse(sess, false);
@@ -2953,6 +2991,7 @@
         if (link && res.telegram_url) link.href = res.telegram_url;
         const otpInp = document.getElementById('auth-otp-input');
         if (otpInp) otpInp.value = '';
+        if (errEl) errEl.textContent = '';
         if (errEl) { errEl.style.color = '#DC2626'; errEl.textContent = ''; }
         showToast('New OTP link ready — open Telegram bot');
         startOtpResendTimer(10);
@@ -2995,7 +3034,11 @@
         localStorage.setItem('saptic_is_verified', 'true');
         const sess = await apiFetch('/api/v1/auth/session', {
           method: 'POST',
-          body: { chat_id: vres.chat_id || null, verification_id: verId }
+          body: {
+            chat_id: vres.chat_id || null,
+            verification_id: verId,
+            invite_code: localStorage.getItem('saptic_pending_invite') || null
+          }
         });
         closeModal('modal-auth');
         applySessionResponse({ ...sess, security_code: vres.security_code || sess.security_code }, true);
@@ -3077,7 +3120,12 @@
             state.userProfile = snap.user_profile || null;
             state.preferences = snap.preferences || {};
             state.openLoops = Array.isArray(snap.open_loops) ? snap.open_loops : [];
+            state.invites = snap.invites || null;
+            state.accessStatus = snap.access_status || 'active';
+            state.inviteOnlyMode = Boolean(snap.invite_only_mode);
             applyCloudPreferencesToUi();
+            renderInvitesCard();
+            enforceBatchGateUi();
             if (!_chatInFlight && chatSeqAtStart === _chatMsgSeq) {
               const serverMsgs = Array.isArray(snap.chat_history) ? snap.chat_history.map((m, i) => ({
                 id: `h_${i}`,
@@ -4105,9 +4153,14 @@
         state.pendingVerificationId = null;
         state.pendingAuthPhone = null;
       }
+      state.invites = null;
+      state.accessStatus = 'active';
+      state.inviteOnlyMode = false;
+      closeModal('modal-waitlist');
       try {
         if (typeof renderAll === 'function') renderAll();
         if (typeof applyCloudPreferencesToUi === 'function') applyCloudPreferencesToUi();
+        if (typeof renderInvitesCard === 'function') renderInvitesCard();
       } catch (_) {}
     }
 
@@ -4161,6 +4214,7 @@
       document.getElementById('auth-close-btn').style.display = 'none';
       openModal('modal-auth');
       setSyncBadge('Signed out', false);
+      showToast('Logged out cleanly');
       showToast('Logged out across all devices');
     }
 
@@ -4242,6 +4296,134 @@
       document.querySelectorAll('#fb-stars .star-btn').forEach((b, idx) => {
         b.classList.toggle('lit', idx < n);
       });
+    }
+
+    function renderInvitesCard() {
+      const badge = document.getElementById('settings-invite-quota-badge');
+      const prog = document.getElementById('settings-invite-progress');
+      const list = document.getElementById('settings-invite-codes-list');
+      const genBtn = document.getElementById('generate-invite-btn');
+      const inv = state.invites;
+      if (!badge || !prog || !list) return;
+      if (!inv) {
+        badge.textContent = '0 / 0 Invites';
+        prog.textContent = 'Chat daily to unlock friend invites (2d → 5 · 4d → 10 · 7d → 20).';
+        list.innerHTML = '';
+        return;
+      }
+      badge.textContent = `${inv.invites_remaining ?? 0} / ${inv.total_invite_quota ?? 0} Available`;
+      const nextTierText = inv.next_tier
+        ? `Next unlock: ${inv.next_tier.tier_name} (${inv.next_tier.min_streak_days}d streak, ${inv.next_tier.min_engagement_score} pts → ${inv.next_tier.grant_invites} invites)`
+        : 'All continuous streak tiers unlocked!';
+      const frozenNote = inv.invites_frozen ? ' · Invites paused by Admin' : '';
+      prog.innerHTML = `<strong>🔥 ${inv.streak_days || 0}-day streak</strong> · Score: <strong>${inv.engagement_score || 0} pts</strong> · Referrals joined: <strong>${inv.redeemed_referrals || 0}</strong>${frozenNote}<div style="margin-top:4px; color:var(--brand-primary);">${escapeHtml(nextTierText)}</div>`;
+      if (genBtn) genBtn.disabled = Boolean(inv.invites_frozen || (inv.invites_remaining || 0) <= 0);
+
+      const codes = Array.isArray(inv.codes) ? inv.codes : [];
+      list.innerHTML = codes.length
+        ? codes.map(c => {
+            const shareUrl = `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(c.code)}`;
+            const isAct = c.status === 'active';
+            const badgeCls = isAct ? 'synced' : (c.status === 'redeemed' ? 'neutral' : 'neutral');
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 10px; border-radius:10px; background:rgba(var(--brand-rgb),0.06);">
+                <div style="min-width:0;">
+                  <div style="font-family:var(--font-mono); font-size:12px; font-weight:700;">${escapeHtml(c.code)}</div>
+                  <div class="item-sub" style="font-size:10.5px;">Status: ${escapeHtml(c.status)}</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  ${isAct ? `<button type="button" class="btn-mini primary" onclick="copyAppInviteLink('${escapeHtml(shareUrl)}')">Copy Link</button>` : ''}
+                  ${isAct ? `<button type="button" class="btn-mini" style="color:#DC2626;" onclick="revokeAppInvite('${escapeHtml(c.code)}', this)">Revoke</button>` : `<span class="tag-chip ${badgeCls}" style="margin:0;">${escapeHtml(c.status)}</span>`}
+                </div>
+              </div>
+            `;
+          }).join('')
+        : `<div class="item-sub">No invite links generated yet. Build your streak to unlock invites!</div>`;
+    }
+
+    function enforceBatchGateUi() {
+      const wl = document.getElementById('modal-waitlist');
+      if (!wl) return;
+      if (state.token && state.inviteOnlyMode && (state.accessStatus === 'waitlisted' || state.accessStatus === 'revoked')) {
+        const titleEl = document.getElementById('waitlist-modal-title');
+        const descEl = document.getElementById('waitlist-modal-desc');
+        if (state.accessStatus === 'revoked') {
+          if (titleEl) titleEl.textContent = 'Account Access Paused';
+          if (descEl) descEl.textContent = 'Your access was paused by an administrator. Contact support for reinstatement.';
+        } else {
+          if (titleEl) titleEl.textContent = 'Selective Batch Access';
+          if (descEl) descEl.textContent = 'SapticAI is rolling out in selective batches. Enter an invite code from a friend to activate immediately, or wait for administrator approval.';
+        }
+        const pendingCode = localStorage.getItem('saptic_pending_invite') || '';
+        const inp = document.getElementById('waitlist-code-input');
+        if (inp && pendingCode && !inp.value) inp.value = pendingCode;
+        wl.classList.add('open');
+      } else {
+        wl.classList.remove('open');
+        try { localStorage.removeItem('saptic_pending_invite'); } catch (_) {}
+      }
+    }
+
+    async function generateAppInvite(btnEl) {
+      setBtnBusy(btnEl, true, 'Generating...');
+      try {
+        const res = await apiFetch('/api/v1/invites/generate', { method: 'POST' });
+        await fetchSyncSnapshot();
+        showToast(res.message || 'Invite link generated');
+      } catch (err) {
+        showToast(err.message || 'Could not generate invite');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    function copyAppInviteLink(url) {
+      copyTextSafe(url).then(() => showToast('Invite link copied — share with 1 friend!'));
+    }
+
+    async function revokeAppInvite(code, btnEl) {
+      setBtnBusy(btnEl, true, '...');
+      try {
+        const res = await apiFetch('/api/v1/invites/revoke', { method: 'POST', body: { code } });
+        await fetchSyncSnapshot();
+        showToast(res.message || 'Invite revoked');
+      } catch (err) {
+        showToast(err.message || 'Revoke failed');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function redeemWaitlistInvite(btnEl) {
+      const code = document.getElementById('waitlist-code-input')?.value.trim();
+      const msgEl = document.getElementById('waitlist-msg');
+      if (!code || code.length < 5) {
+        if (msgEl) msgEl.textContent = 'Enter a valid invite code.';
+        return;
+      }
+      setBtnBusy(btnEl, true, 'Activating...');
+      try {
+        const res = await apiFetch('/api/v1/invites/redeem', { method: 'POST', body: { code } });
+        try { localStorage.removeItem('saptic_pending_invite'); } catch (_) {}
+        if (msgEl) msgEl.textContent = '';
+        await fetchSyncSnapshot();
+        showToast(res.message || 'Account activated!');
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message || 'Invalid invite code';
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
+    }
+
+    async function refreshWaitlistStatus(btnEl) {
+      setBtnBusy(btnEl, true, 'Checking...');
+      try {
+        await fetchSyncSnapshot();
+        if (state.accessStatus === 'active') showToast('Approved! Welcome to SapticAI');
+        else showToast('Still on Waitlist — ask an admin or enter an invite code');
+      } finally {
+        setBtnBusy(btnEl, false);
+      }
     }
 
     async function submitWebFeedback(btnEl) {

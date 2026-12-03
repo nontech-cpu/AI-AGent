@@ -1300,16 +1300,37 @@ def get_user_display_name(chat_id: int) -> str:
 def ensure_user(chat_id):
     chat_id = canonical_chat_id(chat_id)
     try:
+        init_status = "active"
+        init_batch = "founder_batch"
+        if int(chat_id) != 100000001:
+            try:
+                from services.invite_service import get_invite_system_config
+                if get_invite_system_config().get("invite_only_mode"):
+                    init_status = "waitlisted"
+                    init_batch = "waitlist"
+            except Exception:
+                pass
         with engine.begin() as conn:
             conn.execute(
                 text(
-                    "INSERT INTO users (telegram_chat_id) VALUES (:c) "
+                    "INSERT INTO users (telegram_chat_id, access_status, cohort_batch) "
+                    "VALUES (:c, :st, :bn) "
                     "ON CONFLICT (telegram_chat_id) DO NOTHING"
                 ),
-                {"c": chat_id},
+                {"c": chat_id, "st": init_status, "bn": init_batch},
             )
     except Exception:
-        pass
+        try:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO users (telegram_chat_id) VALUES (:c) "
+                        "ON CONFLICT (telegram_chat_id) DO NOTHING"
+                    ),
+                    {"c": chat_id},
+                )
+        except Exception:
+            pass
 
 
 _IN_MEMORY_STATE_CACHE: dict = {}
