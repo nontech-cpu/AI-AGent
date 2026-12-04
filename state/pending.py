@@ -546,12 +546,21 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             if action_id:
                 complete_pending_action(action_id, status="confirmed")
 
-            msg = (
-                f"🔐 **Security Verification Required (Valid for 5 mins)**\n\n"
-                f"Permanent memory deletion ke liye agle 5 minute ke andar ye 6-digit verification code yahan chat me reply karein:\n\n"
-                f"🔑 **Verification Code: `{code}`**\n\n"
-                f"Reply `cancel` to abort."
-            )
+            user_lang = (db.get_user_language(chat_id) or "").strip().lower()
+            if user_lang == "english":
+                msg = (
+                    f"🔐 **Security Verification Required (Valid for 5 mins)**\n\n"
+                    f"Reply with this 6-digit verification code within the next 5 minutes to confirm permanent memory deletion:\n\n"
+                    f"🔑 **Verification Code: `{code}`**\n\n"
+                    f"Reply `cancel` to abort."
+                )
+            else:
+                msg = (
+                    f"🔐 **Security Verification Required (Valid for 5 mins)**\n\n"
+                    f"Permanent memory deletion ke liye agle 5 minute ke andar ye 6-digit verification code yahan chat me reply karein:\n\n"
+                    f"🔑 **Verification Code: `{code}`**\n\n"
+                    f"Reply `cancel` to abort."
+                )
             return True, msg
 
         elif kind in ("upload_file", "drive_file"):
@@ -580,6 +589,9 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             except google_services.GoogleDriveQuotaExceededError:
                 if action_id:
                     complete_pending_action(action_id, status="error")
+                user_lang = (db.get_user_language(chat_id) or "").strip().lower()
+                if user_lang == "english":
+                    return True, "⚠️ **Google Drive Storage Full:** Your Google Drive storage quota is full (100% used). Free up space or upgrade storage to upload new files."
                 return True, "⚠️ **Google Drive Storage Full:** Aapka Google Drive storage quota full ho chuka hai (100% space used). Nayi files upload karne ke liye Google Drive se kuch files delete karein ya storage upgrade karein."
             except Exception as exc:
                 if action_id:
@@ -616,7 +628,11 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             title = payload.get("title", "Meeting")
             if event_id:
                 await google_services.delete_calendar_event(chat_id, event_id)
-            reply = f"✅ **Meeting successfully deleted!**\n🗑️ '{title}' aapke Google Calendar se remove kar di gayi hai."
+            user_lang = (db.get_user_language(chat_id) or "").strip().lower()
+            if user_lang == "english":
+                reply = f"✅ **Meeting deleted!**\n🗑️ '{title}' has been removed from your Google Calendar."
+            else:
+                reply = f"✅ **Meeting successfully deleted!**\n🗑️ '{title}' aapke Google Calendar se remove kar di gayi hai."
             if action_id:
                 complete_pending_action(action_id, status="confirmed")
             return True, reply
@@ -668,14 +684,20 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             )
             if action_id:
                 complete_pending_action(action_id, status="confirmed")
+            user_lang = (db.get_user_language(chat_id) or "").strip().lower()
             if res.get("status") in ("success", "conflict_detected"):
                 msg = res.get("message")
                 if not msg:
-                    action_word = "update" if "update" in kind else "set"
-                    msg = f"✅ Done! '{title}' reminder {action_word} kar diya hai."
+                    if user_lang == "english":
+                        action_word = "updated" if "update" in kind else "set"
+                        msg = f"✅ Done! '{title}' reminder has been {action_word}."
+                    else:
+                        action_word = "update" if "update" in kind else "set"
+                        msg = f"✅ Done! '{title}' reminder {action_word} kar diya hai."
                 return True, msg
             else:
-                return False, res.get("message") or "Reminder update nahi ho saka."
+                fallback_err = "Could not update reminder." if user_lang == "english" else "Reminder update nahi ho saka."
+                return False, res.get("message") or fallback_err
 
         elif kind in ("brain_dump", "multi_action", "multi_reminder"):
             from services.brain_dump_service import execute_staged_brain_dump
@@ -700,7 +722,8 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                 return True, msg
             elif isinstance(res, dict) and res.get("message"):
                 return False, res.get("message")
-            return True, "✅ Action complete kar diya gaya hai."
+            user_lang = (db.get_user_language(chat_id) or "").strip().lower()
+            return True, ("✅ Action completed." if user_lang == "english" else "✅ Action complete kar diya gaya hai.")
 
     except Exception as exc:
         logger.error(f"Error executing pending action {action_id}: {exc}", exc_info=True)

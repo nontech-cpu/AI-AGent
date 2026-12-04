@@ -95,3 +95,31 @@ def test_reminder_semantic_category_and_custom_bubble_routing():
     coffee_bubble = next((b for b in snap_cust["cloudy"]["bubbles"] if b["slug"] == "coffee_rituals"), None)
     assert coffee_bubble is not None
     assert any("espresso" in (it.get("title") or "").lower() for it in coffee_bubble["items"])
+
+
+def test_pending_conflict_reminder_confirmation_respects_english():
+    from datetime import timedelta as _td
+    from state.pending import execute_pending_action
+    cid = 910000333
+    db.ensure_user(cid)
+    db.set_user_language(cid, "english")
+    future_date = (datetime.now() + _td(days=2)).strftime("%Y-%m-%d")
+
+    async def _run():
+        with patch("llm._chat_json", side_effect=RuntimeError("offline")):
+            ok, msg = await execute_pending_action(
+                cid,
+                {
+                    "kind": "create_reminder",
+                    "payload": {
+                        "title": "Drink coffee",
+                        "due_date": future_date,
+                        "due_time": "16:50",
+                    },
+                },
+            )
+            assert ok is True
+            assert "kar diya" not in msg.lower()
+            assert "has been set" in msg.lower() or "scheduled" in msg.lower() or "reminder" in msg.lower()
+
+    asyncio.run(_run())

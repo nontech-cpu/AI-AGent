@@ -3638,16 +3638,28 @@ async def handle_user_text(chat_id, text, lang_hint=None):
                         pending['start_iso'] = new_dt.isoformat()
                         pending['created_at'] = timeutil.now(IST)
 
+                        _u_lang = (get_user_language(chat_id) or "").strip().lower()
                         time_conflicts, day_commitments = await detect_meeting_conflicts(chat_id, pending['start_iso'], pending.get('duration_minutes', 30))
                         conflict_msg = ""
                         if time_conflicts:
-                            conflict_msg = "⚠️ **Time Conflict Warning:** Is samay par already aapka schedule booked hai:\n" + "\n".join([f"• {c}" for c in time_conflicts]) + "\n\n"
+                            if _u_lang == "english":
+                                conflict_msg = "⚠️ **Time Conflict Warning:** Your schedule already has bookings at this time:\n" + "\n".join([f"• {c}" for c in time_conflicts]) + "\n\n"
+                            else:
+                                conflict_msg = "⚠️ **Time Conflict Warning:** Is samay par already aapka schedule booked hai:\n" + "\n".join([f"• {c}" for c in time_conflicts]) + "\n\n"
                         if day_commitments:
-                            conflict_msg += "📌 **Existing Commitments:** Us din aapka yeh commitment bhi hai: " + ", ".join(day_commitments) + "\n\n"
+                            if _u_lang == "english":
+                                conflict_msg += "📌 **Existing Commitments:** You also have commitments on that day: " + ", ".join(day_commitments) + "\n\n"
+                            else:
+                                conflict_msg += "📌 **Existing Commitments:** Us din aapka yeh commitment bhi hai: " + ", ".join(day_commitments) + "\n\n"
 
                         display_time_str = f"{new_dt.strftime('%A, %d %b')} at {new_due_time.strftime('%I:%M %p')}"
+                        hdr_line = (
+                            f"{conflict_msg}Meeting time updated to: **{display_time_str}**.\n\n"
+                            if _u_lang == "english"
+                            else f"{conflict_msg}Meeting time update kar diya hai: **{display_time_str}**.\n\n"
+                        )
                         confirm_text = (
-                            f"{conflict_msg}Meeting time update kar diya hai: **{display_time_str}**.\n\n"
+                            f"{hdr_line}"
                             f"Please confirm — create this Google Calendar meeting with a Google Meet link?\n"
                             f"Title: {pending.get('title', 'Meeting')}\n"
                             f"Start: {pending['start_iso']} (India time)\n"
@@ -3665,7 +3677,11 @@ async def handle_user_text(chat_id, text, lang_hint=None):
                     # KEEP pending action intact so it can be confirmed afterwards!
                     await handle_active(chat_id, clean)
                     p_title = pending.get('title') or "Meeting"
-                    await say(chat_id, f"📌 **Pending Confirmation:** Aapka '{p_title}' schedule karne ka request abhi bhi waiting hai. Kya main ise confirm kar doon? (Reply 'yes' ya 'cancel')")
+                    _u_lang2 = (get_user_language(chat_id) or "").strip().lower()
+                    if _u_lang2 == "english":
+                        await say(chat_id, f"📌 **Pending Confirmation:** Your request to schedule '{p_title}' is still waiting. Should I confirm it? (Reply 'yes' or 'cancel')")
+                    else:
+                        await say(chat_id, f"📌 **Pending Confirmation:** Aapka '{p_title}' schedule karne ka request abhi bhi waiting hai. Kya main ise confirm kar doon? (Reply 'yes' ya 'cancel')")
                     return
 
                 # User gave an entirely different command; pop pending action and route
