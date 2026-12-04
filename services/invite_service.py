@@ -29,6 +29,7 @@ logger = logging.getLogger("saptic_invites")
 _INVITE_TABLES_READY = False
 _REDEEM_LOCKS_GUARD = threading.Lock()
 _REDEEM_LOCKS: Dict[str, threading.Lock] = {}
+_SQLITE_MEM_LOCK = threading.Lock()
 
 
 def _get_code_lock(code: str) -> threading.Lock:
@@ -89,15 +90,20 @@ def _ensure_invite_tables() -> None:
                         tier_name VARCHAR(80) NOT NULL,
                         min_streak_days INTEGER NOT NULL,
                         min_engagement_score INTEGER NOT NULL DEFAULT 0,
+                        min_active_days INTEGER NOT NULL DEFAULT 0,
+                        min_tasks_saved INTEGER NOT NULL DEFAULT 0,
                         grant_invites INTEGER NOT NULL,
                         is_active BOOLEAN DEFAULT TRUE,
                         sort_order INTEGER DEFAULT 0
                     );
+                    ALTER TABLE invite_tier_rules ADD COLUMN IF NOT EXISTS min_active_days INTEGER NOT NULL DEFAULT 0;
+                    ALTER TABLE invite_tier_rules ADD COLUMN IF NOT EXISTS min_tasks_saved INTEGER NOT NULL DEFAULT 0;
 
                     CREATE TABLE IF NOT EXISTS user_engagement_stats (
                         user_id INTEGER PRIMARY KEY,
                         current_streak_days INTEGER DEFAULT 0,
                         longest_streak_days INTEGER DEFAULT 0,
+                        active_qualified_days INTEGER DEFAULT 0,
                         last_qualified_date VARCHAR(16),
                         today_date VARCHAR(16),
                         today_meaningful_turns INTEGER DEFAULT 0,
@@ -108,8 +114,11 @@ def _ensure_invite_tables() -> None:
                         unlocked_invites INTEGER DEFAULT 0,
                         manual_invite_bonus INTEGER DEFAULT 0,
                         invites_frozen BOOLEAN DEFAULT FALSE,
+                        history_backfilled BOOLEAN DEFAULT FALSE,
                         updated_at TIMESTAMPTZ DEFAULT NOW()
                     );
+                    ALTER TABLE user_engagement_stats ADD COLUMN IF NOT EXISTS active_qualified_days INTEGER DEFAULT 0;
+                    ALTER TABLE user_engagement_stats ADD COLUMN IF NOT EXISTS history_backfilled BOOLEAN DEFAULT FALSE;
 
                     CREATE TABLE IF NOT EXISTS invite_codes (
                         id SERIAL PRIMARY KEY,
@@ -156,6 +165,8 @@ def _ensure_invite_tables() -> None:
                         tier_name TEXT NOT NULL,
                         min_streak_days INTEGER NOT NULL,
                         min_engagement_score INTEGER NOT NULL DEFAULT 0,
+                        min_active_days INTEGER NOT NULL DEFAULT 0,
+                        min_tasks_saved INTEGER NOT NULL DEFAULT 0,
                         grant_invites INTEGER NOT NULL,
                         is_active INTEGER DEFAULT 1,
                         sort_order INTEGER DEFAULT 0
@@ -166,6 +177,7 @@ def _ensure_invite_tables() -> None:
                         user_id INTEGER PRIMARY KEY,
                         current_streak_days INTEGER DEFAULT 0,
                         longest_streak_days INTEGER DEFAULT 0,
+                        active_qualified_days INTEGER DEFAULT 0,
                         last_qualified_date TEXT,
                         today_date TEXT,
                         today_meaningful_turns INTEGER DEFAULT 0,
@@ -176,9 +188,20 @@ def _ensure_invite_tables() -> None:
                         unlocked_invites INTEGER DEFAULT 0,
                         manual_invite_bonus INTEGER DEFAULT 0,
                         invites_frozen INTEGER DEFAULT 0,
+                        history_backfilled INTEGER DEFAULT 0,
                         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
                 """))
+                for alter_sql in (
+                    "ALTER TABLE invite_tier_rules ADD COLUMN min_active_days INTEGER DEFAULT 0;",
+                    "ALTER TABLE invite_tier_rules ADD COLUMN min_tasks_saved INTEGER DEFAULT 0;",
+                    "ALTER TABLE user_engagement_stats ADD COLUMN active_qualified_days INTEGER DEFAULT 0;",
+                    "ALTER TABLE user_engagement_stats ADD COLUMN history_backfilled INTEGER DEFAULT 0;",
+                ):
+                    try:
+                        conn.execute(text(alter_sql))
+                    except Exception:
+                        pass
                 conn.execute(text("""
                     CREATE TABLE IF NOT EXISTS invite_codes (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -215,17 +238,28 @@ def _ensure_invite_tables() -> None:
             rule_cnt = int(conn.execute(text("SELECT COUNT(*) FROM invite_tier_rules")).scalar() or 0)
             if rule_cnt == 0:
                 default_tiers = [
-                    ("2-Day Continuity", 2, 4, 5, 1),
-                    ("4-Day Momentum", 4, 10, 10, 2),
-                    ("7-Day High Engagement", 7, 25, 20, 3),
+                    ("2-Day Continuity", 2, 4, 2, 2, 5, 1),
+                    ("4-Day Momentum", 4, 10, 4, 4, 10, 2),
+                    ("7-Day High Engagement", 7, 25, 7, 8, 20, 3),
                 ]
-                for t_name, d_req, s_req, grants, order in default_tiers:
+                for t_name, d_req, s_req, alt_d, alt_t, grants, order in default_tiers:
                     conn.execute(
                         text("""
-                            INSERT INTO invite_tier_rules (tier_name, min_streak_days, min_engagement_score, grant_invites, is_active, sort_order)
-                            VALUES (:tn, :dr, :sr, :g, :act, :ord)
+                            INSERT INTO invite_tier_rules (tier_name, min_streak_days, min_engagement_score, min_active_days, min_tasks_saved, grant_invites, is_active, sort_order)
+                            VALUES (:tn, :dr, :sr, :ad, :at, :g, :act, :ord)
                         """),
-                        {"tn": t_name, "dr": d_req, "sr": s_req, "g": grants, "act": (True if is_pg else 1), "ord": order},
+                        {"tn": t_name, "dr": d_req, "sr": s_req, "ad": alt_d, "at": alt_t, "g": grants, "act": (True if is_pg else 1), "ord": order},
+                    )
+            else:
+                # Populate volume defaults for initial seeded tier names if still 0
+                for t_name, alt_d, alt_t in (("2-Day Continuity", 2, 2), ("4-Day Momentum", 4, 4), ("7-Day High Engagement", 7, 8)):
+                    conn.execute(
+                        text("""
+                            UPDATE invite_tier_rules
+                            SET min_active_days = :ad, min_tasks_saved = :at
+                            WHERE tier_name = :tn AND COALESCE(min_active_days, 0) = 0 AND COALESCE(min_tasks_saved, 0) = 0
+                        """),
+                        {"tn": t_name, "ad": alt_d, "at": alt_t},
                     )
         _INVITE_TABLES_READY = True
     except Exception as exc:
@@ -244,12 +278,14 @@ def get_invite_system_config() -> Dict[str, Any]:
                 "tier_name": r["tier_name"],
                 "min_streak_days": int(r["min_streak_days"]),
                 "min_engagement_score": int(r["min_engagement_score"]),
+                "min_active_days": int(r["min_active_days"] or 0),
+                "min_tasks_saved": int(r["min_tasks_saved"] or 0),
                 "grant_invites": int(r["grant_invites"]),
                 "is_active": bool(r["is_active"]),
                 "sort_order": int(r["sort_order"] or 0),
             }
             for r in conn.execute(
-                text("SELECT id, tier_name, min_streak_days, min_engagement_score, grant_invites, is_active, sort_order FROM invite_tier_rules ORDER BY min_streak_days ASC, id ASC")
+                text("SELECT id, tier_name, min_streak_days, min_engagement_score, COALESCE(min_active_days, 0) AS min_active_days, COALESCE(min_tasks_saved, 0) AS min_tasks_saved, grant_invites, is_active, sort_order FROM invite_tier_rules ORDER BY min_streak_days ASC, id ASC")
             ).mappings().all()
         ]
     # Explicit env override if test sets INVITE_ONLY_MODE=false dynamically
@@ -311,14 +347,16 @@ def update_invite_system_config(
                 t_name = str(r.get("tier_name") or f"Tier {idx}").strip()[:80]
                 d_req = max(1, int(r.get("min_streak_days") or 1))
                 s_req = max(0, int(r.get("min_engagement_score") or 0))
+                alt_d = max(0, int(r.get("min_active_days") or 0))
+                alt_t = max(0, int(r.get("min_tasks_saved") or 0))
                 grants = max(0, int(r.get("grant_invites") or 0))
                 act = bool(r.get("is_active", True))
                 conn.execute(
                     text("""
-                        INSERT INTO invite_tier_rules (tier_name, min_streak_days, min_engagement_score, grant_invites, is_active, sort_order)
-                        VALUES (:tn, :dr, :sr, :g, :act, :ord)
+                        INSERT INTO invite_tier_rules (tier_name, min_streak_days, min_engagement_score, min_active_days, min_tasks_saved, grant_invites, is_active, sort_order)
+                        VALUES (:tn, :dr, :sr, :ad, :at, :g, :act, :ord)
                     """),
-                    {"tn": t_name, "dr": d_req, "sr": s_req, "g": grants, "act": (act if is_pg else (1 if act else 0)), "ord": idx},
+                    {"tn": t_name, "dr": d_req, "sr": s_req, "ad": alt_d, "at": alt_t, "g": grants, "act": (act if is_pg else (1 if act else 0)), "ord": idx},
                 )
     return get_invite_system_config()
 
@@ -386,6 +424,236 @@ def _is_meaningful_message(user_text: str, action_count: int) -> bool:
     return True
 
 
+def _dt_to_ist_iso(dt_val: Any) -> Optional[str]:
+    if dt_val is None:
+        return None
+    try:
+        if isinstance(dt_val, str):
+            raw = dt_val.strip()
+            if not raw:
+                return None
+            dt_val = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if hasattr(dt_val, "tzinfo") and dt_val.tzinfo is not None:
+            return dt_val.astimezone(IST).strftime("%Y-%m-%d")
+        return dt_val.strftime("%Y-%m-%d")
+    except Exception:
+        s = str(dt_val or "").strip()
+        return s[:10] if len(s) >= 10 else None
+
+
+def _evaluate_unlocked_tiers(
+    rules: List[Dict[str, Any]],
+    cur_streak: int,
+    longest_streak: int,
+    active_qualified_days: int,
+    total_actions_saved: int,
+    score: int,
+    prev_unlocked: int,
+) -> Tuple[int, Optional[str]]:
+    """
+    Evaluate dynamic database tier rules monotonically (once unlocked, never stripped).
+    Supports BOTH Continuous Daily Streak AND Real Cumulative Activity (active days + saved tasks + score)
+    with zero hardcoded thresholds.
+    """
+    unlocked = int(prev_unlocked or 0)
+    tier_hit = None
+    best_streak = max(int(cur_streak or 0), int(longest_streak or 0))
+    for rule in rules:
+        if not rule.get("is_active", True):
+            continue
+        streak_path = (
+            best_streak >= int(rule.get("min_streak_days") or 1)
+            and int(score or 0) >= int(rule.get("min_engagement_score") or 0)
+        )
+        alt_days = int(rule.get("min_active_days") or 0)
+        alt_tasks = int(rule.get("min_tasks_saved") or 0)
+        volume_path = False
+        if alt_days > 0 or alt_tasks > 0:
+            volume_path = (
+                int(active_qualified_days or 0) >= alt_days
+                and int(total_actions_saved or 0) >= alt_tasks
+                and int(score or 0) >= int(rule.get("min_engagement_score") or 0)
+            )
+        if streak_path or volume_path:
+            grant_n = int(rule.get("grant_invites") or 0)
+            if grant_n > unlocked:
+                unlocked = grant_n
+                tier_hit = rule.get("tier_name")
+    return unlocked, tier_hit
+
+
+def _backfill_user_engagement_conn(conn, uid: int, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Idempotently reconstruct historical engagement (real non-spam chats, saved tasks/memories,
+    and connected integrations) once per existing user so veteran users immediately get credit
+    for past conversations and tasks without losing live increments.
+    """
+    is_pg = db.engine.dialect.name == "postgresql"
+    now_ist = timeutil.now(IST)
+    today_iso = now_ist.strftime("%Y-%m-%d")
+    yesterday_iso = (now_ist - timedelta(days=1)).strftime("%Y-%m-%d")
+    min_turns_req = int(cfg.get("min_daily_turns_for_streak") or 2)
+
+    existing = conn.execute(
+        text("""
+            SELECT current_streak_days, longest_streak_days, COALESCE(active_qualified_days, 0) AS active_qualified_days,
+                   last_qualified_date, today_date, today_meaningful_turns, today_actions_count,
+                   total_meaningful_turns, total_actions_saved, engagement_score,
+                   unlocked_invites, COALESCE(history_backfilled, :hb_def) AS history_backfilled
+            FROM user_engagement_stats WHERE user_id = :u
+        """),
+        {"u": uid, "hb_def": (False if is_pg else 0)},
+    ).mappings().first()
+
+    if existing and bool(existing["history_backfilled"]):
+        return dict(existing)
+
+    # Scan historical non-spam user messages & saved memory items grouped by IST calendar day
+    day_buckets: Dict[str, List[int]] = {}  # date_iso -> [meaningful_turns, actions_saved]
+    try:
+        chat_rows = conn.execute(
+            text("SELECT message, created_at FROM chat_logs WHERE user_id = :u AND role = 'user' ORDER BY id ASC"),
+            {"u": uid},
+        ).mappings().all()
+        for r in chat_rows:
+            msg_txt = str(r["message"] or "").strip()
+            if msg_txt.lower() in {"1", "2", "3"}:
+                continue
+            if not _is_meaningful_message(msg_txt, 0):
+                continue
+            d_iso = _dt_to_ist_iso(r["created_at"]) or today_iso
+            bucket = day_buckets.setdefault(d_iso, [0, 0])
+            bucket[0] += 1
+    except Exception:
+        pass
+
+    try:
+        mem_rows = conn.execute(
+            text("SELECT created_at FROM memory_items WHERE user_id = :u ORDER BY id ASC"),
+            {"u": uid},
+        ).mappings().all()
+        for r in mem_rows:
+            d_iso = _dt_to_ist_iso(r["created_at"]) or today_iso
+            bucket = day_buckets.setdefault(d_iso, [0, 0])
+            bucket[1] += 1
+    except Exception:
+        pass
+
+    integration_bonus = 0
+    try:
+        g_cnt = int(conn.execute(text("SELECT COUNT(*) FROM google_tokens WHERE user_id = :u"), {"u": uid}).scalar() or 0)
+        if g_cnt > 0:
+            integration_bonus += 10
+    except Exception:
+        pass
+    try:
+        ui_cnt = int(conn.execute(text("SELECT COUNT(*) FROM user_integrations WHERE user_id = :u"), {"u": uid}).scalar() or 0)
+        integration_bonus += min(20, ui_cnt * 10)
+    except Exception:
+        pass
+
+    tot_turns = sum(v[0] for v in day_buckets.values())
+    tot_actions = sum(v[1] for v in day_buckets.values())
+    qualified_dates = sorted(
+        d for d, (turns_c, act_c) in day_buckets.items()
+        if turns_c >= min_turns_req or act_c >= 1
+    )
+
+    longest = 0
+    running = 0
+    prev_dt_obj = None
+    for d_str in qualified_dates:
+        try:
+            cur_dt_obj = datetime.strptime(d_str, "%Y-%m-%d").date()
+        except Exception:
+            continue
+        if prev_dt_obj is not None and (cur_dt_obj - prev_dt_obj).days == 1:
+            running += 1
+        elif prev_dt_obj != cur_dt_obj:
+            running = 1
+        longest = max(longest, running)
+        prev_dt_obj = cur_dt_obj
+
+    last_q = qualified_dates[-1] if qualified_dates else None
+    cur_streak = running if (last_q in (today_iso, yesterday_iso)) else 0
+    active_q_days = len(qualified_dates)
+    score = (tot_turns * 2) + (tot_actions * 3) + integration_bonus
+    t_turns, t_actions = day_buckets.get(today_iso, [0, 0])
+
+    if existing:
+        cur_streak = max(cur_streak, int(existing["current_streak_days"] or 0))
+        longest = max(longest, int(existing["longest_streak_days"] or 0))
+        active_q_days = max(active_q_days, int(existing["active_qualified_days"] or 0))
+        tot_turns = max(tot_turns, int(existing["total_meaningful_turns"] or 0))
+        tot_actions = max(tot_actions, int(existing["total_actions_saved"] or 0))
+        score = max(score, int(existing["engagement_score"] or 0))
+        if existing["last_qualified_date"] and (not last_q or existing["last_qualified_date"] > last_q):
+            last_q = existing["last_qualified_date"]
+        if existing["today_date"] == today_iso:
+            t_turns = max(t_turns, int(existing["today_meaningful_turns"] or 0))
+            t_actions = max(t_actions, int(existing["today_actions_count"] or 0))
+        prev_un = int(existing["unlocked_invites"] or 0)
+    else:
+        prev_un = 0
+        conn.execute(
+            text("INSERT INTO user_engagement_stats (user_id, today_date) VALUES (:u, :td)"),
+            {"u": uid, "td": today_iso},
+        )
+
+    unlocked, _ = _evaluate_unlocked_tiers(
+        cfg["rules"], cur_streak, longest, active_q_days, tot_actions, score, prev_un
+    )
+
+    conn.execute(
+        text("""
+            UPDATE user_engagement_stats
+            SET current_streak_days = :cs,
+                longest_streak_days = :ls,
+                active_qualified_days = :aqd,
+                last_qualified_date = :lq,
+                today_date = :td,
+                today_meaningful_turns = :tt,
+                today_actions_count = :ta,
+                total_meaningful_turns = :tot_t,
+                total_actions_saved = :tot_a,
+                engagement_score = :sc,
+                unlocked_invites = :un,
+                history_backfilled = :hb,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE user_id = :u
+        """),
+        {
+            "cs": cur_streak,
+            "ls": longest,
+            "aqd": active_q_days,
+            "lq": last_q,
+            "td": today_iso,
+            "tt": t_turns,
+            "ta": t_actions,
+            "tot_t": tot_turns,
+            "tot_a": tot_actions,
+            "sc": score,
+            "un": unlocked,
+            "hb": (True if is_pg else 1),
+            "u": uid,
+        },
+    )
+    return {
+        "current_streak_days": cur_streak,
+        "longest_streak_days": longest,
+        "active_qualified_days": active_q_days,
+        "last_qualified_date": last_q,
+        "today_date": today_iso,
+        "today_meaningful_turns": t_turns,
+        "today_actions_count": t_actions,
+        "total_meaningful_turns": tot_turns,
+        "total_actions_saved": tot_actions,
+        "engagement_score": score,
+        "unlocked_invites": unlocked,
+        "history_backfilled": True,
+    }
+
+
 def record_user_engagement(
     chat_id: int,
     user_text: str = "",
@@ -394,7 +662,7 @@ def record_user_engagement(
 ) -> Dict[str, Any]:
     """
     Anti-spam streak & engagement progression engine.
-    Evaluates daily qualification and atomically unlocks higher invite tiers cleanly.
+    Backfills historical engagement once for existing users and atomically unlocks tiers cleanly.
     """
     _ensure_invite_tables()
     cid = db.canonical_chat_id(chat_id)
@@ -416,42 +684,18 @@ def record_user_engagement(
     points_delta = (meaningful_turn * 2) + (int(actions_saved) * 3) + int(custom_points)
 
     with db.engine.begin() as conn:
-        row = conn.execute(
-            text("""
-                SELECT current_streak_days, longest_streak_days, last_qualified_date,
-                       today_date, today_meaningful_turns, today_actions_count,
-                       total_meaningful_turns, total_actions_saved, engagement_score,
-                       unlocked_invites, manual_invite_bonus, invites_frozen
-                FROM user_engagement_stats WHERE user_id = :u
-            """),
-            {"u": uid},
-        ).mappings().first()
-
-        if not row:
-            conn.execute(
-                text("INSERT INTO user_engagement_stats (user_id, today_date) VALUES (:u, :td)"),
-                {"u": uid, "td": today_iso},
-            )
-            cur_streak = 0
-            longest = 0
-            last_q = None
-            t_turns = 0
-            t_actions = 0
-            tot_turns = 0
-            tot_actions = 0
-            score = 0
-            unlocked = 0
-        else:
-            cur_streak = int(row["current_streak_days"] or 0)
-            longest = int(row["longest_streak_days"] or 0)
-            last_q = row["last_qualified_date"]
-            prev_td = row["today_date"]
-            t_turns = int(row["today_meaningful_turns"] or 0) if prev_td == today_iso else 0
-            t_actions = int(row["today_actions_count"] or 0) if prev_td == today_iso else 0
-            tot_turns = int(row["total_meaningful_turns"] or 0)
-            tot_actions = int(row["total_actions_saved"] or 0)
-            score = int(row["engagement_score"] or 0)
-            unlocked = int(row["unlocked_invites"] or 0)
+        row = _backfill_user_engagement_conn(conn, uid, cfg)
+        cur_streak = int(row.get("current_streak_days") or 0)
+        longest = int(row.get("longest_streak_days") or 0)
+        active_q_days = int(row.get("active_qualified_days") or 0)
+        last_q = row.get("last_qualified_date")
+        prev_td = row.get("today_date")
+        t_turns = int(row.get("today_meaningful_turns") or 0) if prev_td == today_iso else 0
+        t_actions = int(row.get("today_actions_count") or 0) if prev_td == today_iso else 0
+        tot_turns = int(row.get("total_meaningful_turns") or 0)
+        tot_actions = int(row.get("total_actions_saved") or 0)
+        score = int(row.get("engagement_score") or 0)
+        unlocked = int(row.get("unlocked_invites") or 0)
 
         t_turns += meaningful_turn
         t_actions += int(actions_saved)
@@ -459,7 +703,7 @@ def record_user_engagement(
         tot_actions += int(actions_saved)
         score += points_delta
 
-        # Qualify today for streak ONLY when anti-spam daily activity bar is reached
+        # Qualify today ONLY when anti-spam daily activity bar is reached
         qualified_today = (t_turns >= min_turns_req) or (t_actions >= 1) or (custom_points >= 5)
         if qualified_today and last_q != today_iso:
             if last_q == yesterday_iso:
@@ -467,18 +711,14 @@ def record_user_engagement(
             else:
                 cur_streak = 1
             longest = max(longest, cur_streak)
+            active_q_days += 1
             last_q = today_iso
 
-        # Evaluate dynamic admin rules from invite_tier_rules (never hardcoded!)
+        # Evaluate dynamic admin rules (continuous streak OR historical/cumulative volume thresholds)
         prev_unlocked = unlocked
-        newly_unlocked_tier_name = None
-        for rule in cfg["rules"]:
-            if not rule["is_active"]:
-                continue
-            if cur_streak >= rule["min_streak_days"] and score >= rule["min_engagement_score"]:
-                if rule["grant_invites"] > unlocked:
-                    unlocked = rule["grant_invites"]
-                    newly_unlocked_tier_name = rule["tier_name"]
+        unlocked, newly_unlocked_tier_name = _evaluate_unlocked_tiers(
+            cfg["rules"], cur_streak, longest, active_q_days, tot_actions, score, prev_unlocked
+        )
         newly_unlocked_delta = max(0, unlocked - prev_unlocked)
 
         conn.execute(
@@ -486,6 +726,7 @@ def record_user_engagement(
                 UPDATE user_engagement_stats
                 SET current_streak_days = :cs,
                     longest_streak_days = :ls,
+                    active_qualified_days = :aqd,
                     last_qualified_date = :lq,
                     today_date = :td,
                     today_meaningful_turns = :tt,
@@ -500,6 +741,7 @@ def record_user_engagement(
             {
                 "cs": cur_streak,
                 "ls": longest,
+                "aqd": active_q_days,
                 "lq": last_q,
                 "td": today_iso,
                 "tt": t_turns,
@@ -513,6 +755,7 @@ def record_user_engagement(
         )
     return {
         "current_streak_days": cur_streak,
+        "active_qualified_days": active_q_days,
         "engagement_score": score,
         "unlocked_invites": unlocked,
         "prev_unlocked_invites": prev_unlocked,
@@ -520,6 +763,37 @@ def record_user_engagement(
         "newly_unlocked_tier_name": newly_unlocked_tier_name,
         "app_base_url": cfg["app_base_url"],
     }
+
+
+def maybe_auto_issue_invite_on_unlock(chat_id: int) -> Optional[Dict[str, Any]]:
+    """
+    When a user hits a new unlock milestone on a live turn, immediately prepare a ready-to-share
+    single-use link (reusing an existing active link if one is already open, else generating one).
+    """
+    st = get_user_invite_status(chat_id)
+    if st.get("invites_frozen"):
+        return None
+    active_codes = [c for c in st.get("codes", []) if c.get("status") == "active"]
+    if active_codes:
+        c = active_codes[0]
+        return {
+            "code": c["code"],
+            "share_url": c["share_url"],
+            "invites_remaining": st["invites_remaining"],
+            "total_invite_quota": st["total_invite_quota"],
+            "auto_generated": False,
+        }
+    if int(st.get("invites_remaining") or 0) > 0:
+        ok, _, gdata = generate_invite_code(chat_id)
+        if ok and gdata:
+            return {
+                "code": gdata["code"],
+                "share_url": gdata["share_url"],
+                "invites_remaining": gdata["remaining_after"],
+                "total_invite_quota": gdata.get("total_quota", st["total_invite_quota"]),
+                "auto_generated": True,
+            }
+    return None
 
 
 def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
@@ -532,9 +806,12 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
     stats = {
         "current_streak_days": 0,
         "longest_streak_days": 0,
+        "active_qualified_days": 0,
         "last_qualified_date": None,
         "today_meaningful_turns": 0,
         "today_actions_count": 0,
+        "total_meaningful_turns": 0,
+        "total_actions_saved": 0,
         "engagement_score": 0,
         "unlocked_invites": 0,
         "manual_invite_bonus": 0,
@@ -544,13 +821,17 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
     used_or_reserved = 0
     redeemed_referrals = 0
 
+    if uid:
+        with db.engine.begin() as bf_conn:
+            _backfill_user_engagement_conn(bf_conn, uid, cfg)
+
     with db.engine.connect() as conn:
         if uid:
             s_row = conn.execute(
                 text("""
-                    SELECT current_streak_days, longest_streak_days, last_qualified_date,
-                           today_date, today_meaningful_turns, today_actions_count,
-                           engagement_score, unlocked_invites, manual_invite_bonus, invites_frozen
+                    SELECT current_streak_days, longest_streak_days, COALESCE(active_qualified_days, 0) AS active_qualified_days,
+                           last_qualified_date, today_date, today_meaningful_turns, today_actions_count,
+                           total_meaningful_turns, total_actions_saved, engagement_score, unlocked_invites, manual_invite_bonus, invites_frozen
                     FROM user_engagement_stats WHERE user_id = :u
                 """),
                 {"u": uid},
@@ -561,9 +842,12 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
                 stats = {
                     "current_streak_days": int(s_row["current_streak_days"] or 0),
                     "longest_streak_days": int(s_row["longest_streak_days"] or 0),
+                    "active_qualified_days": int(s_row["active_qualified_days"] or 0),
                     "last_qualified_date": s_row["last_qualified_date"],
                     "today_meaningful_turns": int(s_row["today_meaningful_turns"] or 0) if is_same_day else 0,
                     "today_actions_count": int(s_row["today_actions_count"] or 0) if is_same_day else 0,
+                    "total_meaningful_turns": int(s_row["total_meaningful_turns"] or 0),
+                    "total_actions_saved": int(s_row["total_actions_saved"] or 0),
                     "engagement_score": int(s_row["engagement_score"] or 0),
                     "unlocked_invites": int(s_row["unlocked_invites"] or 0),
                     "manual_invite_bonus": int(s_row["manual_invite_bonus"] or 0),
@@ -600,9 +884,7 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
     for rule in cfg["rules"]:
         if not rule["is_active"]:
             continue
-        if rule["grant_invites"] > stats["unlocked_invites"] or (
-            stats["current_streak_days"] < rule["min_streak_days"] or stats["engagement_score"] < rule["min_engagement_score"]
-        ):
+        if rule["grant_invites"] > stats["unlocked_invites"]:
             next_tier = rule
             break
 
@@ -616,6 +898,9 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
         "min_daily_turns_for_streak": cfg["min_daily_turns_for_streak"],
         "streak_days": stats["current_streak_days"],
         "longest_streak_days": stats["longest_streak_days"],
+        "active_qualified_days": stats.get("active_qualified_days", 0),
+        "total_meaningful_turns": stats.get("total_meaningful_turns", 0),
+        "total_actions_saved": stats.get("total_actions_saved", 0),
         "engagement_score": stats["engagement_score"],
         "today_qualified": stats["last_qualified_date"] == timeutil.now(IST).strftime("%Y-%m-%d"),
         "unlocked_invites": stats["unlocked_invites"],
@@ -650,6 +935,7 @@ def generate_invite_code(chat_id: int) -> Tuple[bool, str, Optional[Dict[str, An
     code = "SAPTIC-" + "".join(secrets.choice(alphabet) for _ in range(6))
 
     with db.engine.begin() as conn:
+        _backfill_user_engagement_conn(conn, uid, get_invite_system_config())
         if is_pg:
             s_row = conn.execute(
                 text("SELECT unlocked_invites, manual_invite_bonus, invites_frozen FROM user_engagement_stats WHERE user_id = :u FOR UPDATE"),
@@ -693,21 +979,22 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
     Atomically redeems a single-use invite code using Compare-And-Swap (`WHERE uses_count < max_uses`)
     so concurrent simultaneous clicks NEVER double-book or race-condition redeem one invite.
     """
-    _ensure_invite_tables()
-    cid = db.canonical_chat_id(chat_id)
-    db.ensure_user(cid)
-    uid, cur_status, _ = _resolve_uid_and_access(cid)
-    if not uid:
-        return False, "Account not found.", None
-
     code = (raw_code or "").strip().upper()
     if not code or len(code) < 5:
         return False, "Enter a valid invite code.", None
 
+    _ensure_invite_tables()
+    cid = db.canonical_chat_id(chat_id)
     cfg = get_invite_system_config()
     batch_name = cfg.get("default_batch_name") or "Batch 1"
+    lock = _SQLITE_MEM_LOCK if db.engine.dialect.name == "sqlite" else _get_code_lock(code)
 
-    with _get_code_lock(code):
+    with lock:
+        db.ensure_user(cid)
+        uid, cur_status, _ = _resolve_uid_and_access(cid)
+        if not uid:
+            return False, "Account not found.", None
+
         with db.engine.begin() as conn:
             if cur_status == "revoked":
                 return False, "This account's access was revoked by an administrator.", None
@@ -786,6 +1073,22 @@ def revoke_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str]:
 def admin_get_invites_overview() -> Dict[str, Any]:
     _ensure_invite_tables()
     cfg = get_invite_system_config()
+    is_pg = db.engine.dialect.name == "postgresql"
+    # Lazily backfill any veteran users who do not yet have historical engagement synced
+    try:
+        with db.engine.begin() as bf_conn:
+            hb_false = "FALSE" if is_pg else "0"
+            pending_uids = [
+                int(r[0])
+                for r in bf_conn.execute(
+                    text(f"SELECT u.id FROM users u LEFT JOIN user_engagement_stats s ON s.user_id = u.id WHERE s.user_id IS NULL OR COALESCE(s.history_backfilled, {hb_false}) = {hb_false} LIMIT 80")
+                ).all()
+            ]
+            for p_uid in pending_uids:
+                _backfill_user_engagement_conn(bf_conn, p_uid, cfg)
+    except Exception as bf_err:
+        logger.debug(f"Admin overview backfill note: {bf_err}")
+
     waitlist = []
     users_invites = []
     leaderboard = []
@@ -806,7 +1109,9 @@ def admin_get_invites_overview() -> Dict[str, Any]:
             text("""
                 SELECT u.id, u.telegram_chat_id, u.username, u.first_name, u.phone_number,
                        u.access_status, u.cohort_batch, u.created_at,
-                       s.current_streak_days, s.engagement_score, s.unlocked_invites,
+                       s.current_streak_days, COALESCE(s.active_qualified_days, 0) AS active_qualified_days,
+                       COALESCE(s.total_actions_saved, 0) AS total_actions_saved,
+                       s.engagement_score, s.unlocked_invites,
                        s.manual_invite_bonus, s.invites_frozen
                 FROM users u
                 LEFT JOIN user_engagement_stats s ON s.user_id = u.id
@@ -825,6 +1130,8 @@ def admin_get_invites_overview() -> Dict[str, Any]:
                 "access_status": str(r["access_status"] or "active"),
                 "cohort_batch": r["cohort_batch"] or "founder_batch",
                 "streak_days": int(r["current_streak_days"] or 0),
+                "active_qualified_days": int(r["active_qualified_days"] or 0),
+                "total_actions_saved": int(r["total_actions_saved"] or 0),
                 "engagement_score": int(r["engagement_score"] or 0),
                 "unlocked_invites": int(r["unlocked_invites"] or 0),
                 "manual_invite_bonus": int(r["manual_invite_bonus"] or 0),

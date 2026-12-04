@@ -4316,7 +4316,7 @@
         ? `Next unlock: ${inv.next_tier.tier_name} (${inv.next_tier.min_streak_days}d streak, ${inv.next_tier.min_engagement_score} pts → ${inv.next_tier.grant_invites} invites)`
         : 'All continuous streak tiers unlocked!';
       const frozenNote = inv.invites_frozen ? ' · Invites paused by Admin' : '';
-      prog.innerHTML = `<strong>🔥 ${inv.streak_days || 0}-day streak</strong> · Score: <strong>${inv.engagement_score || 0} pts</strong> · Referrals joined: <strong>${inv.redeemed_referrals || 0}</strong>${frozenNote}<div style="margin-top:4px; color:var(--brand-primary);">${escapeHtml(nextTierText)}</div>`;
+      prog.innerHTML = `<strong>🔥 ${inv.streak_days || 0}d streak</strong> · Active: <strong>${inv.active_qualified_days || 0}d</strong> · Tasks: <strong>${inv.total_actions_saved || 0}</strong> · Score: <strong>${inv.engagement_score || 0} pts</strong> · Joined: <strong>${inv.redeemed_referrals || 0}</strong>${frozenNote}<div style="margin-top:4px; color:var(--brand-primary);">${escapeHtml(nextTierText)}</div>`;
       if (genBtn) genBtn.disabled = Boolean(inv.invites_frozen || (inv.invites_remaining || 0) <= 0);
 
       try {

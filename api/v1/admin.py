@@ -725,6 +725,8 @@ class AdminInviteRuleSchema(BaseModel):
     tier_name: str = Field(..., min_length=2, max_length=80)
     min_streak_days: int = Field(..., ge=1, le=365)
     min_engagement_score: int = Field(0, ge=0, le=10000)
+    min_active_days: int = Field(0, ge=0, le=365)
+    min_tasks_saved: int = Field(0, ge=0, le=10000)
     grant_invites: int = Field(..., ge=0, le=500)
     is_active: bool = True
 

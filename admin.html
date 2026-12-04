@@ -844,9 +844,11 @@
                   <thead>
                     <tr>
                       <th>Tier Name</th>
-                      <th>Min Streak Days</th>
+                      <th>Streak Days</th>
+                      <th>Active Days</th>
+                      <th>Min Tasks</th>
                       <th>Min Score</th>
-                      <th>Invites Granted</th>
+                      <th>Invites</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -1578,16 +1580,18 @@
       tbody.innerHTML = _inviteRulesDraft.map((r, i) => `
         <tr>
           <td><input class="input" style="padding:6px 9px;" value="${esc(r.tier_name)}" onchange="_inviteRulesDraft[${i}].tier_name=this.value" /></td>
-          <td><input class="input mono" type="number" min="1" style="padding:6px 9px; width:80px;" value="${esc(r.min_streak_days)}" onchange="_inviteRulesDraft[${i}].min_streak_days=Number(this.value)" /></td>
-          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:80px;" value="${esc(r.min_engagement_score)}" onchange="_inviteRulesDraft[${i}].min_engagement_score=Number(this.value)" /></td>
-          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:80px;" value="${esc(r.grant_invites)}" onchange="_inviteRulesDraft[${i}].grant_invites=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="1" style="padding:6px 9px; width:72px;" value="${esc(r.min_streak_days)}" onchange="_inviteRulesDraft[${i}].min_streak_days=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:72px;" value="${esc(r.min_active_days ?? 0)}" onchange="_inviteRulesDraft[${i}].min_active_days=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:72px;" value="${esc(r.min_tasks_saved ?? 0)}" onchange="_inviteRulesDraft[${i}].min_tasks_saved=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:72px;" value="${esc(r.min_engagement_score)}" onchange="_inviteRulesDraft[${i}].min_engagement_score=Number(this.value)" /></td>
+          <td><input class="input mono" type="number" min="0" style="padding:6px 9px; width:72px;" value="${esc(r.grant_invites)}" onchange="_inviteRulesDraft[${i}].grant_invites=Number(this.value)" /></td>
           <td><button type="button" class="btn btn-danger btn-sm" onclick="_inviteRulesDraft.splice(${i},1); renderInviteRulesDraft()">Remove</button></td>
         </tr>
       `).join('');
     }
 
     function addInviteRuleRow() {
-      _inviteRulesDraft.push({ tier_name: 'New Tier', min_streak_days: 10, min_engagement_score: 40, grant_invites: 30, is_active: true });
+      _inviteRulesDraft.push({ tier_name: 'New Tier', min_streak_days: 10, min_active_days: 10, min_tasks_saved: 10, min_engagement_score: 40, grant_invites: 30, is_active: true });
       renderInviteRulesDraft();
     }
 
@@ -1656,7 +1660,7 @@
                 <span class="badge ${stCls}">${esc(u.access_status)}</span>
                 <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:2px;">${esc(u.cohort_batch)}</div>
               </td>
-              <td class="mono" style="font-size:12px;">🔥 ${esc(u.streak_days)}d · ${esc(u.engagement_score)} pts</td>
+              <td class="mono" style="font-size:12px;">🔥 ${esc(u.streak_days)}d · ${esc(u.active_qualified_days || 0)}d active · ${esc(u.total_actions_saved || 0)} tasks · ${esc(u.engagement_score)} pts</td>
               <td class="mono" style="font-size:12px;">
                 ${esc(u.unlocked_invites)} + ${esc(u.manual_invite_bonus)} bonus
                 ${u.invites_frozen ? '<span class="badge badge-err">Frozen</span>' : ''}

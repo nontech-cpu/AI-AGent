@@ -154,8 +154,8 @@ def test_atomic_race_condition_redemption_revoke_and_waitlist_gate():
         f2 = pool.submit(invite_service.redeem_invite_code, USER_2, code1)
         r1 = f1.result()
         r2 = f2.result()
-    assert sum(1 for ok, _, _ in (r1, r2) if ok) == 1
-    assert sum(1 for ok, _, _ in (r1, r2) if not ok) == 1
+    assert sum(1 for ok, _, _ in (r1, r2) if ok) == 1, f"Unexpected race results: r1={r1}, r2={r2}"
+    assert sum(1 for ok, _, _ in (r1, r2) if not ok) == 1, f"Unexpected race results: r1={r1}, r2={r2}"
 
     # Owner revokes code2 -> restores quota slot to generate a fresh code3
     assert client.post(
@@ -277,3 +277,58 @@ async def test_ai_manage_invites_tool_dynamic_base_url_and_telegram_commands(mon
     assert any("revoked" in m.lower() for cid, m in sent if cid == OWNER)
     t_stat = await execute_tool(OWNER, "manage_invites", {"action": "status"})
     assert t_stat["invites_remaining"] == 1
+
+
+@pytest.mark.asyncio
+async def test_veteran_historical_chat_and_task_backfill_unlocks_and_auto_issues_link():
+    """
+    Existing users who chatted meaningfully across prior days and created tasks BEFORE
+    this feature launched must automatically receive credit and unlock invite links immediately!
+    """
+    from agent.tools import execute_tool
+
+    VETERAN = 930000501
+    db.ensure_user(VETERAN)
+    invite_service.admin_user_invite_action(VETERAN, "approve_batch", batch_name="founder_batch")
+    uid, _, _ = invite_service._resolve_uid_and_access(VETERAN)
+    now_ist = timeutil.now(IST)
+    day_a = (now_ist - timedelta(days=5)).replace(hour=11, minute=0)
+    day_b = (now_ist - timedelta(days=2)).replace(hour=14, minute=0)
+
+    # Seed realistic historical chats (plus spam that must be ignored) + saved reminders across 2 non-consecutive days
+    with db.engine.begin() as conn:
+        for msg_txt, ts_dt in (
+            ("hi", day_a),
+            ("ok", day_a),
+            ("Set a meeting with Rahul tomorrow at 11am", day_a),
+            ("Add milk and coffee to shopping list", day_a),
+            ("Schedule dentist appointment at 5pm", day_b),
+            ("Remind me to pay electricity bill before Friday", day_b),
+        ):
+            conn.execute(
+                text("INSERT INTO chat_logs (user_id, role, message, channel, created_at) VALUES (:u, 'user', :m, 'telegram', :dt)"),
+                {"u": uid, "m": msg_txt, "dt": ts_dt},
+            )
+        for ttl, ts_dt in (("Meeting with Rahul", day_a), ("Dentist appointment", day_b)):
+            conn.execute(
+                text("INSERT INTO memory_items (user_id, category, title, status, created_at) VALUES (:u, 'work', :t, 'active', :dt)"),
+                {"u": uid, "t": ttl, "dt": ts_dt},
+            )
+
+    # Checking status or asking AI tool for an invite link immediately backfills history and unlocks 5 invites!
+    st = invite_service.get_user_invite_status(VETERAN)
+    assert st["active_qualified_days"] == 2
+    assert st["total_actions_saved"] == 2
+    assert st["engagement_score"] >= 14
+    assert st["unlocked_invites"] == 5
+    assert st["invites_remaining"] == 5
+
+    # Natural ask -> immediate ready share link; subsequent auto-issue reuses active link or mints cleanly
+    gen_res = await execute_tool(VETERAN, "manage_invites", {"action": "generate"})
+    assert gen_res["status"] == "success"
+    assert gen_res["code"].startswith("SAPTIC-")
+    assert "?invite=" in gen_res["share_url"]
+
+    auto_res = invite_service.maybe_auto_issue_invite_on_unlock(VETERAN)
+    assert auto_res is not None
+    assert auto_res["code"] == gen_res["code"]
