@@ -2707,6 +2707,42 @@ async def handle_user_text(chat_id, text, lang_hint=None):
     # Background fact extraction disabled to conserve 100% of Groq rate limits for conversational turns
     pass
 
+    # Automatic Telegram Bot Deep-Link Invite Redemption (/start invite_SAPTIC-XXXXXX)
+    inv_match = re.fullmatch(r"/start(?:@\w+)?\s+invite_([A-Za-z0-9_-]{5,32})", clean, flags=re.IGNORECASE)
+    if inv_match:
+        ensure_user(chat_id)
+        inv_code = inv_match.group(1).strip().upper()
+        from services.invite_service import redeem_invite_code
+        ok_inv, msg_inv, data_inv = redeem_invite_code(chat_id, inv_code)
+        try:
+            bump_user_sync_version(chat_id, source="telegram_deeplink_invite")
+        except Exception:
+            pass
+        if ok_inv and data_inv and not data_inv.get("already_active") and data_inv.get("owner_chat_id"):
+            try:
+                owner_cid = int(data_inv["owner_chat_id"])
+                bump_user_sync_version(owner_cid, source="referral_joined")
+                if TOKEN and owner_cid != chat_id:
+                    rem_left = data_inv.get("owner_invites_remaining", "")
+                    await send_telegram_text(
+                        owner_cid,
+                        f"🎉 A friend just joined SapticAI via your invite link (`{inv_code}`)! Remaining invites: **{rem_left}**.",
+                    )
+            except Exception:
+                pass
+        if ok_inv:
+            if not has_consent(chat_id):
+                set_state(chat_id, "consent")
+                w_text = await get_welcome_consent_text(chat_id)
+                await say(chat_id, f"🎟️ **{msg_inv}**\n\n{w_text}")
+                return
+            set_state(chat_id, None)
+            PENDING_GOOGLE_ACTIONS.pop(chat_id, None)
+            await say(chat_id, f"🎉 **{msg_inv}**\n\n" + HELP_TEXT)
+            return
+        await say(chat_id, f"⚠️ {msg_inv}")
+        return
+
     st = get_state(chat_id)
     if st is None:
         ensure_user(chat_id)

@@ -341,8 +341,41 @@ async def test_veteran_historical_chat_and_task_backfill_unlocks_and_auto_issues
     gen_res = await execute_tool(VETERAN, "manage_invites", {"action": "generate"})
     assert gen_res["status"] == "success"
     assert gen_res["code"].startswith("SAPTIC-")
-    assert "?invite=" in gen_res["share_url"]
+    assert ("?start=invite_" in gen_res["share_url"] or "?invite=" in gen_res["share_url"])
 
     auto_res = invite_service.maybe_auto_issue_invite_on_unlock(VETERAN)
     assert auto_res is not None
     assert auto_res["code"] == gen_res["code"]
+
+
+@pytest.mark.asyncio
+async def test_telegram_bot_deeplink_start_invite_deducts_only_on_join(monkeypatch):
+    import main as main_mod
+    from agent.tools import execute_tool
+
+    OWNER = 930000601
+    NEW_TG_USER = 930000602  # Brand-new Telegram user (not consented yet)
+    db.ensure_user(OWNER)
+    invite_service.admin_user_invite_action(OWNER, "approve_batch", batch_name="Batch 1")
+    invite_service.admin_user_invite_action(OWNER, "grant_bonus_invites", bonus_invites=3)
+    invite_service.update_invite_system_config(app_base_url="https://t.me/PeculiarAIBOT")
+
+    gen = await execute_tool(OWNER, "manage_invites", {"action": "get_link"})
+    code = gen["code"]
+    assert gen["share_url"] == f"https://t.me/PeculiarAIBOT?start=invite_{code}"
+    assert gen["invites_remaining"] == 3  # Still 3 before friend joins
+
+    sent = []
+    async def fake_say(cid, msg):
+        sent.append((cid, msg))
+    monkeypatch.setattr(main_mod, "say", fake_say)
+
+    # New user taps the Telegram link -> Telegram sends `/start invite_SAPTIC-...` before consent
+    await main_mod.handle_user_text(NEW_TG_USER, f"/start invite_{code}")
+    assert invite_service.is_user_batch_active(NEW_TG_USER)[0] is True
+    assert any("Welcome to" in m for cid, m in sent if cid == NEW_TG_USER)
+
+    # ONLY AFTER new Telegram friend joined does owner's remaining quota drop 3 -> 2
+    st_owner = invite_service.get_user_invite_status(OWNER)
+    assert st_owner["redeemed_referrals"] == 1
+    assert st_owner["invites_remaining"] == 2

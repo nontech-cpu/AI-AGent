@@ -4340,7 +4340,9 @@
       const fallbackBase = (inv.app_base_url || `${window.location.origin}${window.location.pathname}`).replace(/\/+$/, '');
       list.innerHTML = codes.length
         ? codes.map(c => {
-            const shareUrl = c.share_url || `${fallbackBase}?invite=${encodeURIComponent(c.code)}`;
+            const shareUrl = c.share_url || (fallbackBase.includes('t.me/')
+              ? `${fallbackBase}?start=invite_${encodeURIComponent(c.code)}`
+              : `${fallbackBase}?invite=${encodeURIComponent(c.code)}`);
             const isAct = c.status === 'active';
             const badgeCls = isAct ? 'synced' : (c.status === 'redeemed' ? 'neutral' : 'neutral');
             return `

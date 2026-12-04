@@ -47,12 +47,15 @@ _TRIVIAL_SPAM_SET = {
     "hmm", "hm", "lol", "nice", "good", "cool", "thanks", "thank you", "ty", "bye",
 }
 
-DEFAULT_PUBLIC_APP_URL = "https://nontech-cpu.github.io/AI-AGent/app-ui.html"
-
-
 def _default_app_base_url() -> str:
-    env_url = (os.getenv("PUBLIC_APP_URL") or "").strip().rstrip("/")
-    return env_url or DEFAULT_PUBLIC_APP_URL
+    env_url = (os.getenv("PUBLIC_INVITE_BASE_URL") or "").strip().rstrip("/")
+    if env_url:
+        return env_url
+    bot_un = (os.getenv("TELEGRAM_BOT_USERNAME") or "PeculiarAIBOT").strip().lstrip("@")
+    if bot_un:
+        return f"https://t.me/{bot_un}"
+    app_url = (os.getenv("PUBLIC_APP_URL") or "").strip().rstrip("/")
+    return app_url or "https://t.me/PeculiarAIBOT"
 
 
 def _env_default_invite_only() -> bool:
@@ -306,6 +309,8 @@ def get_invite_system_config() -> Dict[str, Any]:
 def build_invite_share_url(code: str, app_base_url: Optional[str] = None) -> str:
     base = (app_base_url or get_invite_system_config().get("app_base_url") or _default_app_base_url()).strip().rstrip("/")
     sep = "&" if "?" in base else "?"
+    if "t.me/" in base.lower():
+        return f"{base}{sep}start=invite_{code}"
     return f"{base}{sep}invite={code}"
 
 
@@ -1034,12 +1039,20 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
         with db.engine.begin() as conn:
             if cur_status == "revoked":
                 return False, "This account's access was revoked by an administrator.", None
-            # Check if already invited by someone earlier
+            # Reject self-redemption before checking already_active so owners never redeem their own code
+            owner_chk = conn.execute(
+                text("SELECT owner_user_id FROM invite_codes WHERE code = :code"),
+                {"code": code},
+            ).first()
+            if owner_chk and int(owner_chk[0]) == uid:
+                return False, "You cannot redeem your own invite code.", None
+
+            # If already active (existing cohort member), avoid burning someone else's single-use invite
             existing_u = conn.execute(
                 text("SELECT access_status, invited_by_user_id FROM users WHERE id = :u"),
                 {"u": uid},
             ).mappings().first()
-            if existing_u and existing_u["access_status"] == "active" and existing_u["invited_by_user_id"] is not None:
+            if existing_u and existing_u["access_status"] == "active":
                 return True, "Your account is already active!", {"access_status": "active", "already_active": True}
 
             # Atomic Compare-And-Swap Update: guarantees only ONE caller succeeds even on simultaneous clicks
@@ -1081,12 +1094,20 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
                 text("SELECT COALESCE(unlocked_invites, 0) + COALESCE(manual_invite_bonus, 0) AS tq, invites_frozen FROM user_engagement_stats WHERE user_id = :ou"),
                 {"ou": row_owner},
             ).mappings().first()
+            owner_cid = None
+            owner_rem = None
+            if row_owner:
+                owner_cid = conn.execute(
+                    text("SELECT telegram_chat_id FROM users WHERE id = :ou"),
+                    {"ou": row_owner},
+                ).scalar()
             if owner_stats:
                 owner_tq = 0 if bool(owner_stats["invites_frozen"]) else int(owner_stats["tq"] or 0)
                 owner_red = int(conn.execute(
                     text("SELECT COUNT(*) FROM invite_codes WHERE owner_user_id = :ou AND status = 'redeemed'"),
                     {"ou": row_owner},
                 ).scalar() or 0)
+                owner_rem = max(0, owner_tq - owner_red)
                 if owner_red >= owner_tq:
                     conn.execute(
                         text("UPDATE invite_codes SET status = 'expired' WHERE owner_user_id = :ou AND status = 'active'"),
@@ -1098,7 +1119,12 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
                 {"bn": batch_name, "inv": row_owner, "u": uid},
             )
 
-    return True, f"Welcome to {batch_name}! Your invite has been activated.", {"access_status": "active", "cohort_batch": batch_name}
+    return True, f"Welcome to {batch_name}! Your invite has been activated.", {
+        "access_status": "active",
+        "cohort_batch": batch_name,
+        "owner_chat_id": int(owner_cid) if owner_cid else None,
+        "owner_invites_remaining": owner_rem,
+    }
 
 
 def revoke_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str]:
