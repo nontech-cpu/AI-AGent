@@ -1922,6 +1922,33 @@ TOOL_DEFINITIONS = [
                 "required": []
             }
         }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "manage_invites",
+            "description": (
+                "Check user's daily engagement streak, remaining invite quota, or generate/revoke/redeem single-use friend invite links. "
+                "Use action='generate' when the user asks for an invite link/code to share with a friend; "
+                "action='status' when checking streak progress, unlocked invites, or active invite links; "
+                "action='revoke' to cancel an unredeemed code; action='redeem' to activate an invite code."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["status", "generate", "revoke", "redeem"],
+                        "description": "Operation: 'status', 'generate', 'revoke', or 'redeem'."
+                    },
+                    "code": {
+                        "type": ["string", "null"],
+                        "description": "Invite code (e.g. 'SAPTIC-8K4M1P') required for 'revoke' or 'redeem'."
+                    }
+                },
+                "required": ["action"]
+            }
+        }
     }
 ]
 
@@ -5902,6 +5929,81 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             score_data = compute_memory_health_score(chat_id)
             return {"status": "success", "radar": score_data}
 
+        elif tool_name == "manage_invites":
+            from services.invite_service import (
+                get_user_invite_status,
+                generate_invite_code,
+                revoke_invite_code,
+                redeem_invite_code,
+            )
+            action = str(arguments.get("action") or "status").strip().lower()
+            raw_code = str(arguments.get("code") or "").strip().upper()
+            if action == "generate":
+                ok, msg, gen_data = generate_invite_code(chat_id)
+                st_now = get_user_invite_status(chat_id)
+                if ok and gen_data:
+                    try:
+                        db.bump_user_sync_version(chat_id, source="tool_invite_generate")
+                    except Exception:
+                        pass
+                    return {
+                        "status": "success",
+                        "action": "generate",
+                        "message": msg,
+                        "code": gen_data["code"],
+                        "share_url": gen_data["share_url"],
+                        "invites_remaining": st_now["invites_remaining"],
+                        "total_invite_quota": st_now["total_invite_quota"],
+                        "streak_days": st_now["streak_days"],
+                        "engagement_score": st_now["engagement_score"],
+                        "next_tier": st_now.get("next_tier"),
+                    }
+                return {
+                    "status": "quota_unavailable",
+                    "action": "generate",
+                    "message": msg,
+                    "invites_remaining": st_now["invites_remaining"],
+                    "total_invite_quota": st_now["total_invite_quota"],
+                    "streak_days": st_now["streak_days"],
+                    "engagement_score": st_now["engagement_score"],
+                    "next_tier": st_now.get("next_tier"),
+                    "active_codes": [c for c in st_now.get("codes", []) if c.get("status") == "active"],
+                }
+            elif action == "revoke":
+                if not raw_code:
+                    return {"status": "error", "message": "Please provide the invite code (e.g. SAPTIC-XXXXXX) to revoke."}
+                ok, msg = revoke_invite_code(chat_id, raw_code)
+                if ok:
+                    try:
+                        db.bump_user_sync_version(chat_id, source="tool_invite_revoke")
+                    except Exception:
+                        pass
+                st_now = get_user_invite_status(chat_id)
+                return {
+                    "status": "success" if ok else "error",
+                    "action": "revoke",
+                    "message": msg,
+                    "invites_remaining": st_now["invites_remaining"],
+                }
+            elif action == "redeem":
+                if not raw_code:
+                    return {"status": "error", "message": "Please provide the invite code (e.g. SAPTIC-XXXXXX) to redeem."}
+                ok, msg, red_data = redeem_invite_code(chat_id, raw_code)
+                if ok:
+                    try:
+                        db.bump_user_sync_version(chat_id, source="tool_invite_redeem")
+                    except Exception:
+                        pass
+                return {
+                    "status": "success" if ok else "error",
+                    "action": "redeem",
+                    "message": msg,
+                    "details": red_data or {},
+                }
+            else:
+                st_now = get_user_invite_status(chat_id)
+                return {"status": "success", "action": "status", **st_now}
+
         else:
             return {"status": "error", "message": f"Unknown tool: '{tool_name}'"}
 
@@ -5953,7 +6055,7 @@ CORE_TOOL_NAMES = {
     "connect_integration", "disconnect_integration", "check_integrations_status", "create_meeting", "create_calendar_event", "schedule_event",
     "search_web", "find_nearby_places",
     "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
-    "process_brain_dump"
+    "process_brain_dump", "manage_invites"
 }
 
 # Dead keyword routing and duplicate _cosine_similarity excised per Phase 7c Item 6
@@ -6027,6 +6129,10 @@ TOOL_GROUPS = {
     "subscriptions_finance": {
         "description": "manage subscriptions recurring bills renewals free trial watchdog cancel subscription audit services",
         "tools": {"manage_subscription"}
+    },
+    "invites_streaks": {
+        "description": "invite link code friend referral streak engagement score quota unlock batch waitlist revoke redeem",
+        "tools": {"manage_invites"}
     }
 }
 
@@ -6078,7 +6184,7 @@ _BUDGET_ESSENTIAL_TOOLS = {
     "save_contact", "get_contact", "list_contacts",
     "check_integrations_status",
     "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
-    "process_brain_dump"
+    "process_brain_dump", "manage_invites"
 }
 
 

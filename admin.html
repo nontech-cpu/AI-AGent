@@ -835,6 +835,10 @@
                   <input id="inv-min-turns" class="input" type="number" min="1" max="20" value="2" />
                 </div>
               </div>
+              <div class="field" style="margin-bottom:14px;">
+                <label for="inv-app-url">Invite Share Base URL (Zero Hardcoding)</label>
+                <input id="inv-app-url" class="input mono" type="url" placeholder="https://nontech-cpu.github.io/AI-AGent/app-ui.html" />
+              </div>
               <div class="table-wrap" style="margin-bottom:10px;">
                 <table>
                   <thead>
@@ -1610,6 +1614,9 @@
         document.getElementById('inv-mode-toggle').checked = Boolean(cfg.invite_only_mode);
         document.getElementById('inv-batch-name').value = cfg.default_batch_name || 'Batch 1';
         document.getElementById('inv-min-turns').value = cfg.min_daily_turns_for_streak || 2;
+        if (document.getElementById('inv-app-url')) {
+          document.getElementById('inv-app-url').value = cfg.app_base_url || '';
+        }
         _inviteRulesDraft = (cfg.rules || []).map(r => ({ ...r }));
         renderInviteRulesDraft();
 
@@ -1678,6 +1685,7 @@
             invite_only_mode: document.getElementById('inv-mode-toggle').checked,
             default_batch_name: document.getElementById('inv-batch-name').value.trim() || 'Batch 1',
             min_daily_turns_for_streak: Number(document.getElementById('inv-min-turns').value) || 2,
+            app_base_url: document.getElementById('inv-app-url')?.value.trim() || undefined,
             rules: _inviteRulesDraft,
           },
         });

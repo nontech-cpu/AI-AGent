@@ -1680,15 +1680,53 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
 
         # Streak & Engagement Invite Tier Progression (anti-spam qualified turns)
         try:
-            from services.invite_service import record_user_engagement
+            from services.invite_service import record_user_engagement, build_invite_share_url
             from agent.verifier import READ_ONLY_TOOL_NAMES
-            mut_cnt = sum(1 for t in tool_calls_executed if t not in READ_ONLY_TOOL_NAMES)
-            await asyncio.to_thread(
+            _non_action_tools = READ_ONLY_TOOL_NAMES | {"manage_invites"}
+            mut_cnt = sum(1 for t in tool_calls_executed if t not in _non_action_tools)
+            eng_res = await asyncio.to_thread(
                 record_user_engagement,
                 chat_id,
                 user_text=user_text,
                 actions_saved=mut_cnt,
             )
+            newly_unlocked = int((eng_res or {}).get("newly_unlocked_invites") or 0)
+            if newly_unlocked > 0:
+                try:
+                    db.bump_user_sync_version(chat_id, source="invite_tier_unlock")
+                except Exception:
+                    pass
+                try:
+                    from api.v1.endpoints import _invalidate_all_app_caches
+                    _invalidate_all_app_caches(chat_id)
+                except Exception:
+                    pass
+                if channel == "telegram":
+                    try:
+                        from main import say
+                        tier_label = eng_res.get("newly_unlocked_tier_name") or "Streak Milestone"
+                        streak_d = int(eng_res.get("current_streak_days") or 0)
+                        tot_unlocked = int(eng_res.get("unlocked_invites") or 0)
+                        pref_lang = ""
+                        try:
+                            pref_lang = (db.get_user_language(chat_id) or "").strip().lower()
+                        except Exception:
+                            pref_lang = ""
+                        if pref_lang in {"english", "en"}:
+                            notice = (
+                                f"🎉 **{tier_label} Unlocked!**\n"
+                                f"🔥 {streak_d}-day continuous streak reached! You now have **{tot_unlocked} friend invites** unlocked.\n"
+                                f"Type `/invite` (or ask me \"give me an invite link\") anytime to generate your single-use share link!"
+                            )
+                        else:
+                            notice = (
+                                f"🎉 **{tier_label} Unlock Ho Gaya!**\n"
+                                f"🔥 Aapne **{streak_d}-day continuous streak** complete kar liya aur ab aapke paas **{tot_unlocked} friend invites** unlocked hain!\n"
+                                f"Abhi `/invite` likhein ya mujhse bolein *\"mera invite link do\"* — aur Settings se bhi copy kar sakte hain."
+                            )
+                        await say(chat_id, notice)
+                    except Exception as tg_push_err:
+                        logger.debug(f"Telegram unlock push skipped: {tg_push_err}")
         except Exception as inv_err:
             logger.warning(f"Engagement tracking error: {inv_err}")
 

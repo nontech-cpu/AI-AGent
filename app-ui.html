@@ -4319,10 +4319,28 @@
       prog.innerHTML = `<strong>🔥 ${inv.streak_days || 0}-day streak</strong> · Score: <strong>${inv.engagement_score || 0} pts</strong> · Referrals joined: <strong>${inv.redeemed_referrals || 0}</strong>${frozenNote}<div style="margin-top:4px; color:var(--brand-primary);">${escapeHtml(nextTierText)}</div>`;
       if (genBtn) genBtn.disabled = Boolean(inv.invites_frozen || (inv.invites_remaining || 0) <= 0);
 
+      try {
+        if (state.chatId && typeof inv.unlocked_invites === 'number') {
+          const seenKey = 'saptic_unlocked_seen_' + state.chatId;
+          const prevRaw = localStorage.getItem(seenKey);
+          const curUnlocked = Number(inv.unlocked_invites || 0);
+          if (prevRaw === null) {
+            localStorage.setItem(seenKey, String(curUnlocked));
+            if (curUnlocked > 0) {
+              showToast(`🎉 ${inv.streak_days || 0}d streak: ${curUnlocked} friend invites ready in Settings!`);
+            }
+          } else if (curUnlocked > Number(prevRaw)) {
+            localStorage.setItem(seenKey, String(curUnlocked));
+            showToast(`🎉 Milestone unlocked! You now have ${curUnlocked} friend invites ready to share in Settings!`);
+          }
+        }
+      } catch (_) {}
+
       const codes = Array.isArray(inv.codes) ? inv.codes : [];
+      const fallbackBase = (inv.app_base_url || `${window.location.origin}${window.location.pathname}`).replace(/\/+$/, '');
       list.innerHTML = codes.length
         ? codes.map(c => {
-            const shareUrl = `${window.location.origin}${window.location.pathname}?invite=${encodeURIComponent(c.code)}`;
+            const shareUrl = c.share_url || `${fallbackBase}?invite=${encodeURIComponent(c.code)}`;
             const isAct = c.status === 'active';
             const badgeCls = isAct ? 'synced' : (c.status === 'redeemed' ? 'neutral' : 'neutral');
             return `

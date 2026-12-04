@@ -733,6 +733,7 @@ class AdminInviteConfigReq(BaseModel):
     invite_only_mode: Optional[bool] = None
     default_batch_name: Optional[str] = Field(None, max_length=64)
     min_daily_turns_for_streak: Optional[int] = Field(None, ge=1, le=20)
+    app_base_url: Optional[str] = Field(None, max_length=300)
     rules: Optional[List[AdminInviteRuleSchema]] = None
 
 
@@ -757,6 +758,7 @@ async def admin_invites_update_config(body: AdminInviteConfigReq, request: Reque
         invite_only_mode=body.invite_only_mode,
         default_batch_name=body.default_batch_name,
         min_daily_turns_for_streak=body.min_daily_turns_for_streak,
+        app_base_url=body.app_base_url,
         rules=rules_dicts,
     )
     _record_audit(

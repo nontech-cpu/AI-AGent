@@ -209,6 +209,7 @@ HELP_TEXT = (
     "• /subscriptions — View tracked subscriptions & expiring free-trials\n"
     "• /followups — View critical emails & proposals awaiting reply\n"
     "• /share_bubble <slug> & /join_bubble <code> — Collaborate on memory bubbles\n"
+    "• /invite & /streak — View your daily streak & generate friend invite links\n"
     "• Connect Google (Gmail, Calendar, Drive)\n"
     "• Link my email\n"
     "• Or send a voice note in your own language 🎙️"
@@ -2775,6 +2776,119 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         set_state(chat_id, None)
         await say(chat_id, HELP_TEXT)
         _log_slash_or_early_trace(chat_id, clean, "slash_help", HELP_TEXT, "/help")
+        return
+
+    # Selective Batch Invite Redemption (must work even while waitlisted)
+    if cmd_token == "/redeem" or clean_lower.startswith("/redeem "):
+        parts = clean.split(maxsplit=1)
+        if len(parts) < 2 or len(parts[1].strip()) < 5:
+            await say(chat_id, "Please enter a valid invite code. Example: `/redeem SAPTIC-8K4M1P`")
+            return
+        from services.invite_service import redeem_invite_code
+        ok, msg, _ = redeem_invite_code(chat_id, parts[1].strip())
+        if ok:
+            try:
+                bump_user_sync_version(chat_id, source="telegram_invite_redeem")
+            except Exception:
+                pass
+            await say(chat_id, f"🎉 **Welcome to SapticAI!** {msg}\nAb aap chat, reminders, aur AI memory use kar sakte hain!")
+        else:
+            await say(chat_id, f"⚠️ {msg}")
+        return
+
+    # Enforce Selective Batch Waitlist Gate on Telegram when INVITE_ONLY_MODE is active
+    from services.invite_service import is_user_batch_active, get_invite_system_config
+    _batch_ok, _batch_status = is_user_batch_active(chat_id)
+    if not _batch_ok:
+        _cfg_inv = get_invite_system_config()
+        if _batch_status == "revoked":
+            await say(chat_id, "⛔ Your account access was paused by an administrator. Contact support for reinstatement.")
+        else:
+            await say(
+                chat_id,
+                f"⏳ **Selective Batch Waitlist ({_cfg_inv.get('default_batch_name', 'Batch 1')})**\n\n"
+                f"SapticAI is currently rolling out in selective batches. Agar kisi dost ne aapko invite code diya hai toh type karein:\n"
+                f"`/redeem SAPTIC-XXXXXX`\n\n"
+                f"Ya Web App par login karke invite code daalein: {_cfg_inv.get('app_base_url')}"
+            )
+        return
+
+    # User Streak & Friend Invite Links (/invite, /invites, /streak, /revoke)
+    if cmd_token in {"/invite", "/invites", "/streak"} or clean_lower.startswith("/invite "):
+        from services.invite_service import get_user_invite_status, generate_invite_code
+        sub_arg = clean_lower[len(cmd_token):].strip() if len(clean_lower) > len(cmd_token) else ""
+        if sub_arg in {"new", "generate", "create", "link"}:
+            ok, msg, gdata = generate_invite_code(chat_id)
+            if ok and gdata:
+                try:
+                    bump_user_sync_version(chat_id, source="telegram_invite_generate")
+                except Exception:
+                    pass
+                await say(
+                    chat_id,
+                    f"🎟️ **Single-Use Invite Link Ready!**\n\n"
+                    f"Code: `{gdata['code']}`\n"
+                    f"Share Link (1 friend only): {gdata['share_url']}\n\n"
+                    f"Remaining invites: **{gdata['remaining_after']}**\n"
+                    f"*(Galti se galat insaan ko bhej diya? Cancel karne ke liye likhein `/revoke {gdata['code']}`)*"
+                )
+            else:
+                await say(chat_id, f"⚠️ {msg}")
+            return
+
+        st_inv = get_user_invite_status(chat_id)
+        active_codes = [c for c in st_inv.get("codes", []) if c.get("status") == "active"]
+        auto_gen = None
+        if cmd_token in {"/invite", "/invites"} and not active_codes and st_inv["invites_remaining"] > 0 and not st_inv["invites_frozen"]:
+            ok, _, gdata = generate_invite_code(chat_id)
+            if ok and gdata:
+                auto_gen = gdata
+                try:
+                    bump_user_sync_version(chat_id, source="telegram_invite_generate")
+                except Exception:
+                    pass
+                st_inv = get_user_invite_status(chat_id)
+                active_codes = [c for c in st_inv.get("codes", []) if c.get("status") == "active"]
+
+        today_tag = "Qualified ✅" if st_inv.get("today_qualified") else f"Need {st_inv.get('min_daily_turns_for_streak', 2)} meaningful turns today"
+        lines = [
+            "🔥 **Your SapticAI Streak & Invite Pass**",
+            f"• Streak: **{st_inv['streak_days']} days** ({today_tag})",
+            f"• Engagement Score: **{st_inv['engagement_score']} pts**",
+            f"• Invite Quota: **{st_inv['invites_remaining']} / {st_inv['total_invite_quota']} available** ({st_inv['redeemed_referrals']} friends joined)",
+        ]
+        if st_inv.get("next_tier"):
+            nt = st_inv["next_tier"]
+            lines.append(f"• Next Unlock: **{nt['tier_name']}** ({nt['min_streak_days']}d streak, {nt['min_engagement_score']} pts → {nt['grant_invites']} invites)")
+        if active_codes:
+            lines.append("\n🎟️ **Active Single-Use Share Links:**")
+            for ac in active_codes[:5]:
+                lines.append(f"• `{ac['code']}` → {ac['share_url']}")
+            lines.append("\nNaya link chahiye toh `/invite new` likhein, ya cancel karne ke liye `/revoke CODE`.")
+        elif auto_gen:
+            lines.append(f"\n🎟️ **Share Link:** {auto_gen['share_url']}")
+        elif st_inv["invites_remaining"] > 0:
+            lines.append("\nLink generate karne ke liye `/invite new` likhein.")
+        else:
+            lines.append("\nRozana meaningful chats karein — milestone poora hote hi invite links apne aap unlock ho jayenge!")
+        await say(chat_id, "\n".join(lines))
+        return
+
+    if cmd_token == "/revoke" or clean_lower.startswith("/revoke "):
+        parts = clean.split(maxsplit=1)
+        if len(parts) < 2 or len(parts[1].strip()) < 5:
+            await say(chat_id, "Kaunsa invite code revoke karna hai? Example: `/revoke SAPTIC-8K4M1P`")
+            return
+        from services.invite_service import revoke_invite_code
+        ok, msg = revoke_invite_code(chat_id, parts[1].strip())
+        if ok:
+            try:
+                bump_user_sync_version(chat_id, source="telegram_invite_revoke")
+            except Exception:
+                pass
+            await say(chat_id, f"✅ {msg}")
+        else:
+            await say(chat_id, f"⚠️ {msg}")
         return
 
     # User Memory Controls (Phase 2)

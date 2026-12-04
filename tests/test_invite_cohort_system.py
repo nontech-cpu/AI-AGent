@@ -70,7 +70,8 @@ def test_anti_spam_streak_and_progressive_tier_unlocks(monkeypatch):
     # Day 2 (2 days continuous) -> unlocks 5 invites!
     monkeypatch.setattr(timeutil, "now", lambda tz=IST: base_now + timedelta(days=1))
     invite_service.record_user_engagement(CID, user_text="Summarize my tasks for today please", actions_saved=0)
-    invite_service.record_user_engagement(CID, user_text="Move client sync to 4pm", actions_saved=1)
+    eng2 = invite_service.record_user_engagement(CID, user_text="Move client sync to 4pm", actions_saved=1)
+    assert eng2["newly_unlocked_invites"] == 5
     st2 = invite_service.get_user_invite_status(CID)
     assert st2["streak_days"] == 2
     assert st2["unlocked_invites"] == 5
@@ -220,3 +221,59 @@ def test_admin_dynamic_rules_waitlist_approval_and_freeze():
     gen_frozen = client.post("/api/v1/invites/generate", headers={"Authorization": f"Bearer {tok_wait}"})
     assert gen_frozen.status_code == 400
     assert "paused" in gen_frozen.json()["detail"].lower() or "frozen" in gen_frozen.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
+async def test_ai_manage_invites_tool_dynamic_base_url_and_telegram_commands(monkeypatch):
+    import main as main_mod
+    from agent.tools import execute_tool
+
+    OWNER = 930000401
+    FRIEND = 930000402
+    db.ensure_user(OWNER)
+    db.give_consent(OWNER)
+    invite_service.admin_user_invite_action(OWNER, "approve_batch", batch_name="Batch 1")
+    invite_service.admin_user_invite_action(OWNER, "grant_bonus_invites", bonus_invites=2)
+
+    db.ensure_user(FRIEND)
+    db.give_consent(FRIEND)
+
+    # Dynamic share URL override (zero hardcoding)
+    invite_service.update_invite_system_config(app_base_url="https://custom.saptic.ai/app")
+
+    # Natural-language AI tool: generate invite
+    t_gen = await execute_tool(OWNER, "manage_invites", {"action": "generate"})
+    assert t_gen["status"] == "success"
+    code1 = t_gen["code"]
+    assert t_gen["share_url"] == f"https://custom.saptic.ai/app?invite={code1}"
+    assert t_gen["invites_remaining"] == 1
+
+    # Capture Telegram bot replies
+    sent = []
+    async def fake_say(cid, msg):
+        sent.append((cid, msg))
+    monkeypatch.setattr(main_mod, "say", fake_say)
+
+    # Owner types /invite on Telegram -> displays existing share link & streak
+    await main_mod.handle_user_text(OWNER, "/invite")
+    assert any(code1 in m and "https://custom.saptic.ai/app?invite=" in m for cid, m in sent if cid == OWNER)
+
+    # Friend is waitlisted on Telegram and cannot chat until redeeming
+    sent.clear()
+    await main_mod.handle_user_text(FRIEND, "hello there")
+    assert any("Waitlist" in m and "/redeem" in m for cid, m in sent if cid == FRIEND)
+
+    # Friend redeems via Telegram /redeem
+    sent.clear()
+    await main_mod.handle_user_text(FRIEND, f"/redeem {code1}")
+    assert any("Welcome to SapticAI" in m for cid, m in sent if cid == FRIEND)
+    assert invite_service.is_user_batch_active(FRIEND)[0] is True
+
+    # Owner revokes another generated invite via /revoke and via AI tool
+    t_gen2 = await execute_tool(OWNER, "manage_invites", {"action": "generate"})
+    code2 = t_gen2["code"]
+    sent.clear()
+    await main_mod.handle_user_text(OWNER, f"/revoke {code2}")
+    assert any("revoked" in m.lower() for cid, m in sent if cid == OWNER)
+    t_stat = await execute_tool(OWNER, "manage_invites", {"action": "status"})
+    assert t_stat["invites_remaining"] == 1

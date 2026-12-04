@@ -14,6 +14,7 @@ import re
 import secrets
 import string
 import logging
+import threading
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Tuple
 
@@ -26,11 +27,31 @@ import core.timeutil as timeutil
 logger = logging.getLogger("saptic_invites")
 
 _INVITE_TABLES_READY = False
+_REDEEM_LOCKS_GUARD = threading.Lock()
+_REDEEM_LOCKS: Dict[str, threading.Lock] = {}
+
+
+def _get_code_lock(code: str) -> threading.Lock:
+    with _REDEEM_LOCKS_GUARD:
+        if len(_REDEEM_LOCKS) > 2000:
+            _REDEEM_LOCKS.clear()
+        lock = _REDEEM_LOCKS.get(code)
+        if lock is None:
+            lock = threading.Lock()
+            _REDEEM_LOCKS[code] = lock
+        return lock
 
 _TRIVIAL_SPAM_SET = {
     "hi", "hii", "hiii", "hey", "hello", "ok", "okay", "kk", "k", "yes", "no",
     "hmm", "hm", "lol", "nice", "good", "cool", "thanks", "thank you", "ty", "bye",
 }
+
+DEFAULT_PUBLIC_APP_URL = "https://nontech-cpu.github.io/AI-AGent/app-ui.html"
+
+
+def _default_app_base_url() -> str:
+    env_url = (os.getenv("PUBLIC_APP_URL") or "").strip().rstrip("/")
+    return env_url or DEFAULT_PUBLIC_APP_URL
 
 
 def _env_default_invite_only() -> bool:
@@ -58,8 +79,10 @@ def _ensure_invite_tables() -> None:
                         invite_only_mode BOOLEAN DEFAULT TRUE,
                         default_batch_name VARCHAR(64) DEFAULT 'Batch 1',
                         min_daily_turns_for_streak INTEGER DEFAULT 2,
+                        app_base_url TEXT,
                         updated_at TIMESTAMPTZ DEFAULT NOW()
                     );
+                    ALTER TABLE invite_system_config ADD COLUMN IF NOT EXISTS app_base_url TEXT;
 
                     CREATE TABLE IF NOT EXISTS invite_tier_rules (
                         id SERIAL PRIMARY KEY,
@@ -119,9 +142,14 @@ def _ensure_invite_tables() -> None:
                         invite_only_mode INTEGER DEFAULT 1,
                         default_batch_name TEXT DEFAULT 'Batch 1',
                         min_daily_turns_for_streak INTEGER DEFAULT 2,
+                        app_base_url TEXT,
                         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
                 """))
+                try:
+                    conn.execute(text("ALTER TABLE invite_system_config ADD COLUMN app_base_url TEXT;"))
+                except Exception:
+                    pass
                 conn.execute(text("""
                     CREATE TABLE IF NOT EXISTS invite_tier_rules (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -167,15 +195,20 @@ def _ensure_invite_tables() -> None:
                 """))
 
             # Seed initial system config row id=1 if absent
-            cfg_exists = conn.execute(text("SELECT id FROM invite_system_config WHERE id = 1")).first()
+            cfg_exists = conn.execute(text("SELECT id, app_base_url FROM invite_system_config WHERE id = 1")).mappings().first()
             if not cfg_exists:
                 init_mode = _env_default_invite_only()
                 conn.execute(
                     text("""
-                        INSERT INTO invite_system_config (id, invite_only_mode, default_batch_name, min_daily_turns_for_streak)
-                        VALUES (1, :iom, 'Batch 1', 2)
+                        INSERT INTO invite_system_config (id, invite_only_mode, default_batch_name, min_daily_turns_for_streak, app_base_url)
+                        VALUES (1, :iom, 'Batch 1', 2, :abu)
                     """),
-                    {"iom": (bool(init_mode) if is_pg else (1 if init_mode else 0))},
+                    {"iom": (bool(init_mode) if is_pg else (1 if init_mode else 0)), "abu": _default_app_base_url()},
+                )
+            elif not (cfg_exists["app_base_url"] or "").strip():
+                conn.execute(
+                    text("UPDATE invite_system_config SET app_base_url = :abu WHERE id = 1"),
+                    {"abu": _default_app_base_url()},
                 )
 
             # Seed default progressive tier rules if empty (Admin can edit live anytime)
@@ -203,7 +236,7 @@ def get_invite_system_config() -> Dict[str, Any]:
     _ensure_invite_tables()
     with db.engine.connect() as conn:
         cfg = conn.execute(
-            text("SELECT invite_only_mode, default_batch_name, min_daily_turns_for_streak, updated_at FROM invite_system_config WHERE id = 1")
+            text("SELECT invite_only_mode, default_batch_name, min_daily_turns_for_streak, app_base_url, updated_at FROM invite_system_config WHERE id = 1")
         ).mappings().first()
         rules = [
             {
@@ -224,18 +257,27 @@ def get_invite_system_config() -> Dict[str, Any]:
     iom = bool(cfg["invite_only_mode"]) if cfg else True
     if env_override is not None and env_override.strip():
         iom = env_override.strip().lower() in {"1", "true", "yes", "on"}
+    base_url = ((cfg["app_base_url"] if cfg else None) or _default_app_base_url()).strip().rstrip("/")
     return {
         "invite_only_mode": iom,
         "default_batch_name": (cfg["default_batch_name"] if cfg else "Batch 1") or "Batch 1",
         "min_daily_turns_for_streak": int(cfg["min_daily_turns_for_streak"] if cfg else 2) or 2,
+        "app_base_url": base_url,
         "rules": rules,
     }
+
+
+def build_invite_share_url(code: str, app_base_url: Optional[str] = None) -> str:
+    base = (app_base_url or get_invite_system_config().get("app_base_url") or _default_app_base_url()).strip().rstrip("/")
+    sep = "&" if "?" in base else "?"
+    return f"{base}{sep}invite={code}"
 
 
 def update_invite_system_config(
     invite_only_mode: Optional[bool] = None,
     default_batch_name: Optional[str] = None,
     min_daily_turns_for_streak: Optional[int] = None,
+    app_base_url: Optional[str] = None,
     rules: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     _ensure_invite_tables()
@@ -256,6 +298,13 @@ def update_invite_system_config(
                 text("UPDATE invite_system_config SET min_daily_turns_for_streak = :mt, updated_at = CURRENT_TIMESTAMP WHERE id = 1"),
                 {"mt": max(1, min(20, int(min_daily_turns_for_streak)))},
             )
+        if app_base_url is not None and app_base_url.strip():
+            clean_url = app_base_url.strip().rstrip("/")[:300]
+            if clean_url.startswith(("http://", "https://")):
+                conn.execute(
+                    text("UPDATE invite_system_config SET app_base_url = :abu, updated_at = CURRENT_TIMESTAMP WHERE id = 1"),
+                    {"abu": clean_url},
+                )
         if isinstance(rules, list) and len(rules) > 0:
             conn.execute(text("DELETE FROM invite_tier_rules"))
             for idx, r in enumerate(rules, start=1):
@@ -421,11 +470,16 @@ def record_user_engagement(
             last_q = today_iso
 
         # Evaluate dynamic admin rules from invite_tier_rules (never hardcoded!)
+        prev_unlocked = unlocked
+        newly_unlocked_tier_name = None
         for rule in cfg["rules"]:
             if not rule["is_active"]:
                 continue
             if cur_streak >= rule["min_streak_days"] and score >= rule["min_engagement_score"]:
-                unlocked = max(unlocked, rule["grant_invites"])
+                if rule["grant_invites"] > unlocked:
+                    unlocked = rule["grant_invites"]
+                    newly_unlocked_tier_name = rule["tier_name"]
+        newly_unlocked_delta = max(0, unlocked - prev_unlocked)
 
         conn.execute(
             text("""
@@ -461,6 +515,10 @@ def record_user_engagement(
         "current_streak_days": cur_streak,
         "engagement_score": score,
         "unlocked_invites": unlocked,
+        "prev_unlocked_invites": prev_unlocked,
+        "newly_unlocked_invites": newly_unlocked_delta,
+        "newly_unlocked_tier_name": newly_unlocked_tier_name,
+        "app_base_url": cfg["app_base_url"],
     }
 
 
@@ -526,6 +584,7 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
                     redeemed_referrals += 1
                 codes.append({
                     "code": r["code"],
+                    "share_url": build_invite_share_url(r["code"], cfg["app_base_url"]),
                     "status": c_status,
                     "uses_count": int(r["uses_count"] or 0),
                     "max_uses": int(r["max_uses"] or 1),
@@ -553,6 +612,7 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
         "raw_access_status": access_status,
         "cohort_batch": cohort_batch,
         "invite_only_mode": cfg["invite_only_mode"],
+        "app_base_url": cfg["app_base_url"],
         "min_daily_turns_for_streak": cfg["min_daily_turns_for_streak"],
         "streak_days": stats["current_streak_days"],
         "longest_streak_days": stats["longest_streak_days"],
@@ -618,7 +678,14 @@ def generate_invite_code(chat_id: int) -> Tuple[bool, str, Optional[Dict[str, An
             text("INSERT INTO invite_codes (code, owner_user_id, max_uses, uses_count, status) VALUES (:c, :u, 1, 0, 'active')"),
             {"c": code, "u": uid},
         )
-    return True, f"Invite {code} generated.", {"code": code, "status": "active", "remaining_after": max(0, total_quota - used - 1)}
+    share_url = build_invite_share_url(code)
+    return True, f"Invite {code} generated.", {
+        "code": code,
+        "share_url": share_url,
+        "status": "active",
+        "total_quota": total_quota,
+        "remaining_after": max(0, total_quota - used - 1),
+    }
 
 
 def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
@@ -640,55 +707,56 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
     cfg = get_invite_system_config()
     batch_name = cfg.get("default_batch_name") or "Batch 1"
 
-    with db.engine.begin() as conn:
-        if cur_status == "revoked":
-            return False, "This account's access was revoked by an administrator.", None
-        # Check if already invited by someone earlier
-        existing_u = conn.execute(
-            text("SELECT access_status, invited_by_user_id FROM users WHERE id = :u"),
-            {"u": uid},
-        ).mappings().first()
-        if existing_u and existing_u["access_status"] == "active" and existing_u["invited_by_user_id"] is not None:
-            return True, "Your account is already active!", {"access_status": "active", "already_active": True}
-
-        # Atomic Compare-And-Swap Update: guarantees only ONE caller succeeds even on simultaneous clicks
-        upd = conn.execute(
-            text("""
-                UPDATE invite_codes
-                SET uses_count = uses_count + 1,
-                    redeemed_by_user_id = :uid,
-                    status = CASE WHEN uses_count + 1 >= max_uses THEN 'redeemed' ELSE 'active' END,
-                    redeemed_at = CURRENT_TIMESTAMP
-                WHERE code = :code
-                  AND status = 'active'
-                  AND uses_count < max_uses
-                  AND owner_user_id != :uid
-                  AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
-            """),
-            {"uid": uid, "code": code},
-        )
-        if upd.rowcount != 1:
-            row = conn.execute(
-                text("SELECT owner_user_id, status, uses_count, max_uses FROM invite_codes WHERE code = :code"),
-                {"code": code},
+    with _get_code_lock(code):
+        with db.engine.begin() as conn:
+            if cur_status == "revoked":
+                return False, "This account's access was revoked by an administrator.", None
+            # Check if already invited by someone earlier
+            existing_u = conn.execute(
+                text("SELECT access_status, invited_by_user_id FROM users WHERE id = :u"),
+                {"u": uid},
             ).mappings().first()
-            if not row:
-                return False, "Invalid invite code.", None
-            if int(row["owner_user_id"]) == uid:
-                return False, "You cannot redeem your own invite code.", None
-            if row["status"] == "revoked":
-                return False, "This invite code was revoked by the sender.", None
-            return False, "This invite code has already been redeemed.", None
+            if existing_u and existing_u["access_status"] == "active" and existing_u["invited_by_user_id"] is not None:
+                return True, "Your account is already active!", {"access_status": "active", "already_active": True}
 
-        row_owner = conn.execute(
-            text("SELECT owner_user_id FROM invite_codes WHERE code = :code"),
-            {"code": code},
-        ).scalar()
+            # Atomic Compare-And-Swap Update: guarantees only ONE caller succeeds even on simultaneous clicks
+            upd = conn.execute(
+                text("""
+                    UPDATE invite_codes
+                    SET uses_count = uses_count + 1,
+                        redeemed_by_user_id = :uid,
+                        status = CASE WHEN uses_count + 1 >= max_uses THEN 'redeemed' ELSE 'active' END,
+                        redeemed_at = CURRENT_TIMESTAMP
+                    WHERE code = :code
+                      AND status = 'active'
+                      AND uses_count < max_uses
+                      AND owner_user_id != :uid
+                      AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP)
+                """),
+                {"uid": uid, "code": code},
+            )
+            if upd.rowcount != 1:
+                row = conn.execute(
+                    text("SELECT owner_user_id, status, uses_count, max_uses FROM invite_codes WHERE code = :code"),
+                    {"code": code},
+                ).mappings().first()
+                if not row:
+                    return False, "Invalid invite code.", None
+                if int(row["owner_user_id"]) == uid:
+                    return False, "You cannot redeem your own invite code.", None
+                if row["status"] == "revoked":
+                    return False, "This invite code was revoked by the sender.", None
+                return False, "This invite code has already been redeemed.", None
 
-        conn.execute(
-            text("UPDATE users SET access_status = 'active', cohort_batch = :bn, invited_by_user_id = :inv WHERE id = :u"),
-            {"bn": batch_name, "inv": row_owner, "u": uid},
-        )
+            row_owner = conn.execute(
+                text("SELECT owner_user_id FROM invite_codes WHERE code = :code"),
+                {"code": code},
+            ).scalar()
+
+            conn.execute(
+                text("UPDATE users SET access_status = 'active', cohort_batch = :bn, invited_by_user_id = :inv WHERE id = :u"),
+                {"bn": batch_name, "inv": row_owner, "u": uid},
+            )
 
     return True, f"Welcome to {batch_name}! Your invite has been activated.", {"access_status": "active", "cohort_batch": batch_name}
 
@@ -831,7 +899,15 @@ def admin_user_invite_action(
             if action == "grant_bonus_invites":
                 delta = int(bonus_invites)
                 conn.execute(
-                    text("UPDATE user_engagement_stats SET manual_invite_bonus = MAX(0, COALESCE(manual_invite_bonus, 0) + :d), updated_at = CURRENT_TIMESTAMP WHERE user_id = :u"),
+                    text("""
+                        UPDATE user_engagement_stats
+                        SET manual_invite_bonus = CASE
+                            WHEN COALESCE(manual_invite_bonus, 0) + :d < 0 THEN 0
+                            ELSE COALESCE(manual_invite_bonus, 0) + :d
+                        END,
+                        updated_at = CURRENT_TIMESTAMP
+                        WHERE user_id = :u
+                    """),
                     {"d": delta, "u": uid},
                 )
                 return True, f"Adjusted bonus invites by {delta:+d} for user {cid}."
