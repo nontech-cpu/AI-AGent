@@ -241,12 +241,20 @@ async def test_ai_manage_invites_tool_dynamic_base_url_and_telegram_commands(mon
     # Dynamic share URL override (zero hardcoding)
     invite_service.update_invite_system_config(app_base_url="https://custom.saptic.ai/app")
 
-    # Natural-language AI tool: generate invite
-    t_gen = await execute_tool(OWNER, "manage_invites", {"action": "generate"})
+    # Natural-language AI tool: generating/getting link MUST NOT drop invites_remaining until someone redeems!
+    t_gen = await execute_tool(OWNER, "manage_invites", {"action": "get_link"})
     assert t_gen["status"] == "success"
     code1 = t_gen["code"]
     assert t_gen["share_url"] == f"https://custom.saptic.ai/app?invite={code1}"
-    assert t_gen["invites_remaining"] == 1
+    assert t_gen["invites_remaining"] == 2
+    assert t_gen["redeemed_referrals"] == 0
+    assert t_gen["active_links_count"] == 1
+
+    # Asking again with get_link returns the SAME active link instead of minting duplicates
+    t_again = await execute_tool(OWNER, "manage_invites", {"action": "get_link"})
+    assert t_again["code"] == code1
+    assert t_again["reused_existing_link"] is True
+    assert t_again["invites_remaining"] == 2
 
     # Capture Telegram bot replies
     sent = []
@@ -263,20 +271,26 @@ async def test_ai_manage_invites_tool_dynamic_base_url_and_telegram_commands(mon
     await main_mod.handle_user_text(FRIEND, "hello there")
     assert any("Waitlist" in m and "/redeem" in m for cid, m in sent if cid == FRIEND)
 
-    # Friend redeems via Telegram /redeem
+    # Friend redeems via Telegram /redeem -> ONLY NOW does remaining quota drop from 2 to 1!
     sent.clear()
     await main_mod.handle_user_text(FRIEND, f"/redeem {code1}")
     assert any("Welcome to SapticAI" in m for cid, m in sent if cid == FRIEND)
     assert invite_service.is_user_batch_active(FRIEND)[0] is True
+    t_after_redeem = await execute_tool(OWNER, "manage_invites", {"action": "status"})
+    assert t_after_redeem["invites_remaining"] == 1
+    assert t_after_redeem["redeemed_referrals"] == 1
 
-    # Owner revokes another generated invite via /revoke and via AI tool
+    # Owner generates a fresh link and revokes it -> remaining still 1, link slot restored
     t_gen2 = await execute_tool(OWNER, "manage_invites", {"action": "generate"})
     code2 = t_gen2["code"]
+    assert code2 != code1
+    assert t_gen2["invites_remaining"] == 1
     sent.clear()
     await main_mod.handle_user_text(OWNER, f"/revoke {code2}")
     assert any("revoked" in m.lower() for cid, m in sent if cid == OWNER)
     t_stat = await execute_tool(OWNER, "manage_invites", {"action": "status"})
     assert t_stat["invites_remaining"] == 1
+    assert t_stat["links_can_generate"] == 1
 
 
 @pytest.mark.asyncio

@@ -2829,7 +2829,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
                     f"🎟️ **Single-Use Invite Link Ready!**\n\n"
                     f"Code: `{gdata['code']}`\n"
                     f"Share Link (1 friend only): {gdata['share_url']}\n\n"
-                    f"Remaining invites: **{gdata['remaining_after']}**\n"
+                    f"Invites remaining: **{gdata.get('invites_remaining', gdata['remaining_after'])} / {gdata.get('total_quota', gdata['remaining_after'])}** *(only reduces when a friend actually joins)*\n"
                     f"*(Galti se galat insaan ko bhej diya? Cancel karne ke liye likhein `/revoke {gdata['code']}`)*"
                 )
             else:

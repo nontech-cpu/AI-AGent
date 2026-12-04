@@ -819,6 +819,7 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
     }
     codes = []
     used_or_reserved = 0
+    active_links_count = 0
     redeemed_referrals = 0
 
     if uid:
@@ -862,9 +863,11 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
                 {"u": uid},
             ).mappings().all():
                 c_status = str(r["status"] or "active")
-                if c_status in ("active", "redeemed"):
+                if c_status == "active":
                     used_or_reserved += 1
-                if c_status == "redeemed":
+                    active_links_count += 1
+                elif c_status == "redeemed":
+                    used_or_reserved += 1
                     redeemed_referrals += 1
                 codes.append({
                     "code": r["code"],
@@ -877,7 +880,9 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
                 })
 
     total_quota = 0 if stats["invites_frozen"] else (stats["unlocked_invites"] + stats["manual_invite_bonus"])
-    remaining = max(0, total_quota - used_or_reserved)
+    # Industry rule: quota decreases ONLY when someone actually redeems a link!
+    remaining = max(0, total_quota - redeemed_referrals)
+    links_can_generate = max(0, total_quota - used_or_reserved)
 
     # Next milestone hint from live rules
     next_tier = None
@@ -908,6 +913,8 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
         "invites_frozen": stats["invites_frozen"],
         "total_invite_quota": total_quota,
         "invites_issued_or_used": used_or_reserved,
+        "active_links_count": active_links_count,
+        "links_can_generate": links_can_generate,
         "invites_remaining": remaining,
         "redeemed_referrals": redeemed_referrals,
         "next_tier": next_tier,
@@ -916,10 +923,12 @@ def get_user_invite_status(chat_id: int) -> Dict[str, Any]:
     }
 
 
-def generate_invite_code(chat_id: int) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+def generate_invite_code(chat_id: int, reuse_active: bool = False) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     """
-    Atomically generates a single-use cryptographic invite code if the user has remaining quota.
-    Prevents concurrent over-minting under an ACID transaction.
+    Atomically provides or generates a single-use cryptographic invite code.
+    - When `reuse_active=True`, returns an existing active unredeemed link first so repeated chat asks
+      never churn duplicate codes.
+    - Invite remaining count (`invites_remaining`) only deducts when a friend actually REDEEMS a link!
     """
     _ensure_invite_tables()
     cid = db.canonical_chat_id(chat_id)
@@ -953,12 +962,36 @@ def generate_invite_code(chat_id: int) -> Tuple[bool, str, Optional[Dict[str, An
             return False, "Invite generation is paused on this account by an administrator.", None
 
         total_quota = int(s_row["unlocked_invites"] or 0) + int(s_row["manual_invite_bonus"] or 0)
-        used = int(conn.execute(
-            text("SELECT COUNT(*) FROM invite_codes WHERE owner_user_id = :u AND status IN ('active', 'redeemed')"),
+        redeemed_cnt = int(conn.execute(
+            text("SELECT COUNT(*) FROM invite_codes WHERE owner_user_id = :u AND status = 'redeemed'"),
             {"u": uid},
         ).scalar() or 0)
-        if used >= total_quota:
-            return False, f"Invite quota reached ({used}/{total_quota}). Continue your daily streak to unlock more invites!", None
+        active_rows = conn.execute(
+            text("SELECT code FROM invite_codes WHERE owner_user_id = :u AND status = 'active' ORDER BY id DESC"),
+            {"u": uid},
+        ).mappings().all()
+        active_cnt = len(active_rows)
+        invites_remaining = max(0, total_quota - redeemed_cnt)
+
+        if reuse_active and active_cnt > 0 and invites_remaining > 0:
+            existing_code = active_rows[0]["code"]
+            return True, f"Existing invite {existing_code} ready.", {
+                "code": existing_code,
+                "share_url": build_invite_share_url(existing_code),
+                "status": "active",
+                "reused": True,
+                "total_quota": total_quota,
+                "invites_remaining": invites_remaining,
+                "remaining_after": invites_remaining,
+                "active_links_count": active_cnt,
+            }
+
+        if redeemed_cnt + active_cnt >= total_quota:
+            return (
+                False,
+                f"All {total_quota} invite slots already have active or redeemed links ({active_cnt} pending, {redeemed_cnt} redeemed). Share or revoke an active link.",
+                None,
+            )
 
         conn.execute(
             text("INSERT INTO invite_codes (code, owner_user_id, max_uses, uses_count, status) VALUES (:c, :u, 1, 0, 'active')"),
@@ -969,8 +1002,11 @@ def generate_invite_code(chat_id: int) -> Tuple[bool, str, Optional[Dict[str, An
         "code": code,
         "share_url": share_url,
         "status": "active",
+        "reused": False,
         "total_quota": total_quota,
-        "remaining_after": max(0, total_quota - used - 1),
+        "invites_remaining": invites_remaining,
+        "remaining_after": invites_remaining,
+        "active_links_count": active_cnt + 1,
     }
 
 
@@ -1039,6 +1075,23 @@ def redeem_invite_code(chat_id: int, raw_code: str) -> Tuple[bool, str, Optional
                 text("SELECT owner_user_id FROM invite_codes WHERE code = :code"),
                 {"code": code},
             ).scalar()
+
+            # Check owner's total quota; if owner has reached full redeemed capacity, expire remaining active unredeemed links
+            owner_stats = conn.execute(
+                text("SELECT COALESCE(unlocked_invites, 0) + COALESCE(manual_invite_bonus, 0) AS tq, invites_frozen FROM user_engagement_stats WHERE user_id = :ou"),
+                {"ou": row_owner},
+            ).mappings().first()
+            if owner_stats:
+                owner_tq = 0 if bool(owner_stats["invites_frozen"]) else int(owner_stats["tq"] or 0)
+                owner_red = int(conn.execute(
+                    text("SELECT COUNT(*) FROM invite_codes WHERE owner_user_id = :ou AND status = 'redeemed'"),
+                    {"ou": row_owner},
+                ).scalar() or 0)
+                if owner_red >= owner_tq:
+                    conn.execute(
+                        text("UPDATE invite_codes SET status = 'expired' WHERE owner_user_id = :ou AND status = 'active'"),
+                        {"ou": row_owner},
+                    )
 
             conn.execute(
                 text("UPDATE users SET access_status = 'active', cohort_batch = :bn, invited_by_user_id = :inv WHERE id = :u"),

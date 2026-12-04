@@ -1928,18 +1928,19 @@ TOOL_DEFINITIONS = [
         "function": {
             "name": "manage_invites",
             "description": (
-                "Check user's daily engagement streak, remaining invite quota, or generate/revoke/redeem single-use friend invite links. "
-                "Use action='generate' when the user asks for an invite link/code to share with a friend; "
-                "action='status' when checking streak progress, unlocked invites, or active invite links; "
-                "action='revoke' to cancel an unredeemed code; action='redeem' to activate an invite code."
+                "Check user's daily engagement streak, remaining invite quota, or return/generate/revoke/redeem single-use friend invite links. "
+                "IMPORTANT: Use action='get_link' by default whenever the user asks for their invite link/code — it reuses their active unredeemed link without minting duplicates or changing quota. "
+                "Use action='generate' ONLY when the user explicitly asks to create an additional/another separate invite link for a different friend. "
+                "Use action='status' to check streak & invites, 'revoke' to cancel an unredeemed code, 'redeem' to activate a code. "
+                "Note: invites_remaining only decreases when a friend actually REDEEMS a link, never merely from generating/viewing a link."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {
                         "type": "string",
-                        "enum": ["status", "generate", "revoke", "redeem"],
-                        "description": "Operation: 'status', 'generate', 'revoke', or 'redeem'."
+                        "enum": ["status", "get_link", "generate", "revoke", "redeem"],
+                        "description": "Operation: 'get_link' (default to share invite), 'generate' (explicitly create another new link), 'status', 'revoke', or 'redeem'."
                     },
                     "code": {
                         "type": ["string", "null"],
@@ -5938,31 +5939,39 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             )
             action = str(arguments.get("action") or "status").strip().lower()
             raw_code = str(arguments.get("code") or "").strip().upper()
-            if action == "generate":
-                ok, msg, gen_data = generate_invite_code(chat_id)
+            if action in ("generate", "get_link"):
+                reuse = (action == "get_link")
+                ok, msg, gen_data = generate_invite_code(chat_id, reuse_active=reuse)
                 st_now = get_user_invite_status(chat_id)
                 if ok and gen_data:
-                    try:
-                        db.bump_user_sync_version(chat_id, source="tool_invite_generate")
-                    except Exception:
-                        pass
+                    if not gen_data.get("reused"):
+                        try:
+                            db.bump_user_sync_version(chat_id, source="tool_invite_generate")
+                        except Exception:
+                            pass
                     return {
                         "status": "success",
-                        "action": "generate",
+                        "action": action,
                         "message": msg,
                         "code": gen_data["code"],
                         "share_url": gen_data["share_url"],
+                        "reused_existing_link": bool(gen_data.get("reused")),
                         "invites_remaining": st_now["invites_remaining"],
+                        "redeemed_referrals": st_now["redeemed_referrals"],
+                        "active_links_count": st_now.get("active_links_count", 1),
                         "total_invite_quota": st_now["total_invite_quota"],
                         "streak_days": st_now["streak_days"],
                         "engagement_score": st_now["engagement_score"],
                         "next_tier": st_now.get("next_tier"),
+                        "quota_note": "Remaining invites only decrease when a friend actually redeems a link.",
                     }
                 return {
                     "status": "quota_unavailable",
-                    "action": "generate",
+                    "action": action,
                     "message": msg,
                     "invites_remaining": st_now["invites_remaining"],
+                    "redeemed_referrals": st_now["redeemed_referrals"],
+                    "active_links_count": st_now.get("active_links_count", 0),
                     "total_invite_quota": st_now["total_invite_quota"],
                     "streak_days": st_now["streak_days"],
                     "engagement_score": st_now["engagement_score"],
