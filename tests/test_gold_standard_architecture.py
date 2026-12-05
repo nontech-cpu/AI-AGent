@@ -159,7 +159,7 @@ async def test_schedule_event_tool_syncs_both_channels_without_video_meeting():
         assert res["status"] == "success"
         assert res["synced_calendar"] is True
         assert res["synced_telegram"] is True
-        assert "Google Calendar aur Telegram dono par" in res["message"]
+        assert ("Google Calendar and Telegram" in res["message"] or "Google Calendar aur Telegram" in res["message"])
 
 
 # ==============================================================================

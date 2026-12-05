@@ -213,11 +213,24 @@ async def test_google_callback_routes_notification_to_originating_chat():
         assert res.status_code == 200
         assert "Google connected successfully" in res.text
 
-        # Verify that Telegram message was sent to delivery_chat
+        # Verify that Telegram message was sent to delivery_chat (English when language is English/default)
         assert len(captured_tg_posts) >= 1
         tg_post = captured_tg_posts[0]
         assert tg_post["json"]["chat_id"] == delivery_chat
-        assert "Google account successfully connect ho gaya" in tg_post["json"]["text"]
+        assert "Google account connected successfully!" in tg_post["json"]["text"]
+        assert "ho gaya" not in tg_post["json"]["text"].lower()
+
+        # Verify Hinglish preference also still renders localized Hinglish cleanly
+        captured_tg_posts.clear()
+        import db
+        db.ensure_user(canonical_chat)
+        db.set_user_language(canonical_chat, "hinglish")
+        state_hi = google_auth.create_state(delivery_chat, source="tg")
+        res_hi = client.get(f"/google/callback?code=mock_code_123&state={state_hi}")
+        assert res_hi.status_code == 200
+        assert len(captured_tg_posts) >= 1
+        assert "Google account successfully connect ho gaya" in captured_tg_posts[0]["json"]["text"]
+        db.set_user_language(canonical_chat, "english")
 
 
 def test_encrypt_token_production_fallback_when_aes_secret_key_missing(monkeypatch):

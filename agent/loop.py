@@ -297,12 +297,22 @@ async def _run_agent_turn_impl(
     # 1. Direct API Token Pasting Fast-Path (Notion / GitHub)
     if (trimmed_text.startswith("secret_") or trimmed_text.startswith("ntn_")) and len(trimmed_text) > 15:
         import integrations
+        from core.i18n import resolve_user_lang, pick_lang_text
+        _fp_lang = resolve_user_lang(chat_id, default="english")
         is_valid, ws_name = await integrations.validate_notion_token(trimmed_text)
         if is_valid:
             db.save_user_integration(chat_id, "notion", trimmed_text, json.dumps({"workspace_name": ws_name}))
-            reply_msg = f"✅ **Notion Workspace successfully connect ho gaya!** 📝\nWorkspace: **{ws_name}**\n\nAb aap mujhe summaries ya meeting notes Notion mein save karne ko bol sakte hain!"
+            reply_msg = pick_lang_text(
+                _fp_lang,
+                english=f"✅ **Notion Workspace connected successfully!** 📝\nWorkspace: **{ws_name}**\n\nYou can now ask me to save summaries or meeting notes to Notion!",
+                hinglish=f"✅ **Notion Workspace successfully connect ho gaya!** 📝\nWorkspace: **{ws_name}**\n\nAb aap mujhe summaries ya meeting notes Notion mein save karne ko bol sakte hain!",
+            )
         else:
-            reply_msg = f"⚠️ Notion token validation failed: {ws_name}. Kripya check karein ki token sahi hai."
+            reply_msg = pick_lang_text(
+                _fp_lang,
+                english=f"⚠️ Notion token validation failed: {ws_name}. Please check your token and try again.",
+                hinglish=f"⚠️ Notion token validation failed: {ws_name}. Kripya check karein ki token sahi hai.",
+            )
         prefix = "secret_" if trimmed_text.startswith("secret_") else "ntn_"
         redacted_token = f"{prefix}[REDACTED]"
         db.log_chat_message(chat_id, "user", redacted_token, channel=channel)
@@ -335,10 +345,16 @@ async def _run_agent_turn_impl(
 
     if (trimmed_text.startswith("ghp_") or trimmed_text.startswith("github_pat_")) and len(trimmed_text) > 20:
         import integrations
+        from core.i18n import resolve_user_lang, pick_lang_text
+        _fp_lang = resolve_user_lang(chat_id, default="english")
         is_valid, gh_user = await integrations.validate_github_token(trimmed_text)
         if is_valid:
             db.save_user_integration(chat_id, "github", trimmed_text, json.dumps({"username": gh_user}))
-            reply_msg = f"✅ **GitHub successfully connect ho gaya!** 🐙\nAccount: **@{gh_user}**\n\nAapke repositories aur code access ab live hain."
+            reply_msg = pick_lang_text(
+                _fp_lang,
+                english=f"✅ **GitHub connected successfully!** 🐙\nAccount: **@{gh_user}**\n\nYour repositories and code access are now live.",
+                hinglish=f"✅ **GitHub successfully connect ho gaya!** 🐙\nAccount: **@{gh_user}**\n\nAapke repositories aur code access ab live hain.",
+            )
         else:
             reply_msg = f"⚠️ GitHub token validation failed: {gh_user}."
         prefix = "ghp_" if trimmed_text.startswith("ghp_") else "github_pat_"
@@ -694,10 +710,14 @@ async def _run_agent_turn_impl(
         and not active_pending
         and "@" not in (user_text or "")
     )
+    from agent.tools import narrow_tools_for_turn, detect_multitask_profile
+    _mt_profile = detect_multitask_profile(user_text, context_text=context_hint_seed)
+    _expected_task_count = _mt_profile["expected_tasks"]
+    _is_multitask_turn = _mt_profile["is_multitask"]
+
     if _is_pure_ack_turn:
         effective_tools = []
     else:
-        from agent.tools import narrow_tools_for_turn
         _routed_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
         effective_tools = narrow_tools_for_turn(_routed_tools, user_text, context_text=context_hint_seed)
 
@@ -883,8 +903,13 @@ async def _run_agent_turn_impl(
             _has_followup_write_intent = any(
                 w in _u_low for w in ("schedule", "meeting", "calendar", "email", "mail", "send", "remind", "book", "set ", "create ", "add ", "bhejo", "laga")
             )
+            _executed_unique = len(set(tool_calls_executed))
+            _pending_more_tasks = bool(_is_multitask_turn and _executed_unique < _expected_task_count and iteration < 2)
             is_terminal_synthesis = (
-                iteration >= 1 and bool(tool_calls_executed) and (
+                iteration >= 1
+                and bool(tool_calls_executed)
+                and not _pending_more_tasks
+                and (
                     tool_calls_executed[-1] in _TERMINAL_TOOLS
                     or (tool_calls_executed[-1] == "get_contact" and not _has_followup_write_intent)
                 )
@@ -895,7 +920,7 @@ async def _run_agent_turn_impl(
                 "summary", "summarize", "code", "script", "python", "write ", "draft ",
                 "compare", "difference", "breakdown", "report", "emails", "github", "notion",
                 "history", "show me", "batao",
-            )) or len(user_text or "") > 140
+            )) or len(user_text or "") > 140 or _is_multitask_turn or len(tool_results_list) >= 2
             if _is_pure_ack_turn:
                 turn_max_tokens = 180
             elif _wants_detail or (iteration >= 1 and bool(tool_calls_executed) and tool_calls_executed[-1] in {
@@ -946,10 +971,15 @@ async def _run_agent_turn_impl(
                     if clarify_only_mode
                     else ""
                 )
+                _multi_note = (
+                    " Cover EVERY verified tool result below clearly without omitting any requested task."
+                    if (len(tool_results_list) > 1 or _is_multitask_turn)
+                    else ""
+                )
                 _lean_sys = (
                     f"You are SapticAI personal assistant for {_user_display_name}. Today: {_today_disp_str}. Tone: {_pref_tone}. "
                     f"{_lang_rule}\n"
-                    f"Synthesize a clear, crisp reply strictly from the verified tool output below. "
+                    f"Synthesize a clear, crisp reply strictly from the verified tool output below.{_multi_note} "
                     f"NEVER invent URLs, places, contacts, dates/times, numbers, or claim unexecuted actions.{_clarify_note}"
                 )
                 _tiny_hist = sanitized_history[-2:] if sanitized_history else []
@@ -1028,6 +1058,8 @@ async def _run_agent_turn_impl(
 
             # Execute every tool call emitted
             abort_iteration = False
+            _deferred_fast_reply = ""
+            _deferred_fast_tools: set = set()
             for tc in tool_calls:
                 call_id = tc.get("id") or f"call_{int(time.time())}_{iteration}"
                 fn_obj = tc.get("function", tc)
@@ -1101,6 +1133,7 @@ async def _run_agent_turn_impl(
                                     "delivery_chat_id": delivery_chat_id,
                                     "originating_chat_id": delivery_chat_id,
                                     "channel": channel,
+                                    "user_lang": user_pref_lang,
                                 },
                             ),
                             timeout=tool_timeout,
@@ -1217,29 +1250,54 @@ async def _run_agent_turn_impl(
                 except Exception as ctx_err:
                     print("Active context update error:", repr(ctx_err))
 
+                # Sanitize and compact untrusted tool content for synthesis / trace
+                raw_json = compact_tool_result_for_llm(tool_result, max_chars=2200)
+                clean_json = sanitize_untrusted_content(raw_json)
+
                 # Code Interpreter File Delivery Fast-Completion
                 if fn_name == "execute_python_code" and tool_result.get("files_sent"):
                     files_str = ", ".join(tool_result["files_sent"])
                     from core.i18n import get_i18n_string
-                    final_reply = get_i18n_string("file_delivered", user_pref_lang, filename=files_str)
-                    break
+                    _py_reply = get_i18n_string("file_delivered", user_pref_lang, filename=files_str)
+                    token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                    messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                    if len(tool_calls) == 1:
+                        final_reply = _py_reply
+                        break
+                    _deferred_fast_reply = _py_reply
+                    _deferred_fast_tools.add(fn_name)
+                    continue
 
                 # Dynamic UPI QR Code Delivery Fast-Completion (Zero Redundant Messages)
                 if fn_name == "generate_payment_qr" and tool_result.get("qr_image_delivered"):
+                    from core.i18n import pick_lang_text
                     payer_notified = tool_result.get("payer_notified")
                     sched = tool_result.get("scheduled_for")
                     payer_disp = tool_result.get("payer_display") or "payer"
                     if sched:
-                        final_reply = f"Payment request scheduled for {sched}. {payer_disp} ko automatically send ho jayega."
+                        _qr_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Payment request scheduled for {sched}. It will be sent automatically to {payer_disp}.",
+                            hinglish=f"Payment request scheduled for {sched}. {payer_disp} ko automatically send ho jayega.",
+                        )
                     elif payer_notified:
-                        final_reply = f"Payment request and QR code have also been sent directly to {payer_disp}."
+                        _qr_reply = f"Payment request and QR code have also been sent directly to {payer_disp}."
                     else:
-                        final_reply = ""
-                    break
+                        _qr_reply = ""
+                    token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                    messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                    if len(tool_calls) == 1:
+                        final_reply = _qr_reply
+                        break
+                    _deferred_fast_reply = _qr_reply
+                    _deferred_fast_tools.add(fn_name)
+                    continue
 
                 # Two-phase confirmation interception
                 if tool_result.get("status") == "needs_confirmation":
                     act = tool_result.get("action", "")
+                    from core.i18n import get_i18n_string, resolve_user_lang, pick_lang_text
+                    _conf_lang = resolve_user_lang(chat_id, default=user_pref_lang or "english")
 
                     if act in ("send_email", "email"):
                         payload = {
@@ -1257,8 +1315,15 @@ async def _run_agent_turn_impl(
                             from core.email_verifier import verify_email
                             val_to = await verify_email(payload["to"])
                             if not val_to.is_valid:
-                                final_reply = f"Cannot send email: {val_to.error_message}"
-                                break
+                                _em_err = f"Cannot send email: {val_to.error_message}"
+                                token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                                messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                                if len(tool_calls) == 1:
+                                    final_reply = _em_err
+                                    break
+                                _deferred_fast_reply = _em_err
+                                _deferred_fast_tools.add(fn_name)
+                                continue
                             import google_services
                             try:
                                 msg_id = await google_services.send_email(
@@ -1267,30 +1332,47 @@ async def _run_agent_turn_impl(
                                     subject=payload["subject"],
                                     body=payload["body"]
                                 )
-                                final_reply = f"Email successfully sent to {payload['to']} (Subject: {payload['subject']})."
-                                break
+                                _em_ok = f"Email successfully sent to {payload['to']} (Subject: {payload['subject']})."
+                                token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                                messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                                if len(tool_calls) == 1:
+                                    final_reply = _em_ok
+                                    break
+                                _deferred_fast_reply = _em_ok
+                                _deferred_fast_tools.add(fn_name)
+                                continue
                             except Exception as em_err:
-                                final_reply = f"Failed to send email to {payload['to']}: {em_err}"
-                                break
+                                _em_fail = f"Failed to send email to {payload['to']}: {em_err}"
+                                token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                                messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                                if len(tool_calls) == 1:
+                                    final_reply = _em_fail
+                                    break
+                                _deferred_fast_reply = _em_fail
+                                _deferred_fast_tools.add(fn_name)
+                                continue
                         pending_action = payload
                         save_pending_action(chat_id, "send_email", payload)
                         from main import PENDING_GOOGLE_ACTIONS
                         PENDING_GOOGLE_ACTIONS[chat_id] = payload
-                        from core.i18n import get_i18n_string
-                        user_lang = db.get_user_language(chat_id)
-                        final_reply = get_i18n_string(
+                        _conf_msg = get_i18n_string(
                             "confirm_send_email",
-                            lang=user_lang,
+                            lang=_conf_lang,
                             to=payload["to"],
                             subject=payload["subject"],
                             body=payload["body"]
                         )
                         if tool_result.get("suggested_email"):
-                            final_reply = f"⚠️ **Possible typo detected**: Did you mean **{tool_result['suggested_email']}** instead of **{payload['to']}**?\n\n{final_reply}"
-                        comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                        if comp_receipts:
-                            final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
-                        break
+                            _conf_msg = f"⚠️ **Possible typo detected**: Did you mean **{tool_result['suggested_email']}** instead of **{payload['to']}**?\n\n{_conf_msg}"
+                        token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                        messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                        if len(tool_calls) == 1:
+                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
+                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
+                            break
+                        _deferred_fast_reply = _conf_msg
+                        _deferred_fast_tools.add(fn_name)
+                        continue
 
                     elif act in ("upload_file", "drive_file", "upload_to_drive"):
                         payload = {
@@ -1306,18 +1388,21 @@ async def _run_agent_turn_impl(
                         save_pending_action(chat_id, "upload_file", payload)
                         from main import PENDING_GOOGLE_ACTIONS
                         PENDING_GOOGLE_ACTIONS[chat_id] = payload
-                        from core.i18n import get_i18n_string
-                        user_lang = db.get_user_language(chat_id)
-                        final_reply = get_i18n_string(
+                        _conf_msg = get_i18n_string(
                             "confirm_upload_file",
-                            lang=user_lang,
+                            lang=_conf_lang,
                             filename=payload["filename"],
                             content_snippet=payload["content"][:150]
                         )
-                        comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                        if comp_receipts:
-                            final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
-                        break
+                        token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                        messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                        if len(tool_calls) == 1:
+                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
+                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
+                            break
+                        _deferred_fast_reply = _conf_msg
+                        _deferred_fast_tools.add(fn_name)
+                        continue
 
                     elif act in ("delete_meeting",):
                         payload = {
@@ -1331,17 +1416,20 @@ async def _run_agent_turn_impl(
                         save_pending_action(chat_id, "delete_meeting", payload)
                         from main import PENDING_GOOGLE_ACTIONS
                         PENDING_GOOGLE_ACTIONS[chat_id] = payload
-                        from core.i18n import get_i18n_string
-                        user_lang = db.get_user_language(chat_id)
-                        final_reply = get_i18n_string(
+                        _conf_msg = get_i18n_string(
                             "confirm_delete_meeting",
-                            lang=user_lang,
+                            lang=_conf_lang,
                             title=payload.get("title", "Meeting")
                         )
-                        comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                        if comp_receipts:
-                            final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
-                        break
+                        token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                        messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                        if len(tool_calls) == 1:
+                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
+                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
+                            break
+                        _deferred_fast_reply = _conf_msg
+                        _deferred_fast_tools.add(fn_name)
+                        continue
 
                     elif act in ("delete_reminder", "reminder_delete"):
                         target_ids = tool_result.get("target_ids") or tool_result.get("facts", {}).get("target_ids", [])
@@ -1356,17 +1444,20 @@ async def _run_agent_turn_impl(
                         pending_action = payload
                         save_pending_action(chat_id, "delete_reminder", payload)
                         items_str = "\n".join([f"• `[ID {it.get('id')}]` {it.get('title')} ({it.get('due_date')} {it.get('due_time')})" for it in items])
-                        from core.i18n import get_i18n_string
-                        user_lang = db.get_user_language(chat_id)
-                        final_reply = get_i18n_string(
+                        _conf_msg = get_i18n_string(
                             "confirm_delete_reminder",
-                            lang=user_lang,
+                            lang=_conf_lang,
                             items_str=items_str
                         )
-                        comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                        if comp_receipts:
-                            final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
-                        break
+                        token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                        messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                        if len(tool_calls) == 1:
+                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
+                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
+                            break
+                        _deferred_fast_reply = _conf_msg
+                        _deferred_fast_tools.add(fn_name)
+                        continue
 
                     else:
                         payload = {
@@ -1388,7 +1479,12 @@ async def _run_agent_turn_impl(
                         # Format human confirmation dialogue
                         conflicts_msg = ""
                         if tool_result.get("conflicts"):
-                            conflicts_msg = "⚠️ **Time Conflict Warning:** Is samay par already schedule booked hai:\n" + "\n".join([f"• {c}" for c in tool_result["conflicts"]]) + "\n\n"
+                            _cw_hdr = pick_lang_text(
+                                _conf_lang,
+                                english="⚠️ **Time Conflict Warning:** You already have overlapping schedule items:\n",
+                                hinglish="⚠️ **Time Conflict Warning:** Is samay par already schedule booked hai:\n",
+                            )
+                            conflicts_msg = _cw_hdr + "\n".join([f"• {c}" for c in tool_result["conflicts"]]) + "\n\n"
                         if tool_result.get("commitments"):
                             conflicts_msg += "📌 **Existing Commitments:** " + ", ".join(tool_result["commitments"]) + "\n\n"
 
@@ -1408,12 +1504,10 @@ async def _run_agent_turn_impl(
                             except Exception:
                                 pass
 
-                        from core.i18n import get_i18n_string
-                        user_lang = db.get_user_language(chat_id)
                         tmpl_key = "confirm_meeting" if is_video else "confirm_calendar_event"
                         conf_dialogue = get_i18n_string(
                             tmpl_key,
-                            lang=user_lang,
+                            lang=_conf_lang,
                             title=tool_result.get('title', 'Meeting'),
                             date_weekday=date_weekday,
                             time=time_str,
@@ -1422,21 +1516,72 @@ async def _run_agent_turn_impl(
                             calendar_name=tool_result.get('calendar_name', 'Primary Google Calendar') or 'Primary Google Calendar',
                             attendees=', '.join(tool_result.get('attendees', [])) if tool_result.get('attendees') else 'None'
                         )
-                        final_reply = f"{conflicts_msg}{conf_dialogue}"
-                        comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                        if comp_receipts:
-                            final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
-                        break
+                        _conf_msg = f"{conflicts_msg}{conf_dialogue}"
+                        token_tracker.tool_result_tokens += estimate_tokens(clean_json)
+                        messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
+                        if len(tool_calls) == 1:
+                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
+                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
+                            break
+                        _deferred_fast_reply = _conf_msg
+                        _deferred_fast_tools.add(fn_name)
+                        continue
 
-                # Sanitize and compact untrusted tool content before appending to synthesis context
-                raw_json = compact_tool_result_for_llm(tool_result, max_chars=2200)
-                clean_json = sanitize_untrusted_content(raw_json)
                 token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call_id,
                     "content": clean_json
                 })
+
+            # Combine multi-tool companion read results when a confirmation/file-delivery fired inside a parallel batch
+            if _deferred_fast_reply and not final_reply:
+                _comp_write_receipts = format_companion_tool_receipts([
+                    tr for tr in tool_results_list
+                    if isinstance(tr, dict) and (tr.get("tool_name") or tr.get("action") or "") not in _deferred_fast_tools
+                ])
+                _receipt_handled = {"save_contact", "create_reminder", "update_reminder", "delete_reminder"}
+                _companion_reads = [
+                    tr for tr in tool_results_list
+                    if isinstance(tr, dict)
+                    and tr.get("status") not in ("needs_confirmation", "confirmation_required")
+                    and (tr.get("tool_name") or tr.get("action") or "") not in _deferred_fast_tools
+                    and (tr.get("tool_name") or tr.get("action") or "") not in _receipt_handled
+                ]
+                _reads_summary = ""
+                if _companion_reads:
+                    try:
+                        _comp_sys = (
+                            f"You are SapticAI for {_user_display_name}. Language: {user_pref_lang.upper() if has_explicit_lang_lock else user_pref_lang}. "
+                            f"Summarize ONLY the verified companion tool results cleanly below (ignore the pending confirmation item, which will be appended separately)."
+                        )
+                        _comp_payload = [
+                            {"role": "system", "content": _comp_sys},
+                            {"role": "user", "content": user_text},
+                            {"role": "system", "content": f"Companion verified tool results:\n{safe_json_dumps(_companion_reads, ensure_ascii=False)[:2400]}"},
+                        ]
+                        _comp_resp = await llm_provider.chat(
+                            messages=_comp_payload,
+                            temperature=0.3,
+                            timeout=4.5,
+                            max_tokens=450,
+                            tier="fast",
+                            stage="synthesis",
+                        )
+                        if _comp_resp and getattr(_comp_resp, "text", None):
+                            _reads_summary = _comp_resp.text.strip()
+                        if _comp_resp and getattr(_comp_resp, "usage", None):
+                            trace_llm_calls += 1
+                            trace_prompt_tokens += int(_comp_resp.usage.get("prompt_tokens", 0) or 0)
+                            trace_completion_tokens += int(_comp_resp.usage.get("completion_tokens", 0) or 0)
+                            total_tokens += int(_comp_resp.usage.get("total_tokens", 0) or 0)
+                    except Exception:
+                        _reads_summary = "\n".join(
+                            str(tr.get("message") or tr.get("summary") or "").strip()
+                            for tr in _companion_reads if tr.get("message") or tr.get("summary")
+                        )
+                _parts = [p for p in (_reads_summary, _comp_write_receipts, _deferred_fast_reply) if p]
+                final_reply = "\n\n".join(_parts).strip()
 
             # Deterministic Zero-Waste Direct Return for single OAuth connect/status result
             # (guarantees exact OAuth URL verbatim + eliminates redundant Call 2 & Verifier tokens)
@@ -1482,102 +1627,110 @@ async def _run_agent_turn_impl(
             if pending_action or final_reply:
                 break
 
-    if not final_reply:
-        if tool_results_list:
-            last_res = tool_results_list[-1]
-            if isinstance(last_res, dict) and "emails" in last_res:
-                emails = last_res.get("emails", [])
+    if not final_reply and tool_results_list:
+        from core.i18n import pick_lang_text
+        def _format_fallback_result(res_item: Any) -> str:
+            if not isinstance(res_item, dict):
+                return ""
+            if "emails" in res_item:
+                emails = res_item.get("emails", [])
                 if emails:
-                    lines = [f"📧 **Aapke inbox me {len(emails)} emails mili hain:**\n"]
+                    hdr = pick_lang_text(user_pref_lang, english=f"📧 **Found {len(emails)} email(s) in your inbox:**\n", hinglish=f"📧 **Aapke inbox me {len(emails)} emails mili hain:**\n")
+                    lines = [hdr]
                     for em in emails[:5]:
                         subj = em.get("subject", "No Subject")
                         sender = em.get("sender") or em.get("from") or "Unknown"
                         details = em.get("details") or {}
-                        pnr = details.get("pnr")
-                        route = details.get("route")
-                        dt = details.get("datetime_str")
-                        carrier = details.get("carrier")
-                        
                         ticket_info = []
-                        if carrier:
-                            ticket_info.append(f"Carrier: {carrier}")
-                        if pnr:
-                            ticket_info.append(f"PNR: {pnr}")
-                        if route:
-                            ticket_info.append(f"Route: {route}")
-                        if dt:
-                            ticket_info.append(f"Date: {dt}")
-                            
+                        if details.get("carrier"):
+                            ticket_info.append(f"Carrier: {details['carrier']}")
+                        if details.get("pnr"):
+                            ticket_info.append(f"PNR: {details['pnr']}")
+                        if details.get("route"):
+                            ticket_info.append(f"Route: {details['route']}")
+                        if details.get("datetime_str"):
+                            ticket_info.append(f"Date: {details['datetime_str']}")
                         if ticket_info:
                             lines.append(f"• **{subj}** (From: {sender})\n  👉 {' | '.join(ticket_info)}")
                         else:
                             snippet = (em.get("body_snippet") or "")[:120].replace("\n", " ").strip()
-                            if snippet:
-                                lines.append(f"• **{subj}** (From: {sender})\n  _{snippet}_")
-                            else:
-                                lines.append(f"• **{subj}** (From: {sender})")
-                    final_reply = "\n".join(lines)
-                else:
-                    final_reply = "Aapke connected inbox me koi email nahi mili."
-            elif isinstance(last_res, dict) and last_res.get("status") == "success" and last_res.get("message") and not ("in connected mailbox" in str(last_res.get("message"))):
-                raw_m = str(last_res.get("message", ""))
-                # Strict safeguard: Never leak raw search engine / crawler dump text to Telegram chat
-                if "live web search result" in raw_m.lower() or "webpage content from" in raw_m.lower() or "places in " in raw_m.lower() or "results" in last_res:
-                    clean_items = []
-                    for res_item in last_res.get("results", [])[:3]:
-                        t_title = res_item.get("title") or ""
-                        t_snip = res_item.get("snippet") or ""
-                        if t_title and t_snip:
-                            clean_items.append(f"• **{t_title}**: {t_snip}")
+                            lines.append(f"• **{subj}** (From: {sender})\n  _{snippet}_" if snippet else f"• **{subj}** (From: {sender})")
+                    return "\n".join(lines)
+                return pick_lang_text(user_pref_lang, english="No matching emails found in your connected inbox.", hinglish="Aapke connected inbox me koi email nahi mili.")
+            if res_item.get("status") == "success" and res_item.get("message") and "in connected mailbox" not in str(res_item.get("message")):
+                raw_m = str(res_item.get("message", ""))
+                if any(k in raw_m.lower() for k in ("live web search result", "webpage content from", "places in ")) or "results" in res_item:
+                    clean_items = [
+                        f"• **{ri.get('title')}**: {ri.get('snippet')}"
+                        for ri in res_item.get("results", [])[:3] if ri.get("title") and ri.get("snippet")
+                    ]
                     if clean_items:
-                        final_reply = "\n".join(clean_items)
-                    else:
-                        final_reply = last_res.get("message") or "Maine check kiya, par iski specific jaankari nahi mili."
-                else:
-                    final_reply = last_res["message"]
-            elif isinstance(last_res, dict) and ("github" in last_res or "notion" in last_res or "google" in last_res):
+                        return "\n".join(clean_items)
+                    return res_item.get("message") or pick_lang_text(user_pref_lang, english="I checked, but no specific details were found.", hinglish="Maine check kiya, par iski specific jaankari nahi mili.")
+                return res_item["message"]
+            if "github" in res_item or "notion" in res_item or "google" in res_item:
                 lines = []
-                if "github" in last_res:
-                    gh = last_res["github"]
+                if "github" in res_item:
+                    gh = res_item["github"]
                     u = f" (@{gh['username']})" if gh.get("username") else ""
                     lines.append(f"• GitHub: {'✅ Connected' + u if gh.get('connected') else '❌ Not connected'}")
-                if "notion" in last_res:
-                    nt = last_res["notion"]
+                if "notion" in res_item:
+                    nt = res_item["notion"]
                     ws = f" ({nt['workspace']})" if nt.get("workspace") else ""
                     lines.append(f"• Notion: {'✅ Connected' + ws if nt.get('connected') else '❌ Not connected'}")
-                if "google" in last_res:
-                    gg = last_res["google"]
+                if "google" in res_item:
+                    gg = res_item["google"]
                     em = f" ({gg['email']})" if gg.get("email") else ""
                     lines.append(f"• Google: {'✅ Connected' + em if gg.get('connected') else '❌ Not connected'}")
-                final_reply = "🔌 **Aapke Accounts Status:**\n" + "\n".join(lines)
-            elif isinstance(last_res, dict) and "commitment" in last_res:
-                c_name = last_res.get("contact", "Contact")
-                final_reply = f"{c_name} ke liye note/commitment save kar liya gaya hai: '{last_res.get('commitment')}'."
-            elif isinstance(last_res, dict) and last_res.get("found") and last_res.get("phone"):
-                final_reply = f"{last_res.get('name', 'Contact')} ka phone number **{last_res.get('phone')}** hai."
-            elif isinstance(last_res, dict) and last_res.get("found") and last_res.get("email"):
-                final_reply = f"{last_res.get('name', 'Contact')} ka email **{last_res.get('email')}** hai."
-            elif isinstance(last_res, dict) and last_res.get("status") == "success" and last_res.get("title"):
-                t_name = last_res.get("title", "Item")
-                t_time = last_res.get("due_time") or ""
-                t_date = last_res.get("due_date") or ""
+                hdr = pick_lang_text(user_pref_lang, english="🔌 **Your Accounts Status:**\n", hinglish="🔌 **Aapke Accounts Status:**\n")
+                return hdr + "\n".join(lines)
+            if "commitment" in res_item:
+                c_name = res_item.get("contact", "Contact")
+                return pick_lang_text(
+                    user_pref_lang,
+                    english=f"Saved note/commitment for {c_name}: '{res_item.get('commitment')}'.",
+                    hinglish=f"{c_name} ke liye note/commitment save kar liya gaya hai: '{res_item.get('commitment')}'.",
+                )
+            if res_item.get("found") and res_item.get("phone"):
+                return pick_lang_text(
+                    user_pref_lang,
+                    english=f"{res_item.get('name', 'Contact')}'s phone number is **{res_item.get('phone')}**.",
+                    hinglish=f"{res_item.get('name', 'Contact')} ka phone number **{res_item.get('phone')}** hai.",
+                )
+            if res_item.get("found") and res_item.get("email"):
+                return pick_lang_text(
+                    user_pref_lang,
+                    english=f"{res_item.get('name', 'Contact')}'s email is **{res_item.get('email')}**.",
+                    hinglish=f"{res_item.get('name', 'Contact')} ka email **{res_item.get('email')}** hai.",
+                )
+            if res_item.get("status") == "success" and res_item.get("title"):
+                t_name = res_item.get("title", "Item")
+                t_time = res_item.get("due_time") or ""
+                t_date = res_item.get("due_date") or ""
                 time_part = f" at {t_time}" if t_time else ""
                 date_part = f" ({t_date})" if t_date else ""
-                final_reply = f"Reminder set ho gaya hai! 📅 **{t_name}**{date_part}{time_part}."
-            elif isinstance(last_res, dict) and "dossier" in last_res:
-                final_reply = last_res.get("dossier") or last_res.get("summary")
-            elif isinstance(last_res, dict) and "places" in last_res:
-                final_reply = last_res.get("summary") or last_res.get("message")
-            elif isinstance(last_res, dict) and "movies" in last_res:
-                final_reply = last_res.get("summary") or last_res.get("message")
-            elif isinstance(last_res, dict) and last_res.get("trip_title"):
-                final_reply = f"Packing list '{last_res.get('trip_title')}' create kar di gayi hai!"
-            elif isinstance(last_res, dict) and last_res.get("question"):
-                final_reply = last_res["question"]
-            elif isinstance(last_res, dict) and "contacts" in last_res:
-                cnts = last_res.get("contacts", [])
+                return pick_lang_text(
+                    user_pref_lang,
+                    english=f"Reminder set! 📅 **{t_name}**{date_part}{time_part}.",
+                    hinglish=f"Reminder set ho gaya hai! 📅 **{t_name}**{date_part}{time_part}.",
+                )
+            if "dossier" in res_item:
+                return res_item.get("dossier") or res_item.get("summary") or ""
+            if "places" in res_item or "movies" in res_item:
+                return res_item.get("summary") or res_item.get("message") or ""
+            if res_item.get("trip_title"):
+                return pick_lang_text(
+                    user_pref_lang,
+                    english=f"Packing list '{res_item.get('trip_title')}' created!",
+                    hinglish=f"Packing list '{res_item.get('trip_title')}' create kar di gayi hai!",
+                )
+            if res_item.get("question"):
+                return res_item["question"]
+            if "contacts" in res_item:
+                cnts = res_item.get("contacts", [])
                 if cnts:
-                    lines = ["📋 **Aapke Saved Contacts:**\n"]
+                    hdr = pick_lang_text(user_pref_lang, english="📋 **Your Saved Contacts:**\n", hinglish="📋 **Aapke Saved Contacts:**\n")
+                    lines = [hdr]
                     for c in cnts:
                         c_name = c.get("name", "Contact")
                         details = []
@@ -1591,11 +1744,17 @@ async def _run_agent_turn_impl(
                             details.append(f"📌 Note: {c['commitments']}")
                         elif c.get("notes"):
                             details.append(f"📌 Note: {c['notes']}")
-                        det_str = " | ".join(details) if details else "Saved"
-                        lines.append(f"• **{c_name}** ({det_str})")
-                    final_reply = "\n".join(lines)
-                else:
-                    final_reply = "Aapke address book ya memory me koi contact save nahi mila."
+                        lines.append(f"• **{c_name}** ({' | '.join(details) if details else 'Saved'})")
+                    return "\n".join(lines)
+                return pick_lang_text(user_pref_lang, english="No saved contacts found.", hinglish="Aapke address book ya memory me koi contact save nahi mila.")
+            return str(res_item.get("message") or "")
+
+        rendered_parts = [_format_fallback_result(tr) for tr in tool_results_list]
+        non_empty_parts = [p.strip() for p in rendered_parts if p and p.strip()]
+        if len(non_empty_parts) > 1:
+            final_reply = "\n\n".join(non_empty_parts)
+        elif non_empty_parts:
+            final_reply = non_empty_parts[0]
 
     # If tools executed successfully, prioritize their formatted outcome over empty string
     if not final_reply and tool_results_list:
@@ -1670,6 +1829,7 @@ async def _run_agent_turn_impl(
             print("Conversational recovery error:", repr(fb_err))
 
     if not final_reply:
+        from core.i18n import pick_lang_text
         u_clean_lower = (user_text or "").strip().lower()
         if tool_results_list:
             valid_msgs = [
@@ -1678,7 +1838,12 @@ async def _run_agent_turn_impl(
             ]
             if len(valid_msgs) > 1:
                 joined_bullet_msgs = "\n\n".join(f"• {m}" for m in valid_msgs)
-                final_reply = f"Done! Aapke sabhi requests execute ho gaye:\n\n{joined_bullet_msgs}"
+                done_hdr = pick_lang_text(
+                    user_pref_lang,
+                    english="Done! Here are your completed results:\n\n",
+                    hinglish="Done! Aapke sabhi requests execute ho gaye:\n\n",
+                )
+                final_reply = f"{done_hdr}{joined_bullet_msgs}"
             elif valid_msgs:
                 final_reply = valid_msgs[0]
             else:
@@ -1688,15 +1853,24 @@ async def _run_agent_turn_impl(
             # Fail closed on LLM exhaustion: never run an amnesiac prompt pretending user data is missing
             final_reply = default_fb_msg
         elif any(w in u_clean_lower for w in ("aur bhy", "aur bhai", "aur btao", "kya haal", "kaise ho", "kaisa hai", "sup", "hi", "hello", "hey", "hlo")):
-            final_reply = "Bas bhai, sab badhiya! Aap sunao, kya chal raha hai? Kuch naya?"
+            final_reply = pick_lang_text(
+                user_pref_lang,
+                english="Hey! I'm doing great — how can I help you today?",
+                hinglish="Bas bhai, sab badhiya! Aap sunao, kya chal raha hai? Kuch naya?",
+            )
         else:
             final_reply = default_fb_msg
 
     if "<tool_call>" in final_reply:
+        from core.i18n import pick_lang_text
         final_reply = re.sub(r"<tool_call>.*?</tool_call>", "", final_reply, flags=re.DOTALL | re.IGNORECASE).strip()
         if not final_reply and tool_results_list:
             last_res = tool_results_list[-1]
-            final_reply = last_res.get("message") or "Action successfully complete ho gaya!"
+            final_reply = last_res.get("message") or pick_lang_text(
+                user_pref_lang,
+                english="Action completed successfully!",
+                hinglish="Action successfully complete ho gaya!",
+            )
 
     # Proactive URL Attachment: If any tool created a URL (Notion, Google Meet, GitHub) and final_reply forgot it, attach it!
     for tr in tool_results_list:
@@ -1708,9 +1882,15 @@ async def _run_agent_turn_impl(
     # Proactive Time Conflict Alert: Ensure conflict warnings from tools are NEVER missed
     for tr in tool_results_list:
         if isinstance(tr, dict) and tr.get("has_conflict") and tr.get("conflict_warning"):
+            from core.i18n import pick_lang_text
             cw = tr["conflict_warning"]
             if not any(w in final_reply.lower() for w in ("conflict", "clash", "already", "pehle se", "booked")):
-                final_reply += f"\n\n{cw} Kya aap iska time aage-peeche karna chahenge?"
+                follow_q = pick_lang_text(
+                    user_pref_lang,
+                    english="Would you like to reschedule this time?",
+                    hinglish="Kya aap iska time aage-peeche karna chahenge?",
+                )
+                final_reply += f"\n\n{cw} {follow_q}"
 
     # Structured Confirmation Capture: If a conflict was detected or action requested confirmation,
     # arm it in the deterministic pending state machine directly from structured tool results.

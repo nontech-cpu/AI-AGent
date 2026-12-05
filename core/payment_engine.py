@@ -364,7 +364,7 @@ async def settle_and_notify_payment(
     if not req:
         return {
             "status": "not_found",
-            "message": "Koi pending payment request nahi mili. Kripya valid Ref ID (jaise `PAY-20261114-XXXX`) check karein."
+            "message": "No pending payment request found. Please verify the Ref ID (e.g. `PAY-20261114-XXXX`)."
         }
 
     actual_ref = req["ref_id"]
@@ -409,9 +409,9 @@ async def settle_and_notify_payment(
     if payer_cid and payer_cid != creator_cid:
         payer_notif = (
             f"🧾 Payment Settlement Receipt\n\n"
-            f"Aapka ₹{amount:,.2f} ka payment {payee_name} ko '{note}' ke liye successfully verify ho gaya hai.\n"
+            f"Your payment of ₹{amount:,.2f} to {payee_name} for '{note}' has been verified.\n"
             f"Ref ID: {actual_ref}\n\n"
-            f"Dhanyawaad! Pending request clear ho chuki hai."
+            f"Thank you! The pending request is now cleared."
         )
         try:
             await send_telegram_text(payer_cid, payer_notif)

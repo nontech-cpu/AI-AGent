@@ -557,3 +557,121 @@ async def test_lean_synthesis_and_direct_oauth_return_slash_tokens(monkeypatch):
     assert len(g_calls) == 1
     assert "https://accounts.google.com/o/oauth2/v2/auth?client_id=test" in res_g["reply"]
     assert res_g["token_breakdown"]["verifier_skipped"] is True
+
+
+@pytest.mark.asyncio
+async def test_multitask_parallel_sequential_and_confirmation_preserves_all_results(monkeypatch):
+    """Multitasking must allow multiple domains, sequential tool calls, and keep companion read results alongside needs_confirmation."""
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    from agent.tools import route_tools, narrow_tools_for_turn, detect_multitask_profile
+
+    # 1. Domain narrowing preserves all requested domains even in short multi-task prompts (< 6 words)
+    mt_q = "jodhpur weather + aaj ki meetings"
+    prof = detect_multitask_profile(mt_q)
+    assert prof["is_multitask"] is True and prof["expected_tasks"] >= 2
+    narrowed = narrow_tools_for_turn(route_tools(mt_q), mt_q)
+    n_names = {t["function"]["name"] for t in narrowed}
+    assert {"get_weather", "get_schedule"} <= n_names
+    assert "execute_python_code" not in n_names
+
+    # 2. Sequential multitask: Iteration 0 runs get_weather -> Iteration 1 STILL receives tools -> runs get_schedule -> Iteration 2 synthesizes BOTH!
+    chat_id = 881155
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    db.set_state(chat_id, "active")
+    db.set_user_language(chat_id, "english")
+
+    seq_calls = []
+
+    async def fake_seq_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(text="{}", usage={"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}, provider="Gemini", model="gemini-3.5-flash-lite")
+        idx = len(seq_calls)
+        seq_calls.append({"tools": tools, "stage": stage, "sys": messages[0]["content"]})
+        if idx == 0:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "t1", "type": "function", "function": {"name": "get_weather", "arguments": '{"city":"Jodhpur"}'}}],
+                usage={"prompt_tokens": 2300, "completion_tokens": 18, "total_tokens": 2318}, provider="Gemini", model="gemini-3.5-flash",
+            )
+        if idx == 1:
+            assert tools is not None and len(tools) >= 2
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "t2", "type": "function", "function": {"name": "get_schedule", "arguments": '{"period":"today"}'}}],
+                usage={"prompt_tokens": 2400, "completion_tokens": 18, "total_tokens": 2418}, provider="Gemini", model="gemini-3.5-flash",
+            )
+        return llm_provider.LLMResponse(
+            text="Jodhpur weather is 26.5°C with a clear sky. You have 1 meeting today: Sync at 5 PM.",
+            tool_calls=[],
+            usage={"prompt_tokens": 350, "completion_tokens": 20, "total_tokens": 370}, provider="Gemini", model="gemini-3.5-flash-lite",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_seq_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, side_effect=[
+             {"tool_name": "get_weather", "status": "success", "city": "Jodhpur", "temp_c": 26.5},
+             {"tool_name": "get_schedule", "status": "success", "events": [{"title": "Sync", "time": "5 PM"}]},
+         ]):
+        res_seq = await run_agent_turn(chat_id, "Check Jodhpur weather and my schedule today", channel="web")
+
+    assert len(seq_calls) == 3
+    assert seq_calls[1]["tools"] is not None
+    assert seq_calls[2]["tools"] is None and seq_calls[2]["stage"] == "synthesis"
+    assert "26.5" in res_seq["reply"] and "Sync" in res_seq["reply"]
+    assert res_seq["tool_calls_executed"] == ["get_weather", "get_schedule"]
+
+    # 3. Parallel batch with needs_confirmation (create_meeting + get_weather) must execute BOTH & show weather + confirmation
+    par_calls = []
+
+    async def fake_par_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(text="{}", usage={"prompt_tokens": 20, "completion_tokens": 5, "total_tokens": 25}, provider="Gemini", model="gemini-3.5-flash-lite")
+        par_calls.append({"stage": stage})
+        if len(par_calls) == 1:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[
+                    {"id": "p1", "type": "function", "function": {"name": "create_meeting", "arguments": '{"title":"Sync","start_iso":"2026-12-06T17:00:00+05:30"}'}},
+                    {"id": "p2", "type": "function", "function": {"name": "get_weather", "arguments": '{"city":"Jodhpur"}'}},
+                ],
+                usage={"prompt_tokens": 2400, "completion_tokens": 35, "total_tokens": 2435}, provider="Gemini", model="gemini-3.5-flash",
+            )
+        return llm_provider.LLMResponse(
+            text="Jodhpur weather is currently 26.5°C and clear.",
+            tool_calls=[],
+            usage={"prompt_tokens": 250, "completion_tokens": 12, "total_tokens": 262}, provider="Gemini", model="gemini-3.5-flash-lite",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_par_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, side_effect=[
+             {"tool_name": "create_meeting", "action": "create_meeting", "status": "needs_confirmation", "title": "Sync", "start_iso": "2026-12-06T17:00:00+05:30"},
+             {"tool_name": "get_weather", "status": "success", "city": "Jodhpur", "temp_c": 26.5},
+         ]):
+        res_par = await run_agent_turn(chat_id, "Create a Sync meeting tomorrow 5pm and check Jodhpur weather", channel="web")
+
+    assert res_par["tool_calls_executed"] == ["create_meeting", "get_weather"]
+    assert "26.5" in res_par["reply"]
+    assert "confirm" in res_par["reply"].lower()
+
+
+@pytest.mark.asyncio
+async def test_english_language_lock_blocks_hardcoded_hinglish_in_tools():
+    """When English is selected, integration tools must return pure English with zero hardcoded Hinglish leaks."""
+    from agent.tools import execute_tool
+    chat_id = 881166
+    db.ensure_user(chat_id)
+    db.set_user_language(chat_id, "english")
+
+    with patch("main.get_valid_google_connection_by_chat_id", new_callable=AsyncMock, return_value=(True, "user@example.com")):
+        res_conn = await execute_tool(chat_id, "connect_integration", {"service": "google", "value": "connect"})
+    assert "already connected" in res_conn["message"].lower()
+    assert "pehle se" not in res_conn["message"].lower()
+    assert "zaroorat" not in res_conn["message"].lower()
+
+    res_st = await execute_tool(chat_id, "check_integrations_status", {})
+    assert "your connected accounts" in res_st["message"].lower()
+    assert "aapke" not in res_st["message"].lower()
+
+    res_dis = await execute_tool(chat_id, "disconnect_integration", {"service": "google"})
+    assert "disconnected successfully" in res_dis["message"].lower()
+    assert "kar diya" not in res_dis["message"].lower()

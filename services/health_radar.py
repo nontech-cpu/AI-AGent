@@ -108,19 +108,19 @@ def compute_memory_health_score(user_id_or_chat_id: int) -> Dict[str, Any]:
 
     if score >= 90:
         grade = "Excellent"
-        summary = "Aapka cognitive radar ekdum sharp aur clutter-free hai! Saare major tasks control mein hain."
+        summary = "Your cognitive radar is sharp and clutter-free! All major tasks are under control."
     elif score >= 75:
         grade = "Good"
-        summary = "Overall accha status hai, lekin 1-2 pending commitments clear karke aap 95+ score kar sakte hain."
+        summary = "Solid overall status—clear 1-2 pending commitments to push your score above 95."
     elif score >= 50:
         grade = "Moderate"
-        summary = "Thoda cognitive overload ho raha hai. Purane items review karke complete ya carry-forward karein."
+        summary = "Slight cognitive load detected. Review older pending items to complete or reschedule them."
     else:
         grade = "Action Required"
-        summary = "Kaafi commitments aur deadlines pending hain! Saptic AI ke saath baithkar 10-minute cleanup karein."
+        summary = "Several commitments and deadlines are pending! Take 10 minutes to clean up and prioritize."
 
     if not action_recommendations:
-        action_recommendations.append("Sab clear hai! Kal ki meeting ya travel plan karni ho toh bataiye.")
+        action_recommendations.append("Everything looks clear! Let me know if you'd like to plan tomorrow's schedule or travel.")
 
     return {
         "score": score,

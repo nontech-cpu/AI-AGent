@@ -626,7 +626,12 @@ async def verify_and_ground_reply(
         and (tr.get("status") in ("success", "ok", "needs_confirmation", "conflict_detected", "quota_unavailable") or tr.get("ok") is True or tr.get("found") is True)
         for tr in tool_results
     )
-    if not has_risky_surface and has_clean_mutating_tool and len(clean_reply_stripped.split()) <= 75:
+    _executed_names = [
+        str(tr.get("tool_name") or tr.get("action") or "").lower()
+        for tr in (tool_results or []) if isinstance(tr, dict)
+    ]
+    _has_read_in_batch = any(n in READ_ONLY_TOOL_NAMES for n in _executed_names)
+    if not has_risky_surface and has_clean_mutating_tool and not _has_read_in_batch and len(clean_reply_stripped.split()) <= 75:
         try:
             from core.token_budget import get_active_token_tracker
             trk = get_active_token_tracker()
@@ -646,10 +651,6 @@ async def verify_and_ground_reply(
         "check_availability", "list_github_repos", "list_notion_pages",
         "list_contacts", "get_contact", "get_commitments",
     }
-    _executed_names = [
-        str(tr.get("tool_name") or tr.get("action") or "").lower()
-        for tr in (tool_results or []) if isinstance(tr, dict)
-    ]
     _all_tools_ok = bool(_executed_names) and not any(
         isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
     )
@@ -664,13 +665,14 @@ async def verify_and_ground_reply(
         "kar diya", "bhej diya", "set kar diya", "delete kar diya", "save kar diya", "wiped", "erased",
     )
     _claims_unexecuted_write = (not has_clean_mutating_tool) and any(tok in low_d for tok in _unexecuted_write_claims)
+    _max_structured_words = 120 if len(_executed_names) <= 1 else 220
     if (
         _only_safe_structured
         and not has_hinglish_leak
         and not has_route_or_booking_words
         and not _claims_unexecuted_write
         and "(Source:" not in clean_reply_stripped
-        and len(clean_reply_stripped.split()) <= 120
+        and len(clean_reply_stripped.split()) <= _max_structured_words
     ):
         tr_blob = safe_json_dumps(tool_results, ensure_ascii=False)
         tr_blob_low = tr_blob.lower()

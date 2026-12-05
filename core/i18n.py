@@ -3,7 +3,38 @@ PeculiarAI Internationalization Table (Phase 7e Step 1)
 Centralized deterministic text repository keyed by user preferred language (English default).
 Used strictly where deterministic system responses are unavoidable (e.g. cancellations, gates).
 """
-from typing import Dict, Any
+from typing import Dict, Any, Optional
+
+def resolve_user_lang(chat_id: Optional[int], default: str = "english") -> str:
+    """Resolve user's explicit/stored language preference (defaults to English so Hinglish never leaks)."""
+    if not chat_id:
+        return default
+    try:
+        import db
+        raw = db.get_user_language(chat_id)
+        if raw:
+            norm = str(raw).strip().lower()
+            if norm not in ("auto", "none", ""):
+                return norm
+    except Exception:
+        pass
+    return default
+
+
+def pick_lang_text(
+    lang: Optional[str],
+    *,
+    english: str,
+    hinglish: Optional[str] = None,
+    hindi: Optional[str] = None,
+) -> str:
+    """Select localized string matching user language preference; strictly English unless Hinglish/Hindi."""
+    c = (lang or "english").strip().lower()
+    if c == "hindi":
+        return hindi or hinglish or english
+    if c == "hinglish":
+        return hinglish or english
+    return english
 
 I18N: Dict[str, Dict[str, str]] = {
     "action_cancelled": {

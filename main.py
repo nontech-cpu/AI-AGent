@@ -5821,23 +5821,45 @@ async def google_callback(request: Request):
             except Exception as exc:
                 print("Error recording device session in google callback:", repr(exc))
 
-        # Notify user on Telegram if initiated from TG
+        # Notify user on Telegram if initiated from TG (respects user's selected language!)
         tg_token = os.getenv("TELEGRAM_BOT_TOKEN")
         if tg_token and not is_web and orig_chat_id:
             try:
+                from core.i18n import resolve_user_lang, pick_lang_text
+                _cb_lang = resolve_user_lang(chat_id, default="english")
+                _tg_ok_text = pick_lang_text(
+                    _cb_lang,
+                    english=(
+                        f"✅ **Google account connected successfully!** 🌐\n\n"
+                        f"📧 **Connected Email**: `{email}`\n"
+                        f"📅 Google Calendar & Meet: Active\n"
+                        f"📁 Google Drive: Active\n"
+                        f"✉️ Gmail & Autonomous Intelligence: Active\n\n"
+                        f"You can now ask me things like: *'check my meetings'*, *'schedule a meeting tomorrow at 4 PM'*, or *'save a file to Drive'*."
+                    ),
+                    hinglish=(
+                        f"✅ **Google account successfully connect ho gaya!** 🌐\n\n"
+                        f"📧 **Connected Email**: `{email}`\n"
+                        f"📅 Google Calendar & Meet: Active\n"
+                        f"📁 Google Drive: Active\n"
+                        f"✉️ Gmail & Autonomous Intelligence: Active\n\n"
+                        f"Ab aap mujhe bol sakte hain jaise: *'meri meetings check karo'*, *'kal 4 bje meeting schedule kar do'*, ya *'Drive par file save kar do'*."
+                    ),
+                    hindi=(
+                        f"✅ **Google खाता सफलतापूर्वक जुड़ गया है!** 🌐\n\n"
+                        f"📧 **जुड़ा हुआ ईमेल**: `{email}`\n"
+                        f"📅 Google Calendar & Meet: सक्रिय\n"
+                        f"📁 Google Drive: सक्रिय\n"
+                        f"✉️ Gmail & Autonomous Intelligence: सक्रिय\n\n"
+                        f"अब आप मुझसे कह सकते हैं: *'मेरी मीटिंग्स चेक करो'*, *'कल शाम 4 बजे मीटिंग शेड्यूल कर दो'*, या *'Drive पर फाइल सेव कर दो'*।"
+                    ),
+                )
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     await client.post(
                         f"https://api.telegram.org/bot{tg_token}/sendMessage",
                         json={
                             "chat_id": orig_chat_id,
-                            "text": (
-                                f"✅ **Google account successfully connect ho gaya!** 🌐\n\n"
-                                f"📧 **Connected Email**: `{email}`\n"
-                                f"📅 Google Calendar & Meet: Active\n"
-                                f"📁 Google Drive: Active\n"
-                                f"✉️ Gmail & Autonomous Intelligence: Active\n\n"
-                                f"Ab aap mujhe bol sakte hain jaise: *'meri meetings check karo'*, *'kal 4 bje meeting schedule kar do'*, ya *'Drive par file save kar do'*."
-                            ),
+                            "text": _tg_ok_text,
                             "parse_mode": "Markdown"
                         }
                     )
@@ -6007,20 +6029,31 @@ async def github_oauth_callback(request: Request):
         if orig_chat_id and orig_chat_id != canon_chat_id:
             save_user_integration(orig_chat_id, "github", access_token, config_json)
 
-        # Notify user on Telegram if initiated from TG
+        # Notify user on Telegram if initiated from TG (respects user's selected language)
         tg_token = os.getenv("TELEGRAM_BOT_TOKEN")
         if tg_token and not is_web and orig_chat_id:
             try:
+                from core.i18n import resolve_user_lang, pick_lang_text
+                _gh_lang = resolve_user_lang(canon_chat_id, default="english")
+                _gh_ok_text = pick_lang_text(
+                    _gh_lang,
+                    english=(
+                        f"✅ **GitHub connected successfully!**\n\n"
+                        f"Account: @{login}\n"
+                        f"I can now check, read, and push commits directly to your repositories."
+                    ),
+                    hinglish=(
+                        f"✅ **GitHub connected successfully!**\n\n"
+                        f"Account: @{login}\n"
+                        f"Ab main aapke repositories me files check, read aur directly commits push kar sakta hoon."
+                    ),
+                )
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     await client.post(
                         f"https://api.telegram.org/bot{tg_token}/sendMessage",
                         json={
                             "chat_id": orig_chat_id,
-                            "text": (
-                                f"✅ **GitHub connected successfully!**\n\n"
-                                f"Account: @{login}\n"
-                                f"Ab main aapke repositories me files check, read aur directly commits push kar sakta hoon."
-                            ),
+                            "text": _gh_ok_text,
                             "parse_mode": "Markdown"
                         }
                     )
@@ -6166,23 +6199,37 @@ async def notion_oauth_callback(request: Request):
         if orig_chat_id and orig_chat_id != canon_chat_id:
             save_user_integration(orig_chat_id, "notion", access_token, config_json)
 
-        # Notify user on Telegram if initiated from TG
+        # Notify user on Telegram if initiated from TG (respects user's selected language)
         tg_token = os.getenv("TELEGRAM_BOT_TOKEN")
         if tg_token and not is_web and orig_chat_id:
             try:
+                from core.i18n import resolve_user_lang, pick_lang_text
+                _nt_lang = resolve_user_lang(canon_chat_id, default="english")
+                _nt_ok_text = pick_lang_text(
+                    _nt_lang,
+                    english=(
+                        f"✅ **Notion connected successfully!** 📝\n\n"
+                        f"Workspace: **{workspace_name}**\n"
+                        f"You can now ask me:\n"
+                        f"• *'save these notes to my Notion'*\n"
+                        f"• *'add this meeting summary to Notion'*\n"
+                        f"• *'append these points to my existing notes'*"
+                    ),
+                    hinglish=(
+                        f"✅ **Notion connected successfully!** 📝\n\n"
+                        f"Workspace: **{workspace_name}**\n"
+                        f"Ab aap mujhe bol sakte hain:\n"
+                        f"• *'ye notes mere Notion mein save kar do'*\n"
+                        f"• *'meeting summary Notion mein daal do'*\n"
+                        f"• *'existing notes section mein ye points add karo'*"
+                    ),
+                )
                 async with httpx.AsyncClient(timeout=6.0) as client:
                     await client.post(
                         f"https://api.telegram.org/bot{tg_token}/sendMessage",
                         json={
                             "chat_id": orig_chat_id,
-                            "text": (
-                                f"✅ **Notion connected successfully!** 📝\n\n"
-                                f"Workspace: **{workspace_name}**\n"
-                                f"Ab aap mujhe bol sakte hain:\n"
-                                f"• *'ye notes mere Notion mein save kar do'*\n"
-                                f"• *'meeting summary Notion mein daal do'*\n"
-                                f"• *'existing notes section mein ye points add karo'*"
-                            ),
+                            "text": _nt_ok_text,
                             "parse_mode": "Markdown"
                         }
                     )

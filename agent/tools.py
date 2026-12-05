@@ -2248,9 +2248,11 @@ def _load_user_export_sheets(chat_id: int, data_type: Optional[str]) -> tuple[Li
 
 async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, user_context: Optional[dict] = None) -> dict:
     import google_services
+    from core.i18n import resolve_user_lang, pick_lang_text
     tool_name = _TOOL_NAME_ALIASES.get(tool_name, tool_name)
     origin_chat_id = (user_context or {}).get("delivery_chat_id") or (user_context or {}).get("originating_chat_id") or chat_id
     channel = (user_context or {}).get("channel") or "telegram"
+    _tool_lang = (user_context or {}).get("user_lang") or resolve_user_lang(chat_id, default="english")
     try:
         # Step 6: Server-side validation of request_quote on write tools
         if tool_name in WRITE_TOOLS_WITH_QUOTE:
@@ -4204,11 +4206,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             time_str = t_val.strftime("%I:%M %p").lstrip("0")
             date_str = d_val.strftime("%d %b %Y")
             if synced_cal and synced_tg:
-                channel_str = "Google Calendar aur Telegram dono par"
+                channel_str = pick_lang_text(_tool_lang, english="Google Calendar and Telegram", hinglish="Google Calendar aur Telegram dono par")
             elif synced_cal:
-                channel_str = "Google Calendar par"
+                channel_str = pick_lang_text(_tool_lang, english="Google Calendar", hinglish="Google Calendar par")
             else:
-                channel_str = "Telegram reminder mein"
+                channel_str = pick_lang_text(_tool_lang, english="Telegram reminders", hinglish="Telegram reminder mein")
 
             return {
                 "status": "success",
@@ -4216,7 +4218,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 "tool_name": "schedule_event",
                 "synced_calendar": synced_cal,
                 "synced_telegram": synced_tg,
-                "message": f"Event '{clean_title}' {channel_str} schedule kar diya gaya hai.",
+                "message": pick_lang_text(
+                    _tool_lang,
+                    english=f"Event '{clean_title}' scheduled on {channel_str}.",
+                    hinglish=f"Event '{clean_title}' {channel_str} schedule kar diya gaya hai.",
+                ),
                 "facts": {
                     "title": clean_title,
                     "due_date": d_val.isoformat(),
@@ -4886,7 +4892,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             # All services summary
             lines = [
-                "🔌 **Aapke Accounts / Integrations ka Status:**\n",
+                pick_lang_text(_tool_lang, english="🔌 **Your Connected Accounts / Integrations:**\n", hinglish="🔌 **Aapke Accounts / Integrations ka Status:**\n"),
                 f"• **GitHub:** {'✅ Connected (@' + gh_username + ')' if gh_username else ('✅ Connected' if summary.get('github', {}).get('connected') else '❌ Not connected')}",
                 f"• **Notion:** {'✅ Connected (' + notion_ws + ')' if notion_row else '❌ Not connected'}",
                 f"• **Google:** {'✅ Connected' + (f' ({google_email})' if google_email else '') if google_conn else '❌ Not connected'}"
@@ -4928,9 +4934,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                         "service": "google",
                         "connected": True,
                         "email": g_email,
-                        "message": (
-                            f"✅ Aapka Google account **pehle se connected hai** ({g_email})!\n\n"
-                            f"Google Calendar, Meet, Gmail aur Drive active hain. Aapko dobara connect karne ki zaroorat nahi hai."
+                        "message": pick_lang_text(
+                            _tool_lang,
+                            english=f"✅ Your Google account is **already connected** ({g_email})!\n\nGoogle Calendar, Meet, Gmail, and Drive are active. No need to reconnect.",
+                            hinglish=f"✅ Aapka Google account **pehle se connected hai** ({g_email})!\n\nGoogle Calendar, Meet, Gmail aur Drive active hain. Aapko dobara connect karne ki zaroorat nahi hai.",
                         )
                     }
                 from google_auth import build_auth_url
@@ -4940,10 +4947,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                         "status": "success",
                         "service": "google",
                         "auth_url": auth_url,
-                        "message": (
-                            f"Google account connect karne ke liye is secure link par click karke login & approve karein:\n\n"
-                            f"{auth_url}\n\n"
-                            f"Approve hote hi Google Calendar, Meet aur Drive automatically ready ho jayenge!"
+                        "message": pick_lang_text(
+                            _tool_lang,
+                            english=f"Click the secure link below to sign in and connect your Google account:\n\n{auth_url}\n\nOnce approved, Google Calendar, Meet, and Drive will be ready automatically!",
+                            hinglish=f"Google account connect karne ke liye is secure link par click karke login & approve karein:\n\n{auth_url}\n\nApprove hote hi Google Calendar, Meet aur Drive automatically ready ho jayenge!",
                         )
                     }
                 except Exception as exc:
@@ -4973,10 +4980,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                             "status": "success",
                             "service": "github",
                             "auth_url": auth_url,
-                            "message": (
-                                f"GitHub account connect karne ke liye is secure official link par click karke authorize karein:\n\n"
-                                f"👉 {auth_url}\n\n"
-                                f"Authorize karte hi aapke repositories ka access aur write/commit permission automatically ready ho jayegi!"
+                            "message": pick_lang_text(
+                                _tool_lang,
+                                english=f"Click the secure link below to authorize your GitHub account:\n\n👉 {auth_url}\n\nOnce authorized, repository read and commit access will be enabled automatically!",
+                                hinglish=f"GitHub account connect karne ke liye is secure official link par click karke authorize karein:\n\n👉 {auth_url}\n\nAuthorize karte hi aapke repositories ka access aur write/commit permission automatically ready ho jayegi!",
                             )
                         }
                     except Exception as exc:
@@ -5042,7 +5049,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                             "status": "success",
                             "service": "notion",
                             "workspace": name,
-                            "message": f"✅ Notion workspace '{name}' connected successfully! Ab aap summaries ya notes Notion me add kar sakte hain."
+                            "message": pick_lang_text(
+                                _tool_lang,
+                                english=f"✅ Notion workspace '{name}' connected successfully! You can now add summaries or notes to Notion.",
+                                hinglish=f"✅ Notion workspace '{name}' connected successfully! Ab aap summaries ya notes Notion me add kar sakte hain.",
+                            )
                         }
                 existing_row = db.get_user_integration(chat_id, "notion")
                 if existing_row:
@@ -5056,7 +5067,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                         "status": "success",
                         "service": "notion",
                         "workspace": existing_ws,
-                        "message": f"✅ Aapka Notion workspace '{existing_ws}' already connected hai! Ab aap notes ya meeting summaries Notion me add kar sakte hain."
+                        "message": pick_lang_text(
+                            _tool_lang,
+                            english=f"✅ Your Notion workspace '{existing_ws}' is already connected! You can add notes or meeting summaries to Notion.",
+                            hinglish=f"✅ Aapka Notion workspace '{existing_ws}' already connected hai! Ab aap notes ya meeting summaries Notion me add kar sakte hain.",
+                        )
                     }
 
                 if is_notion_oauth_configured():
@@ -5066,10 +5081,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                             "status": "success",
                             "service": "notion",
                             "auth_url": auth_url,
-                            "message": (
-                                f"Notion workspace connect karne ke liye is secure official link par click karke login & authorize karein:\n\n"
-                                f"👉 {auth_url}\n\n"
-                                f"Authorize karte hi aapka Notion workspace automatically link ho jayega!"
+                            "message": pick_lang_text(
+                                _tool_lang,
+                                english=f"Click the secure link below to sign in and authorize your Notion workspace:\n\n👉 {auth_url}\n\nOnce authorized, your Notion workspace will link automatically!",
+                                hinglish=f"Notion workspace connect karne ke liye is secure official link par click karke login & authorize karein:\n\n👉 {auth_url}\n\nAuthorize karte hi aapka Notion workspace automatically link ho jayega!",
                             )
                         }
                     except Exception:
@@ -5079,10 +5094,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 return {
                     "status": "success",
                     "service": "notion",
-                    "message": (
-                        f"Notion workspace connect karne ke liye niche diye gaye 1-click link par jayein:\n\n"
-                        f"👉 {frontend_connect}\n\n"
-                        f"Authorize karte hi aapka Notion workspace link ho jayega!"
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english=f"Use the 1-click link below to connect your Notion workspace:\n\n👉 {frontend_connect}\n\nOnce authorized, your workspace will link automatically!",
+                        hinglish=f"Notion workspace connect karne ke liye niche diye gaye 1-click link par jayein:\n\n👉 {frontend_connect}\n\nAuthorize karte hi aapka Notion workspace link ho jayega!",
                     )
                 }
 
@@ -5091,13 +5106,13 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             svc = args.service.strip().lower()
             if svc in ("google", "gmail", "calendar", "drive"):
                 db.delete_google_token(chat_id)
-                return {"status": "success", "service": "google", "message": "✅ Aapka Google account successfully disconnect kar diya gaya hai."}
+                return {"status": "success", "service": "google", "message": pick_lang_text(_tool_lang, english="✅ Your Google account has been disconnected successfully.", hinglish="✅ Aapka Google account successfully disconnect kar diya gaya hai.")}
             elif svc == "github":
                 db.delete_user_integration(chat_id, "github")
-                return {"status": "success", "service": "github", "message": "✅ Aapka GitHub account successfully disconnect kar diya gaya hai."}
+                return {"status": "success", "service": "github", "message": pick_lang_text(_tool_lang, english="✅ Your GitHub account has been disconnected successfully.", hinglish="✅ Aapka GitHub account successfully disconnect kar diya gaya hai.")}
             elif svc == "notion":
                 db.delete_user_integration(chat_id, "notion")
-                return {"status": "success", "service": "notion", "message": "✅ Aapka Notion workspace successfully disconnect kar diya gaya hai."}
+                return {"status": "success", "service": "notion", "message": pick_lang_text(_tool_lang, english="✅ Your Notion workspace has been disconnected successfully.", hinglish="✅ Aapka Notion workspace successfully disconnect kar diya gaya hai.")}
             elif svc == "all":
                 db.delete_google_token(chat_id)
                 db.delete_user_integration(chat_id, "github")
@@ -5123,7 +5138,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             if not api_key:
                 return {
                     "status": "error",
-                    "message": "Notion is not connected. Type 'connect notion' ya apna Notion token ('ntn_...' ya 'secret_...') bhej kar connect karein."
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english="Notion is not connected. Type 'connect notion' or share your Notion token ('ntn_...' or 'secret_...') to connect.",
+                        hinglish="Notion is not connected. Type 'connect notion' ya apna Notion token ('ntn_...' ya 'secret_...') bhej kar connect karein.",
+                    )
                 }
 
             ok, msg, pg_url = await integrations.create_or_append_notion_note(
@@ -5161,7 +5180,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             if not api_key:
                 return {
                     "status": "error",
-                    "message": "Notion is not connected. Type 'connect notion' ya apna Notion token ('ntn_...' ya 'secret_...') bhej kar connect karein."
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english="Notion is not connected. Type 'connect notion' or share your Notion token ('ntn_...' or 'secret_...') to connect.",
+                        hinglish="Notion is not connected. Type 'connect notion' ya apna Notion token ('ntn_...' ya 'secret_...') bhej kar connect karein.",
+                    )
                 }
 
             if not page_title_or_id:
@@ -5629,7 +5652,11 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "error_type": "not_connected",
                     "connected": False,
                     "auth_url": auth_url,
-                    "message": f"Aapka Google account abhi connected nahi hai. Connect karne ke liye is link par tap karein:\n\n👉 {auth_url}"
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english=f"Your Google account is not connected yet. Tap this link to connect:\n\n👉 {auth_url}",
+                        hinglish=f"Aapka Google account abhi connected nahi hai. Connect karne ke liye is link par tap karein:\n\n👉 {auth_url}",
+                    )
                 }
 
             # Check if this chat is known to lack Gmail read scope
@@ -5640,9 +5667,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "connected": True,
                     "email": g_email,
                     "auth_url": auth_url,
-                    "message": (
-                        f"Google read access nahi mila. Aapka Google account connected hai ({g_email}), "
-                        f"lekin Gmail read permission missing hai. Ye link se allow karo:\n\n👉 {auth_url}"
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english=f"Missing Gmail read permission for your connected Google account ({g_email}). Re-authorize here:\n\n👉 {auth_url}",
+                        hinglish=f"Google read access nahi mila. Aapka Google account connected hai ({g_email}), lekin Gmail read permission missing hai. Ye link se allow karo:\n\n👉 {auth_url}",
                     )
                 }
 
@@ -5683,12 +5711,20 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     return {
                         "status": "error",
                         "error_type": "rate_limited",
-                        "message": "Google API rate limit exceed ho gaya hai, please thodi der baad try karein."
+                        "message": pick_lang_text(
+                            _tool_lang,
+                            english="Google API rate limit exceeded. Please try again in a moment.",
+                            hinglish="Google API rate limit exceed ho gaya hai, please thodi der baad try karein.",
+                        )
                     }
                 return {
                     "status": "error",
                     "error_type": "provider_error",
-                    "message": f"Google service se connect karne mein samasya aayi: {g_err}."
+                    "message": pick_lang_text(
+                        _tool_lang,
+                        english=f"Unable to reach Google services: {g_err}.",
+                        hinglish=f"Google service se connect karne mein samasya aayi: {g_err}.",
+                    )
                 }
 
             if int(chat_id) in getattr(google_services, "_CHAT_GMAIL_INSUFFICIENT_SCOPES", set()):
@@ -6447,6 +6483,61 @@ _CORE_PROTECT_WORDS = {
 }
 
 
+_MULTITASK_BUCKETS = (
+    ("weather", {"weather", "wether", "mausam", "temperature", "temprature", "forecast", "rain", "raining", "climate"}, {"get_weather"}),
+    ("currency", {"currency", "exchange", "usd", "inr", "eur", "gbp", "convert"}, {"convert_currency"}),
+    ("market", {"gold", "silver", "sona", "chandi", "bhav", "stock", "stocks", "crypto", "bitcoin"}, {"get_market_price"}),
+    ("calc", {"calculate", "calculation", "percentage", "math"}, {"calculate"}),
+    ("integrations", {"connect", "connct", "disconnect", "disconnct", "oauth", "integration", "integrations", "unlink"}, {"connect_integration", "disconnect_integration", "check_integrations_status"}),
+    ("invites", {"invite", "invites", "referral", "referrals"}, {"manage_invites"}),
+    ("email", {"email", "emails", "mail", "mails", "gmail", "inbox"}, {"search_user_emails", "send_email"}),
+    ("calendar", {"meeting", "meetings", "calendar", "appointment", "appointments", "slot", "zoom", "meet", "availability", "reschedule", "schedule"}, {"create_meeting", "create_calendar_event", "schedule_event", "check_availability", "get_meet_link", "reschedule_calendar_event", "get_schedule"}),
+    ("reminders", {"remind", "reminder", "reminders", "yaad", "alarm"}, {"create_reminder", "list_reminders", "update_reminder", "delete_reminder"}),
+    ("contacts", {"contact", "contacts", "number", "phone", "relationship"}, {"get_contact", "save_contact", "list_contacts", "get_commitments", "update_contact_commitment", "manage_relationship"}),
+    ("memory", {"note", "fact", "save", "remember", "forget", "memory", "memories"}, {"save_note_or_fact", "delete_note_or_fact", "search_memory"}),
+    ("web", {"search", "browse", "internet", "webpage", "website", "url", "news", "research"}, {"search_web", "web_search", "read_webpage", "fetch_url"}),
+    ("places_movies", {"nearby", "restaurant", "restaurants", "cafe", "mall", "hotel", "movie", "movies", "cinema", "showtime", "showtimes"}, {"find_nearby_places", "get_movie_showtimes"}),
+    ("health", {"health", "bp", "sugar", "glucose", "measurement", "measurements", "radar"}, {"get_measurements", "get_memory_health_radar"}),
+    ("finance_upi", {"upi", "qr", "payment", "pay", "expense", "expenses", "spent", "kharcha"}, {"generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests", "log_expense", "get_expense_summary"}),
+    ("travel", {"travel", "flight", "train", "pnr", "trip", "booking", "packing"}, {"track_travel_booking", "get_travel_status", "create_packing_list"}),
+    ("github", {"git", "github", "repo", "repos", "repository", "commit", "pr", "issue", "issues"}, {"list_github_repos", "get_github_file", "update_github_file", "list_github_issues"}),
+    ("notion", {"notion", "workspace"}, {"list_notion_pages", "get_notion_page_content", "create_notion_page", "update_notion_page", "delete_notion_page"}),
+    ("drive", {"drive", "gdrive", "upload"}, {"upload_to_drive", "search_drive_files", "read_drive_document", "create_drive_folder"}),
+    ("lists", {"grocery", "groceries", "checklist", "smartlist"}, {"manage_smart_list", "create_packing_list"}),
+)
+
+
+def detect_multitask_profile(user_text: str, context_text: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Detect if the user query asks for 2+ independent domains/tasks in one turn
+    and compute exact domain tool union so multitasking stays token-efficient & lossless.
+    """
+    low = (user_text or "").strip().lower()
+    words = set(re.findall(r"[a-z0-9]+", low))
+    matched_buckets: List[str] = []
+    bucket_tools: set = set()
+    for b_name, triggers, b_tools in _MULTITASK_BUCKETS:
+        if words & triggers:
+            matched_buckets.append(b_name)
+            bucket_tools.update(b_tools)
+    has_conj = bool(
+        re.search(r"(?:[+&;\n]|\b(?:and|aur|fir|phir|then|also|bhi|plus|saath|sath)\b)", low)
+    ) or ("," in low and len(low.split()) >= 4)
+    expected_tasks = max(1, len(matched_buckets))
+    if expected_tasks == 1 and has_conj and len(low.split()) >= 5:
+        # Handle two requests within the same bucket (e.g. "check weather in Delhi and Jaipur")
+        is_multitask = True
+    else:
+        is_multitask = len(matched_buckets) >= 2
+    return {
+        "is_multitask": is_multitask,
+        "expected_tasks": expected_tasks,
+        "buckets": matched_buckets,
+        "bucket_tools": bucket_tools,
+        "has_conjunction": has_conj,
+    }
+
+
 def narrow_tools_for_turn(
     tools: List[Dict[str, Any]],
     user_text: str,
@@ -6454,7 +6545,8 @@ def narrow_tools_for_turn(
 ) -> List[Dict[str, Any]]:
     """
     Production runtime schema narrow-down (used inside agent/loop.py without changing route_tools contract):
-    Prunes irrelevant core/group schemas when a focused single-domain intent is unambiguous.
+    - Multi-task turns: returns exact union of all detected domains + essentials (never drops needed 2nd domain tools).
+    - Single-domain turns: prunes unrelated core/group schemas cleanly.
     Never strips ask_user/search_memory, or any capability hinted by query/context words.
     """
     if not tools:
@@ -6474,8 +6566,26 @@ def narrow_tools_for_turn(
     if words & {"always", "hamesha", "rule", "rules", "mistake", "wrong", "correction", "glt", "galat"}:
         keep_essentials.add("learn_user_correction")
 
+    mt_prof = detect_multitask_profile(user_text, context_text=context_text)
+    if len(mt_prof["buckets"]) >= 2:
+        union_names = set(mt_prof["bucket_tools"]) | keep_essentials | extras
+        if any(b in mt_prof["buckets"] for b in ("calendar", "email", "reminders", "contacts")):
+            union_names |= {"get_contact", "save_contact"}
+        if "calendar" in mt_prof["buckets"] or "reminders" in mt_prof["buckets"]:
+            union_names |= {"get_schedule", "list_reminders"}
+        if words & {"python", "code", "chart", "plot", "pdf", "excel", "file"}:
+            union_names.add("execute_python_code")
+        existing = [t for t in tools if t.get("function", {}).get("name") in union_names]
+        existing_names = {t.get("function", {}).get("name") for t in existing}
+        missing_names = union_names - existing_names
+        if missing_names:
+            missing_defs = [t for t in TOOL_DEFINITIONS if t["function"]["name"] in missing_names]
+            existing.extend(_compact_tool_schemas(missing_defs))
+        if existing:
+            return existing
+
     # 1. Pure single-domain non-core tasks (e.g. weather, connect/OAuth, invite, UPI, movies, web search)
-    has_compound = bool(re.search(r"\b(and|aur|fir|then)\b", low)) and len(low.split()) >= 6
+    has_compound = bool(mt_prof["has_conjunction"]) and len(mt_prof["buckets"]) >= 2
     if (
         extras
         and (extras & _NARROWABLE_DOMAIN_TOOLS)
@@ -6484,7 +6594,7 @@ def narrow_tools_for_turn(
         and not has_compound
     ):
         refined_extras = set(extras)
-        # Sub-narrow utilities_finance_weather to only the relevant utility
+        # Sub-narrow utilities_finance_weather to only the relevant utility(ies) requested
         if refined_extras & {"get_weather", "convert_currency", "get_market_price", "calculate"}:
             weather_w = {"weather", "wether", "mausam", "temperature", "temprature", "forecast", "rain", "raining", "climate"}
             currency_w = {"currency", "exchange", "usd", "inr", "eur", "gbp", "convert"}
@@ -6514,8 +6624,8 @@ def narrow_tools_for_turn(
     # 2. Pure Email intent (no calendar/reminder/python/note words)
     if (
         (extras & {"send_email", "search_user_emails"})
-        and not (words & {"meeting", "calendar", "event", "remind", "reminder", "yaad", "python", "code", "pdf", "excel", "drive", "github", "notion"})
-        and not has_compound
+        and not (words & {"meeting", "calendar", "event", "remind", "reminder", "yaad", "python", "code", "pdf", "excel", "drive", "github", "notion", "weather", "mausam"})
+        and not mt_prof["has_conjunction"]
     ):
         allowed = extras | keep_essentials | {"get_contact", "save_contact", "check_integrations_status"}
         narrowed = [t for t in tools if t.get("function", {}).get("name") in allowed]
@@ -6525,8 +6635,8 @@ def narrow_tools_for_turn(
     # 3. Pure Meeting / Calendar scheduling intent (without python/web/email/drive/notes)
     if (
         (words & {"meeting", "calendar", "appointment", "reschedule", "availability", "meet", "slot", "schedule"})
-        and not (words & {"python", "code", "chart", "plot", "search", "web", "google", "drive", "pdf", "excel", "email", "mail", "gmail", "note", "fact", "weather", "github", "notion"})
-        and not has_compound
+        and not (words & {"python", "code", "chart", "plot", "search", "web", "google", "drive", "pdf", "excel", "email", "mail", "gmail", "note", "fact", "weather", "mausam", "github", "notion"})
+        and not mt_prof["has_conjunction"]
     ):
         cal_set = {
             "create_meeting", "create_calendar_event", "schedule_event",
@@ -6541,8 +6651,8 @@ def narrow_tools_for_turn(
     # 4. Pure Reminder intent (without meeting/python/web/email/note)
     if (
         (words & {"remind", "reminder", "reminders", "yaad", "alarm"})
-        and not (words & {"meeting", "calendar", "python", "code", "web", "search", "email", "mail", "drive", "note", "fact", "pdf", "excel"})
-        and not has_compound
+        and not (words & {"meeting", "calendar", "python", "code", "web", "search", "email", "mail", "drive", "note", "fact", "pdf", "excel", "weather", "mausam"})
+        and not mt_prof["has_conjunction"]
     ):
         rem_set = {
             "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
