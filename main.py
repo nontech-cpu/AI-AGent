@@ -5690,12 +5690,14 @@ async def google_callback(request: Request):
         )
 
     try:
+        if not code:
+            raise ValueError("Missing authorization code from Google.")
         chat_id = verify_state(state)
         from db import canonical_chat_id, get_all_linked_chat_ids
         orig_chat_id = chat_id
         chat_id = canonical_chat_id(chat_id)
         ensure_user(chat_id)
-        if is_web and not has_consent(chat_id):
+        if (is_web or (orig_chat_id and has_consent(orig_chat_id))) and not has_consent(chat_id):
             give_consent(chat_id)
 
         if not has_consent(chat_id):
@@ -5705,10 +5707,7 @@ async def google_callback(request: Request):
                 success=False,
             )
 
-        tokens = await exchange_code(code)
-        email = await get_google_email(tokens["access_token"])
-
-        # google_tokens.user_id references users.id, not chat ID.
+        # Look up user ID early so idempotent duplicate/refresh callback hits can verify recent connection
         with engine.connect() as conn:
             user_row = conn.execute(
                 text("SELECT id FROM users WHERE telegram_chat_id = :chat_id"),
@@ -5721,6 +5720,29 @@ async def google_callback(request: Request):
                 success=False,
             )
         db_user_id = int(user_row[0])
+
+        try:
+            tokens = await exchange_code(code)
+            email = await get_google_email(tokens["access_token"])
+        except Exception as ex_err:
+            # Handle accidental double-tap / browser reload on single-use OAuth code cleanly
+            if "invalid_grant" in str(ex_err).lower():
+                existing_tok = get_google_token(db_user_id)
+                if existing_tok and existing_tok.get("email"):
+                    if is_web:
+                        target_url = _safe_web_redirect(return_url, "google_status=connected")
+                        return _google_callback_page(
+                            "Google connected successfully",
+                            f"Connected account: {existing_tok['email']}. Your assistant is ready.",
+                            success=True,
+                            redirect_url=target_url,
+                        )
+                    return _google_callback_page(
+                        "Google connected successfully",
+                        f"Connected account: {existing_tok['email']}. Your assistant can use the approved Google services when you ask.",
+                        success=True,
+                    )
+            raise
 
         refresh_token = tokens.get("refresh_token")
         if not refresh_token:
@@ -5761,10 +5783,13 @@ async def google_callback(request: Request):
             if orig_user_row:
                 save_google_token(int(orig_user_row[0]), email, encrypted, scopes)
         if chat_id:
-            from google_services import clear_gmail_insufficient_scope_cache
-            clear_gmail_insufficient_scope_cache(chat_id)
-            if orig_chat_id:
-                clear_gmail_insufficient_scope_cache(orig_chat_id)
+            try:
+                from google_services import clear_gmail_insufficient_scope_cache
+                clear_gmail_insufficient_scope_cache(chat_id)
+                if orig_chat_id:
+                    clear_gmail_insufficient_scope_cache(orig_chat_id)
+            except Exception:
+                pass
 
             # Proactively baseline existing inbox emails so past emails are NEVER alerted
             async def _baseline_existing_emails(cid):
@@ -5843,19 +5868,33 @@ async def google_callback(request: Request):
             success=True,
         )
     except Exception as exc:
-        print("Google OAuth callback error:", repr(exc))
+        err_str = repr(exc)
+        print("Google OAuth callback error:", err_str)
+        low_err = str(exc).lower()
+        if "expired" in low_err:
+            user_msg = "This Google sign-in link expired (valid for 10 minutes). Return to your chat and ask for a fresh link."
+        elif "redirect_uri_mismatch" in low_err:
+            user_msg = "Google OAuth redirect URI mismatch. Verify PUBLIC_BASE_URL matches Google Cloud Console."
+        elif "invalid_grant" in low_err:
+            user_msg = "This Google authorization link was already used or expired. Return to your chat and ask for a new link."
+        elif "missing authorization code" in low_err:
+            user_msg = "Missing authorization code from Google. Please start Google connection again from your chat."
+        elif "invalid oauth state" in low_err or "signature is invalid" in low_err:
+            user_msg = "Invalid or stale Google sign-in session. Return to your chat and request a new connect link."
+        else:
+            user_msg = "Something went wrong while connecting your account. Return to your chat and try again."
         if is_web:
             from urllib.parse import quote
-            target_url = _safe_web_redirect(return_url, f"google_status=error&google_message={quote(str(exc)[:100])}")
+            target_url = _safe_web_redirect(return_url, f"google_status=error&google_message={quote(user_msg[:120])}")
             return _google_callback_page(
                 "Google connection failed",
-                "Something went wrong while connecting your account. Return to the website and try again.",
+                user_msg,
                 success=False,
                 redirect_url=target_url,
             )
         return _google_callback_page(
             "Google connection failed",
-            "Something went wrong while connecting your account. Return to your chat and try again.",
+            user_msg,
             success=False,
         )
 

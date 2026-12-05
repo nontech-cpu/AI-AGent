@@ -99,11 +99,16 @@ def _fernet():
 
 
 def encrypt_token(token: str) -> str:
-    """Encrypt a Google refresh token using AES-256-GCM before saving it in the database."""
+    """Encrypt a Google refresh token using AES-256-GCM (falling back to authenticated Fernet if AES_SECRET_KEY is unset)."""
     if not token:
         raise ValueError("Cannot encrypt an empty token.")
 
-    return encrypt_aes256_gcm(token)
+    try:
+        return encrypt_aes256_gcm(token)
+    except RuntimeError:
+        if os.getenv("GOOGLE_TOKEN_KEY", "").strip() or GOOGLE_TOKEN_KEY:
+            return _fernet().encrypt(token.encode("utf-8")).decode("utf-8")
+        raise
 
 
 def decrypt_token(encrypted_token: str) -> str:
@@ -193,7 +198,7 @@ def verify_state_payload(state: str) -> dict:
 
     age = int(time.time()) - created_at
 
-    if age < 0 or age > STATE_MAX_AGE:
+    if age < -30 or age > STATE_MAX_AGE:
         raise ValueError("OAuth link expired. Request a new link.")
 
     return data
@@ -239,7 +244,16 @@ async def exchange_code(code: str) -> dict:
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(GOOGLE_TOKEN_URL, data=payload)
-        response.raise_for_status()
+        if response.status_code >= 400:
+            err_code = f"http_{response.status_code}"
+            err_desc = response.text[:240]
+            try:
+                err_json = response.json()
+                err_code = err_json.get("error") or err_code
+                err_desc = err_json.get("error_description") or err_desc
+            except Exception:
+                pass
+            raise RuntimeError(f"Google token exchange failed ({err_code}): {err_desc}")
         tokens = response.json()
 
     if not tokens.get("access_token"):
@@ -282,7 +296,16 @@ async def refresh_access_token(refresh_token: str) -> dict:
 
     async with httpx.AsyncClient(timeout=20.0) as client:
         response = await client.post(GOOGLE_TOKEN_URL, data=payload)
-        response.raise_for_status()
+        if response.status_code >= 400:
+            err_code = f"http_{response.status_code}"
+            err_desc = response.text[:240]
+            try:
+                err_json = response.json()
+                err_code = err_json.get("error") or err_code
+                err_desc = err_json.get("error_description") or err_desc
+            except Exception:
+                pass
+            raise RuntimeError(f"Google token exchange failed ({err_code}): {err_desc}")
         tokens = response.json()
 
     if not tokens.get("access_token"):

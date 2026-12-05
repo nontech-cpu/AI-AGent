@@ -218,3 +218,93 @@ async def test_google_callback_routes_notification_to_originating_chat():
         tg_post = captured_tg_posts[0]
         assert tg_post["json"]["chat_id"] == delivery_chat
         assert "Google account successfully connect ho gaya" in tg_post["json"]["text"]
+
+
+def test_encrypt_token_production_fallback_when_aes_secret_key_missing(monkeypatch):
+    """If AES_SECRET_KEY is missing in ENVIRONMENT=production while GOOGLE_TOKEN_KEY is set, encrypt_token must fall back cleanly to Fernet."""
+    import crypto
+    from cryptography.fernet import Fernet
+    fernet_k = Fernet.generate_key().decode("utf-8")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AES_SECRET_KEY", "")
+    monkeypatch.setenv("GOOGLE_TOKEN_KEY", fernet_k)
+    monkeypatch.setattr(google_auth, "GOOGLE_TOKEN_KEY", fernet_k)
+    crypto.reset_default_cipher()
+    try:
+        enc = google_auth.encrypt_token("1//prod_refresh_token_xyz")
+        assert enc != "1//prod_refresh_token_xyz"
+        assert google_auth.decrypt_token(enc) == "1//prod_refresh_token_xyz"
+    finally:
+        crypto.reset_default_cipher()
+
+
+def test_google_callback_missing_code_and_invalid_grant_idempotency():
+    """Verify clear error on missing code and idempotent success if user refreshes callback after token save."""
+    from unittest.mock import patch, AsyncMock
+    from fastapi.testclient import TestClient
+    from main import app
+
+    chat_id = 1234828592
+    state = google_auth.create_state(chat_id, source="tg")
+    client = TestClient(app)
+
+    # 1. Missing authorization code returns clear message
+    r_missing = client.get(f"/google/callback?state={state}")
+    assert r_missing.status_code == 200
+    assert "Missing authorization code from Google" in r_missing.text
+
+    # 2. Duplicate/refresh invalid_grant when google_tokens already exists -> clean success
+    with patch("main.exchange_code", new_callable=AsyncMock, side_effect=RuntimeError("Google token exchange failed (invalid_grant): Bad Request")), \
+         patch("main.has_consent", return_value=True), \
+         patch("main.get_google_token", return_value={"email": "neerav@test.com", "refresh_token_enc": "enc_tok"}):
+        r_dup = client.get(f"/google/callback?code=used_code&state={state}")
+        assert r_dup.status_code == 200
+        assert "Google connected successfully" in r_dup.text
+        assert "neerav@test.com" in r_dup.text
+
+
+def test_encrypt_token_production_fernet_fallback_without_aes_secret(monkeypatch):
+    """When ENVIRONMENT=production lacks AES_SECRET_KEY but has GOOGLE_TOKEN_KEY, OAuth token encryption falls back cleanly to Fernet."""
+    import crypto
+    raw_token = "1//09TestRefreshToken_ProdFallback"
+    fk = Fernet.generate_key().decode("utf-8")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("AES_SECRET_KEY", "")
+    monkeypatch.setenv("GOOGLE_TOKEN_KEY", fk)
+    monkeypatch.setattr(google_auth, "GOOGLE_TOKEN_KEY", fk)
+    crypto.reset_default_cipher()
+    try:
+        enc = google_auth.encrypt_token(raw_token)
+        assert enc != raw_token
+        assert google_auth.decrypt_token(enc) == raw_token
+    finally:
+        crypto.reset_default_cipher()
+
+
+def test_google_callback_diagnostics_and_idempotent_refresh():
+    """Verify clear callback diagnostics (missing code, expired state) and idempotent reload after invalid_grant."""
+    from fastapi.testclient import TestClient
+    from unittest.mock import patch, AsyncMock
+    import db
+    from main import app
+
+    chat_id = 1234828592
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    client = TestClient(app)
+    state = google_auth.create_state(chat_id, source="tg")
+
+    # 1. Missing code yields explicit actionable message
+    r_missing = client.get(f"/google/callback?state={state}")
+    assert r_missing.status_code == 200
+    assert "Missing authorization code from Google" in r_missing.text
+
+    # 2. Idempotent reload when exchange_code returns invalid_grant after recent token save
+    with patch("main.get_google_token", return_value={"email": "neerav@test.com", "refresh_token_enc": "enc"}), \
+         patch("main.exchange_code", new_callable=AsyncMock, side_effect=RuntimeError("Google token exchange failed (invalid_grant): Code was already redeemed.")):
+        r_reload = client.get(f"/google/callback?code=used_code&state={state}")
+        assert r_reload.status_code == 200
+        assert "Google connected successfully" in r_reload.text
+        assert "neerav@test.com" in r_reload.text
