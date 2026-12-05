@@ -1,0 +1,291 @@
+"""
+Comprehensive Verification Suite for SapticAI's 7 Token Optimization & Observability Pillars:
+1. Static/Dynamic Prompt Split + Cross-Provider Prompt Caching (Gemini, OpenAI, Anthropic, Groq)
+2. Slim Semantic JIT Tool Routing (18 lean core tools + targeted domain activation)
+3. Provider-Agnostic Nano/Fast Tier Routing & Cost/Savings Accounting (zero hardcoding)
+4. Tool Output Compaction preserving URLs/facts without raw HTML/log bloat
+5. Adaptive Output Token Budget + Pure-Ack Tool Stripping (concise replies preserved)
+6. Zero-Waste Grounding Verifier Skip on clean short tool confirmations (preserving hallucination & language guards)
+7. Per-Component Token Breakdown Persistence & /admin Observability Telemetry
+"""
+import json
+from unittest.mock import AsyncMock, patch
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+import db
+import llm.provider as llm_provider
+from core.token_budget import (
+    TurnTokenTracker,
+    compact_tool_result_for_llm,
+    estimate_cost_and_savings,
+    estimate_tokens,
+    extract_cached_tokens,
+    resolve_model_pricing,
+    set_active_token_tracker,
+    reset_active_token_tracker,
+)
+from agent.prompt import STATIC_SYSTEM_CORE, build_prompt_pair, get_jit_domain_rules
+from agent.tools import CORE_TOOL_NAMES, route_tools
+from agent.verifier import verify_and_ground_reply
+from agent.loop import run_agent_turn
+from connectors.trace import log_turn_trace
+from main import app
+
+
+@pytest.mark.asyncio
+async def test_static_prefix_byte_identical_across_users_and_cache_eligible():
+    """Pillar 1: STATIC_SYSTEM_CORE must remain byte-identical and >= 1,024 tokens for prompt caching."""
+    c1, c2 = 881001, 881002
+    db.ensure_user(c1)
+    db.ensure_user(c2)
+    with db.engine.begin() as conn:
+        conn.execute(text("UPDATE users SET first_name = 'Aarav', language = 'english' WHERE telegram_chat_id = :c"), {"c": c1})
+        conn.execute(text("UPDATE users SET first_name = 'Priya', language = 'hinglish' WHERE telegram_chat_id = :c"), {"c": c2})
+
+    s1, d1 = await build_prompt_pair(c1, "hello", activated_tool_names=set(CORE_TOOL_NAMES))
+    s2, d2 = await build_prompt_pair(c2, "send @Rahul on slack to check PR", activated_tool_names=set(CORE_TOOL_NAMES) | {"send_targeted_mention_message", "generate_payment_qr"})
+
+    assert s1 == s2 == STATIC_SYSTEM_CORE
+    assert estimate_tokens(STATIC_SYSTEM_CORE) >= 1024
+    assert "Aarav" in d1 and "Priya" in d2
+    assert "ACTIVE DOMAIN RULES:" not in d1
+    assert "Mentions & Phone Rule" in d2 and "Payments & Debt Rule" in d2
+    assert get_jit_domain_rules(set(CORE_TOOL_NAMES)) == ""
+
+
+def test_slim_core_tools_and_semantic_domain_activation():
+    """Pillar 2: Core tools stay <= 20; specialized domains activate ONLY when requested."""
+    assert len(CORE_TOOL_NAMES) <= 20
+    baseline_tools = route_tools("kal 5 baje gym ka reminder laga do")
+    baseline_names = {t["function"]["name"] for t in baseline_tools}
+    assert len(baseline_names) <= 20
+    assert "manage_invites" not in baseline_names
+    assert "track_travel_booking" not in baseline_names
+    assert "generate_payment_qr" not in baseline_names
+
+    # Mentions + phone trigger
+    mention_names = {t["function"]["name"] for t in route_tools("tell @amit +919876543210 to review this")}
+    assert "send_targeted_mention_message" in mention_names
+    assert "link_user_phone_number" in mention_names
+
+    # Invite trigger
+    invite_names = {t["function"]["name"] for t in route_tools("give me my invite link")}
+    assert "manage_invites" in invite_names
+
+    # Travel + Expense + Drive triggers
+    assert "track_travel_booking" in {t["function"]["name"] for t in route_tools("track my PNR Indigo 6E-204 flight")}
+    assert "log_expense" in {t["function"]["name"] for t in route_tools("log expense 450 rs dinner kharcha")}
+    assert "upload_to_drive" in {t["function"]["name"] for t in route_tools("upload pdf to my Google Drive folder")}
+
+
+def test_cross_provider_cache_extraction_pricing_and_nano_tiers(monkeypatch):
+    """Pillar 3 & 4: Uniform cache accounting, dynamic env pricing overrides, and nano routing across providers."""
+    assert extract_cached_tokens({"prompt_tokens_details": {"cached_tokens": 1200}}, "OpenAI") == 1200
+    assert extract_cached_tokens({"cachedContentTokenCount": 950}, "Gemini") == 950
+    assert extract_cached_tokens({"cache_read_input_tokens": 1400}, "Anthropic") == 1400
+
+    monkeypatch.setenv("MODEL_PRICING_OVERRIDES_JSON", json.dumps({"custom-nano": [0.20, 0.02, 0.80]}))
+    assert resolve_model_pricing("custom-nano", "OpenAI") == (0.20, 0.02, 0.80)
+    cost, savings = estimate_cost_and_savings("OpenAI", "custom-nano", prompt_tokens=2000, completion_tokens=500, cached_tokens=1000)
+    # 1000 uncached * 0.20/1M + 1000 cached * 0.02/1M + 500 out * 0.80/1M = 0.0002 + 0.00002 + 0.0004 = 0.00062
+    assert cost == pytest.approx(0.00062, abs=1e-6)
+    assert savings == pytest.approx(0.00018, abs=1e-6)
+
+    # Nano model candidate check across configured providers
+    g_cands = llm_provider.select_models_for_tier(llm_provider.GeminiProvider(api_key="x"), "nano")
+    o_cands = llm_provider.select_models_for_tier(llm_provider.OpenAIProvider(api_key="x"), "nano")
+    a_cands = llm_provider.select_models_for_tier(llm_provider.AnthropicProvider(api_key="x"), "nano")
+    q_cands = llm_provider.select_models_for_tier(llm_provider.GroqProvider(api_key="x"), "nano")
+    assert any("lite" in m for m in g_cands)
+    assert any("nano" in m or "mini" in m for m in o_cands)
+    assert any("haiku" in m for m in a_cands)
+    assert any("8b" in m or "20b" in m for m in q_cands)
+
+
+@pytest.mark.asyncio
+async def test_anthropic_provider_attaches_ephemeral_cache_control():
+    """Verify AnthropicProvider automatically marks STATIC_SYSTEM_CORE with cache_control ephemeral."""
+    captured = {}
+
+    class DummyResp:
+        status_code = 200
+        def json(self):
+            return {
+                "content": [{"type": "text", "text": "Confirmed."}],
+                "usage": {"input_tokens": 1500, "output_tokens": 12, "cache_read_input_tokens": 1200},
+            }
+
+    class DummyClient:
+        async def post(self, url, headers=None, json=None, timeout=None):
+            captured["payload"] = json
+            return DummyResp()
+
+    prov = llm_provider.AnthropicProvider(api_key="test-ant-key")
+    sys_msg = STATIC_SYSTEM_CORE + "\n\nRUNTIME SESSION & CONTEXT:\nUser: Test | Today: 2026-12-05"
+    resp = await prov.chat(
+        messages=[{"role": "system", "content": sys_msg}, {"role": "user", "content": "hi"}],
+        client=DummyClient(),
+        max_tokens=120,
+    )
+    sys_blocks = captured["payload"]["system"]
+    assert len(sys_blocks) == 2
+    assert sys_blocks[0].get("cache_control") == {"type": "ephemeral"}
+    assert "cache_control" not in sys_blocks[1]
+    assert resp.usage["cached_tokens"] == 1200
+
+
+def test_tool_output_compaction_caps_bloat_while_keeping_urls():
+    """Pillar 5: Bulky raw_content/html payloads are trimmed cleanly without losing structured fields."""
+    raw = {
+        "status": "success",
+        "title": "AI Summit",
+        "url": "https://example.com/summit",
+        "raw_content": "X" * 6000,
+        "results": [{"title": f"Item {i}"} for i in range(25)],
+    }
+    compacted = compact_tool_result_for_llm(raw, max_chars=2200)
+    assert len(compacted) <= 2200
+    assert "https://example.com/summit" in compacted
+    assert "Item 0" in compacted
+
+
+@pytest.mark.asyncio
+async def test_verifier_zero_waste_skip_vs_safety_enforcement():
+    """Pillar 6: Clean short tool confirmation skips extra LLM verifier call; ungrounded/Hinglish leak is STILL caught."""
+    trk = TurnTokenTracker()
+    tok = set_active_token_tracker(trk)
+    try:
+        async def _mock_verifier_chat(messages=None, **kwargs):
+            sys_m = (messages[0]["content"] if messages else "").lower()
+            if "translate/rewrite" in sys_m or "revising a draft" in sys_m:
+                return llm_provider.LLMResponse(text="Done! Your reminder is set for 5:00 PM.", provider="Gemini", model="gemini-2.5-flash-lite")
+            return llm_provider.LLMResponse(
+                text=json.dumps({"claims_action_done": True, "which_action": "schedule", "has_ungrounded_claims": False, "ungrounded_reason": ""}),
+                provider="Gemini",
+                model="gemini-2.5-flash-lite",
+            )
+
+        with patch("llm.provider.chat", side_effect=_mock_verifier_chat) as mock_llm:
+            ok, reply, viols = await verify_and_ground_reply(
+                draft_reply="Done! Reminder set for 5:00 PM.",
+                tool_results=[{"action": "create_reminder", "status": "success", "title": "Gym", "due_time": "17:00"}],
+                user_query="set gym reminder 5pm",
+                allow_llm=True,
+                user_lang="english",
+                explicit_lang_lock=True,
+            )
+            assert ok is True
+            assert viols == []
+            assert trk.verifier_skipped is True
+            assert mock_llm.call_count == 0
+
+            # Hinglish leak in locked English MUST still be caught & fixed without blindly skipping!
+            ok2, reply2, viols2 = await verify_and_ground_reply(
+                draft_reply="Done bhai! Aapka reminder set kar diya hai 5 baje ke liye.",
+                tool_results=[{"action": "create_reminder", "status": "success", "title": "Gym", "due_time": "17:00"}],
+                user_query="set gym reminder 5pm",
+                allow_llm=True,
+                user_lang="english",
+                explicit_lang_lock=True,
+            )
+            assert ok2 is False or "bhai" not in reply2.lower()
+            assert any("hinglish" in v.lower() for v in viols2)
+
+            # Fake Meet link hallucination MUST still be intercepted!
+            ok3, _, viols3 = await verify_and_ground_reply(
+                draft_reply="Meeting scheduled: https://meet.google.com/abc-defg-hij",
+                tool_results=[],
+                user_query="schedule a google meet tomorrow",
+                allow_llm=True,
+                user_lang="english",
+                explicit_lang_lock=False,
+            )
+            assert ok3 is False
+            assert len(viols3) >= 1
+    finally:
+        reset_active_token_tracker(tok)
+
+
+@pytest.mark.asyncio
+async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch):
+    """Pillar 5 + 7: Pure ack strips tools + caps max_tokens=180; detailed ask allows 1024; trace & /admin expose breakdown."""
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    chat_id = 881099
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    db.set_state(chat_id, "active")
+
+    seen_calls = []
+
+    async def fake_chat(messages=None, tools=None, max_tokens=None, stage=None, **kwargs):
+        seen_calls.append({"tools": tools, "max_tokens": max_tokens, "stage": stage, "sys": messages[0]["content"]})
+        return llm_provider.LLMResponse(
+            text="You're welcome!",
+            tool_calls=[],
+            usage={"prompt_tokens": 1600, "completion_tokens": 6, "total_tokens": 1606, "cached_tokens": 1300},
+            provider="Gemini",
+            model="gemini-3.5-flash",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_chat):
+        res_ack = await run_agent_turn(chat_id, "thanks", channel="web")
+
+    assert seen_calls[0]["tools"] is None
+    assert seen_calls[0]["max_tokens"] == 180
+    tb = res_ack["token_breakdown"]
+    assert tb["system_static_tokens"] >= 1024
+    assert tb["tool_schema_tokens"] == 0
+    assert tb["cached_tokens"] == 1300
+    assert tb["cache_hit_pct"] > 50.0
+
+    # Detailed query retains tools and allows full 1024 max_tokens
+    seen_calls.clear()
+    with patch("llm.provider.chat", side_effect=fake_chat):
+        await run_agent_turn(chat_id, "list all my reminders in detail please", channel="web")
+    assert seen_calls[0]["tools"] is not None and len(seen_calls[0]["tools"]) <= 28
+    assert seen_calls[0]["max_tokens"] == 1024
+
+    # Persist trace directly and inspect via /api/v1/admin/overview + /traces
+    tid = log_turn_trace(
+        chat_id=chat_id,
+        message="thanks",
+        tools_called=[],
+        tool_results=[],
+        guard_results={"is_grounded": True, "violations": []},
+        latency_ms=110,
+        tokens=1606,
+        reply_path="tool_calling_v2",
+        provider="Gemini",
+        model="gemini-3.5-flash",
+        llm_calls=1,
+        prompt_tokens=1600,
+        completion_tokens=6,
+        cached_tokens=1300,
+        token_breakdown=tb,
+    )
+    assert tid.startswith("tr_")
+
+    from api.v1.admin import _ensure_admin_tables, _issue_admin_token
+    monkeypatch.setenv("ENABLE_ADMIN_PANEL", "true")
+    monkeypatch.delenv("ADMIN_ALLOWED_IPS", raising=False)
+    _ensure_admin_tables()
+    client = TestClient(app)
+    token = _issue_admin_token(1, "token_admin")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    r_ov = client.get("/api/v1/admin/overview", headers=headers)
+    assert r_ov.status_code == 200
+    ov_data = r_ov.json()
+    tt = ov_data["token_telemetry"]
+    assert tt["total_cached_tokens"] >= 1300
+    assert tt["stage_totals"]["system_static_tokens"] >= 1024
+    assert tt["cache_savings_usd"] > 0
+
+    r_tr = client.get("/api/v1/admin/traces?limit=10", headers=headers)
+    assert r_tr.status_code == 200
+    matching = [x for x in r_tr.json()["traces"] if x["trace_id"] == tid]
+    assert len(matching) == 1
+    assert matching[0]["cached_tokens"] == 1300
+    assert matching[0]["token_breakdown"]["system_static_tokens"] >= 1024

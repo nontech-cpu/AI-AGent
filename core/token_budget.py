@@ -1,0 +1,258 @@
+"""
+SapticAI Provider-Agnostic Token Budgeting, Prompt Cache Accounting & Cost Estimator
+-----------------------------------------------------------------------------------
+Supports Gemini, OpenAI (ChatGPT), Anthropic Claude, and Groq uniformly:
+- Context-local TurnTokenTracker captures tokens across main turn, tool loops, verifier, and extractors
+- Extracts cached token counts across provider schemas (OpenAI prompt_tokens_details, Gemini cachedContentTokenCount, Anthropic cache_read_input_tokens)
+- Dynamic per-1M pricing table (overrideable via MODEL_PRICING_OVERRIDES_JSON) with cache savings math
+- Safe context & tool-output compaction without dropping grounding facts or IDs
+"""
+
+import os
+import json
+import contextvars
+from typing import Any, Dict, List, Optional, Tuple
+
+
+# Default per-1M token USD rates (input, cached_input, output). Override dynamically via MODEL_PRICING_OVERRIDES_JSON.
+_DEFAULT_PRICING_PER_1M: Dict[str, Tuple[float, float, float]] = {
+    # Google Gemini
+    "gemini-3.5-flash": (0.15, 0.0375, 0.60),
+    "gemini-3.5-flash-lite": (0.075, 0.01875, 0.30),
+    "gemini-3-flash-preview": (0.15, 0.0375, 0.60),
+    "gemini-2.5-flash": (0.15, 0.0375, 0.60),
+    "gemini-2.5-flash-lite": (0.075, 0.01875, 0.30),
+    "gemini-2.5-pro": (1.25, 0.3125, 10.00),
+    # OpenAI (ChatGPT)
+    "gpt-4o": (2.50, 1.25, 10.00),
+    "gpt-4o-mini": (0.15, 0.075, 0.60),
+    "gpt-4.1": (2.00, 0.50, 8.00),
+    "gpt-4.1-mini": (0.40, 0.10, 1.60),
+    "gpt-4.1-nano": (0.10, 0.025, 0.40),
+    "o4-mini": (1.10, 0.275, 4.40),
+    # Anthropic Claude
+    "claude-3-5-sonnet": (3.00, 0.30, 15.00),
+    "claude-3-5-haiku": (0.80, 0.08, 4.00),
+    # Groq
+    "openai/gpt-oss-120b": (0.15, 0.075, 0.60),
+    "openai/gpt-oss-20b": (0.075, 0.0375, 0.30),
+    "llama-3.3-70b-versatile": (0.59, 0.59, 0.79),
+    "llama-3.1-8b-instant": (0.05, 0.05, 0.08),
+}
+
+
+def _load_pricing_table() -> Dict[str, Tuple[float, float, float]]:
+    table = dict(_DEFAULT_PRICING_PER_1M)
+    raw = (os.getenv("MODEL_PRICING_OVERRIDES_JSON") or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                for m, vals in parsed.items():
+                    if isinstance(vals, (list, tuple)) and len(vals) >= 3:
+                        table[str(m).lower()] = (float(vals[0]), float(vals[1]), float(vals[2]))
+        except Exception:
+            pass
+    return table
+
+
+def estimate_tokens(val: Any) -> int:
+    """Fast, deterministic token estimate (~3.8 chars/token for mixed English/Hinglish/JSON)."""
+    if val is None:
+        return 0
+    if not isinstance(val, str):
+        try:
+            val = json.dumps(val, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            val = str(val)
+    n = len(val)
+    if n == 0:
+        return 0
+    return max(1, (n + 3) // 4)
+
+
+def extract_cached_tokens(usage_raw: Optional[Dict[str, Any]], provider_name: str = "") -> int:
+    """Normalize cached input token count across Gemini, OpenAI, Anthropic, and Groq."""
+    if not isinstance(usage_raw, dict):
+        return 0
+    # OpenAI & Gemini OpenAI-compat
+    ptd = usage_raw.get("prompt_tokens_details") or usage_raw.get("input_token_details") or {}
+    if isinstance(ptd, dict) and ptd.get("cached_tokens"):
+        return int(ptd.get("cached_tokens") or 0)
+    # Native Gemini usageMetadata
+    if usage_raw.get("cachedContentTokenCount"):
+        return int(usage_raw.get("cachedContentTokenCount") or 0)
+    # Anthropic native cache read tokens
+    if usage_raw.get("cache_read_input_tokens"):
+        return int(usage_raw.get("cache_read_input_tokens") or 0)
+    if usage_raw.get("cached_tokens"):
+        return int(usage_raw.get("cached_tokens") or 0)
+    return 0
+
+
+def resolve_model_pricing(model: str, provider: str = "") -> Tuple[float, float, float]:
+    table = _load_pricing_table()
+    m_low = (model or "").strip().lower()
+    if m_low in table:
+        return table[m_low]
+    for prefix, rates in table.items():
+        if prefix in m_low:
+            return rates
+    p_low = (provider or "").lower()
+    if "openai" in p_low:
+        return (0.40, 0.10, 1.60)
+    if "anthropic" in p_low:
+        return (3.00, 0.30, 15.00)
+    if "groq" in p_low:
+        return (0.15, 0.075, 0.60)
+    return (0.15, 0.0375, 0.60)
+
+
+def estimate_cost_and_savings(
+    provider: str,
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    cached_tokens: int = 0,
+) -> Tuple[float, float]:
+    """Return (actual_cost_usd, cache_savings_usd) accurate to 6 decimal places."""
+    in_rate, cache_rate, out_rate = resolve_model_pricing(model, provider)
+    pt = max(0, int(prompt_tokens or 0))
+    ct = max(0, int(completion_tokens or 0))
+    cached = max(0, min(pt, int(cached_tokens or 0)))
+    uncached = pt - cached
+
+    actual_usd = ((uncached * in_rate) + (cached * cache_rate) + (ct * out_rate)) / 1_000_000.0
+    uncached_baseline = ((pt * in_rate) + (ct * out_rate)) / 1_000_000.0
+    savings_usd = max(0.0, uncached_baseline - actual_usd)
+    return round(actual_usd, 6), round(savings_usd, 6)
+
+
+def compact_tool_result_for_llm(res: Any, max_chars: int = 2200) -> str:
+    """
+    Serialize tool output cleanly for Iteration >= 1 synthesis without flooding context
+    with repetitive raw HTML/logs while preserving all structured facts & URLs.
+    """
+    if not isinstance(res, dict):
+        s = str(res or "")
+        return s if len(s) <= max_chars else (s[: max_chars - 3] + "...")
+
+    # Compact bulky nested text fields first if serialized dict is too big
+    try:
+        raw_s = json.dumps(res, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        raw_s = str(res)
+    if len(raw_s) <= max_chars:
+        return raw_s
+
+    trimmed = dict(res)
+    for big_k in ("raw_content", "html", "body", "content", "snippet", "ocr_text", "transcript"):
+        if isinstance(trimmed.get(big_k), str) and len(trimmed[big_k]) > 700:
+            trimmed[big_k] = trimmed[big_k][:697] + "..."
+    for list_k in ("results", "items", "events", "reminders", "emails", "repos", "pages", "files"):
+        if isinstance(trimmed.get(list_k), list) and len(trimmed[list_k]) > 12:
+            trimmed[list_k] = trimmed[list_k][:12]
+    try:
+        out_s = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
+    except Exception:
+        out_s = str(trimmed)
+    return out_s if len(out_s) <= max_chars else (out_s[: max_chars - 3] + "...")
+
+
+class TurnTokenTracker:
+    """Per-turn stage-wise token & cache breakdown accumulator."""
+
+    def __init__(self) -> None:
+        self.system_static_tokens: int = 0
+        self.dynamic_context_tokens: int = 0
+        self.memory_tokens: int = 0
+        self.schedule_tokens: int = 0
+        self.history_tokens: int = 0
+        self.tool_schema_tokens: int = 0
+        self.tool_result_tokens: int = 0
+        self.verifier_tokens: int = 0
+        self.verifier_calls: int = 0
+        self.verifier_skipped: bool = False
+        self.extractor_tokens: int = 0
+        self.cached_tokens: int = 0
+        self.prompt_tokens: int = 0
+        self.completion_tokens: int = 0
+        self.model_tier: str = "primary"
+        self.provider: str = ""
+        self.model: str = ""
+
+    def record_llm_usage(
+        self,
+        stage: str,
+        usage: Optional[Dict[str, Any]],
+        provider: str = "",
+        model: str = "",
+    ) -> None:
+        if not isinstance(usage, dict):
+            return
+        pt = int(usage.get("prompt_tokens") or 0)
+        ct = int(usage.get("completion_tokens") or 0)
+        cached = int(usage.get("cached_tokens") or 0)
+        if stage in ("verifier", "audit", "rewrite"):
+            self.verifier_tokens += (pt + ct)
+            self.verifier_calls += 1
+        elif stage in ("extractor", "memory_extract"):
+            self.extractor_tokens += (pt + ct)
+        self.prompt_tokens += pt
+        self.completion_tokens += ct
+        self.cached_tokens += cached
+        if provider:
+            self.provider = provider
+        if model:
+            self.model = model
+
+    def to_breakdown_dict(self) -> Dict[str, Any]:
+        cost_usd, savings_usd = estimate_cost_and_savings(
+            self.provider,
+            self.model,
+            self.prompt_tokens,
+            self.completion_tokens,
+            self.cached_tokens,
+        )
+        cache_hit_pct = round((self.cached_tokens / self.prompt_tokens) * 100.0, 1) if self.prompt_tokens > 0 else 0.0
+        return {
+            "system_static_tokens": self.system_static_tokens,
+            "dynamic_context_tokens": self.dynamic_context_tokens,
+            "memory_tokens": self.memory_tokens,
+            "schedule_tokens": self.schedule_tokens,
+            "history_tokens": self.history_tokens,
+            "tool_schema_tokens": self.tool_schema_tokens,
+            "tool_result_tokens": self.tool_result_tokens,
+            "verifier_tokens": self.verifier_tokens,
+            "verifier_calls": self.verifier_calls,
+            "verifier_skipped": self.verifier_skipped,
+            "extractor_tokens": self.extractor_tokens,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "total_tokens": self.prompt_tokens + self.completion_tokens,
+            "cached_tokens": self.cached_tokens,
+            "cache_hit_pct": cache_hit_pct,
+            "model_tier": self.model_tier,
+            "estimated_cost_usd": cost_usd,
+            "cache_savings_usd": savings_usd,
+        }
+
+
+_ACTIVE_TOKEN_TRACKER: contextvars.ContextVar[Optional[TurnTokenTracker]] = contextvars.ContextVar(
+    "saptic_turn_token_tracker", default=None
+)
+
+
+def set_active_token_tracker(tracker: Optional[TurnTokenTracker]):
+    return _ACTIVE_TOKEN_TRACKER.set(tracker)
+
+
+def reset_active_token_tracker(token) -> None:
+    try:
+        _ACTIVE_TOKEN_TRACKER.reset(token)
+    except Exception:
+        _ACTIVE_TOKEN_TRACKER.set(None)
+
+
+def get_active_token_tracker() -> Optional[TurnTokenTracker]:
+    return _ACTIVE_TOKEN_TRACKER.get()

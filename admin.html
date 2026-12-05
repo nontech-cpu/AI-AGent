@@ -680,6 +680,17 @@
               <div id="overview-llm"></div>
             </div>
           </div>
+
+          <div class="panel" style="margin-top:18px;">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Token Budget, Prompt Cache &amp; Component Breakdown</h2>
+                <div class="panel-sub" id="token-telemetry-sub">Exact per-component token footprint across recent turns (System Core, Memory, History, Tools, Verifier &amp; Cache Savings)</div>
+              </div>
+              <div id="token-cost-badges" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+            </div>
+            <div id="overview-token-breakdown"></div>
+          </div>
         </section>
 
         <!-- TAB: USERS -->
@@ -1207,6 +1218,7 @@
         document.getElementById('pill-suspect').textContent = m.suspect_traces ?? 0;
         document.getElementById('pill-feedback').textContent = m.feedback_count ?? 0;
 
+        const tt = data.token_telemetry || {};
         const cards = [
           ['Total Users', m.total_users ?? 0, 'Registered SapticAI profiles'],
           ['Active Memories', m.active_memories ?? 0, 'Synced vault notes & facts'],
@@ -1215,6 +1227,7 @@
           ['Lists', m.total_lists ?? 0, 'Checklist collections'],
           ['Chat Messages', m.total_chat_messages ?? 0, 'Persisted dialogue turns'],
           ['Turn Traces', m.total_traces ?? 0, `Avg latency ${m.avg_turn_latency_ms ?? 0}ms`],
+          ['Token & Cache Hit', `${tt.cache_hit_pct ?? 0}%`, `${(tt.total_tokens ?? 0).toLocaleString()} tok · $${Number(tt.estimated_cost_usd ?? 0).toFixed(4)}`],
           ['Suspect Guardrails', m.suspect_traces ?? 0, 'Flagged hallucination risks'],
           ['Feedback Score', `${m.avg_feedback_rating ?? 0}/5`, `${m.feedback_count ?? 0} total submissions`],
         ];
@@ -1265,6 +1278,54 @@
                </div>`
           }
         `;
+
+        // Render Token Budget, Prompt Cache & Component Breakdown panel
+        const stageTotals = tt.stage_totals || {};
+        const stageRows = [
+          ['Static System Core (Cacheable Prefix)', stageTotals.system_static_tokens ?? 0, '#60a5fa'],
+          ['Dynamic Context & JIT Rules', stageTotals.dynamic_context_tokens ?? 0, '#a78bfa'],
+          ['Retrieved Memory Vault', stageTotals.memory_tokens ?? 0, '#34d399'],
+          ['Schedule Block', stageTotals.schedule_tokens ?? 0, '#fbbf24'],
+          ['Chat History & Summary', stageTotals.history_tokens ?? 0, '#38bdf8'],
+          ['Activated Tool Schemas', stageTotals.tool_schema_tokens ?? 0, '#f472b6'],
+          ['Compacted Tool Outputs', stageTotals.tool_result_tokens ?? 0, '#fb923c'],
+          ['Grounding Verifier Calls', stageTotals.verifier_tokens ?? 0, '#f87171'],
+          ['Assistant Completion Tokens', stageTotals.completion_tokens ?? tt.total_completion_tokens ?? 0, '#22d3ee'],
+        ];
+        const stageSum = stageRows.reduce((acc, [, v]) => acc + Number(v || 0), 0);
+        const badgesEl = document.getElementById('token-cost-badges');
+        if (badgesEl) {
+          badgesEl.innerHTML = [
+            `<span class="badge badge-blue">Sample: ${esc(tt.recent_sample_count ?? 0)} turns</span>`,
+            `<span class="badge badge-ok">Cached: ${(tt.total_cached_tokens ?? 0).toLocaleString()} (${esc(tt.cache_hit_pct ?? 0)}%)</span>`,
+            `<span class="badge badge-ok">Cache Saved: $${Number(tt.cache_savings_usd ?? 0).toFixed(4)}</span>`,
+            `<span class="badge badge-blue">Verifier Skips: ${esc(tt.verifier_skipped_turns ?? 0)}</span>`,
+          ].join('');
+        }
+        const tbEl = document.getElementById('overview-token-breakdown');
+        if (tbEl) {
+          if (stageSum === 0 && (tt.total_tokens ?? 0) === 0) {
+            tbEl.innerHTML = '<div style="color:var(--text-muted); font-size:13px;">No token breakdown traces recorded yet. Send a chat turn to inspect component costs.</div>';
+          } else {
+            const denom = stageSum > 0 ? stageSum : 1;
+            const barSegs = stageRows.filter(([, v]) => Number(v) > 0).map(([lbl, v, col]) => {
+              const pct = ((Number(v) / denom) * 100).toFixed(1);
+              return `<div title="${esc(lbl)}: ${esc(v)} tok (${esc(pct)}%)" style="width:${pct}%; background:${col}; height:10px;"></div>`;
+            }).join('');
+            tbEl.innerHTML = `
+              <div style="display:flex; overflow:hidden; border-radius:999px; background:rgba(255,255,255,0.06); margin-bottom:14px;">${barSegs}</div>
+              <div class="table-wrap"><table><tbody>
+                ${stageRows.map(([lbl, v, col]) => {
+                  const pct = stageSum > 0 ? ((Number(v) / denom) * 100).toFixed(1) : '0.0';
+                  return `<tr>
+                    <td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${col};margin-right:8px;"></span>${esc(lbl)}</td>
+                    <td style="text-align:right;" class="mono">${Number(v || 0).toLocaleString()} tok (${esc(pct)}%)</td>
+                  </tr>`;
+                }).join('')}
+              </tbody></table></div>
+            `;
+          }
+        }
       } catch (err) {
         showToast(err.message, 'err');
       }
@@ -1460,7 +1521,16 @@
           tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);">No traces match current filter.</td></tr>';
           return;
         }
-        tbody.innerHTML = rows.map(t => `
+        tbody.innerHTML = rows.map(t => {
+          const tb = t.token_breakdown || {};
+          const cached = Number(t.cached_tokens ?? tb.cached_tokens ?? 0);
+          const pt = Number(t.prompt_tokens ?? tb.prompt_tokens ?? 0);
+          const ct = Number(t.completion_tokens ?? tb.completion_tokens ?? 0);
+          const cachePct = pt > 0 ? Math.round((cached / pt) * 100) : Number(tb.cache_hit_pct ?? 0);
+          const stageChips = Object.keys(tb).length
+            ? `<div class="mono" style="font-size:10.5px; color:var(--text-dim); margin-top:3px;">Sys:${esc(tb.system_static_tokens ?? 0)} · Mem:${esc(tb.memory_tokens ?? 0)} · Tools:${esc(tb.tool_schema_tokens ?? 0)} · Ver:${esc(tb.verifier_tokens ?? 0)}${tb.verifier_skipped ? ' (skip)' : ''} · Cache:${esc(cachePct)}% · $${Number(tb.estimated_cost_usd ?? 0).toFixed(5)}</div>`
+            : '';
+          return `
           <tr>
             <td class="mono" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(t.created_at))}</td>
             <td class="mono" style="font-size:12px;">${esc(t.chat_id)}</td>
@@ -1470,7 +1540,8 @@
             </td>
             <td class="mono" style="font-size:12px;">
               <div>${esc(t.provider || '—')} / ${esc(t.model || '—')}</div>
-              <div style="color:var(--text-muted);">${esc(t.latency_ms ?? 0)}ms · ${esc(t.tokens ?? 0)} tok ${t.fallback_used ? '· fallback' : ''}</div>
+              <div style="color:var(--text-muted);">${esc(t.latency_ms ?? 0)}ms · ${esc(t.tokens ?? 0)} tok${pt ? ` (${esc(pt)}↑/${esc(ct)}↓)` : ''} ${t.fallback_used ? '· fallback' : ''}</div>
+              ${stageChips}
             </td>
             <td>
               ${t.is_suspect
@@ -1478,7 +1549,7 @@
                 : '<span class="badge badge-ok">Clean</span>'}
             </td>
           </tr>
-        `).join('');
+        `;}).join('');
       } catch (err) {
         tbody.innerHTML = `<tr><td colspan="5" style="color:#fca5a5;">${esc(err.message)}</td></tr>`;
       }

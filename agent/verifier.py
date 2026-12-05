@@ -210,9 +210,9 @@ async def rewrite_reply_with_grounding(
             f"4. Respond 100% in {eff_lang.upper()}."
         )
         rewrite_user = (
-            f"User Message:\n{user_query}\n\n"
-            f"Verified Evidence:\n{evidence_str or '[None]'}\n\n"
-            f"Draft Reply to Fix:\n{draft_reply}"
+            f"User Message:\n{user_query[:350]}\n\n"
+            f"Verified Evidence:\n{(evidence_str or '[None]')[:1200]}\n\n"
+            f"Draft Reply to Fix:\n{draft_reply[:900]}"
         )
         resp = await llm_provider.chat(
             messages=[
@@ -221,7 +221,9 @@ async def rewrite_reply_with_grounding(
             ],
             temperature=0.2,
             timeout=8.0,
-            tier="fast",
+            tier="nano",
+            max_tokens=360,
+            stage="verifier",
         )
         candidate = (resp.text or "").strip() if resp else ""
         # Reject mock JSON audit outputs or empty responses so fallback i18n handles cleanly
@@ -476,9 +478,9 @@ async def audit_claims_with_llm(
     try:
         import llm.provider as llm_provider
         user_content = (
-            f"User Query:\n{user_query}\n\n"
-            f"Evidence (Tool Results & Memory):\n{evidence_str or '[No tool or memory evidence]'}\n\n"
-            f"Draft Reply to Audit:\n{draft_reply}"
+            f"User Query:\n{user_query[:350]}\n\n"
+            f"Evidence (Tool Results & Memory):\n{(evidence_str or '[No tool or memory evidence]')[:1100]}\n\n"
+            f"Draft Reply to Audit:\n{draft_reply[:900]}"
         )
         resp = await llm_provider.chat(
             messages=[
@@ -489,7 +491,9 @@ async def audit_claims_with_llm(
             temperature=0.0,
             timeout=5.0,
             max_retries_per_provider=0,
-            tier="fast"
+            tier="nano",
+            max_tokens=200,
+            stage="verifier",
         )
         if resp.text:
             cleaned_text = resp.text.strip()
@@ -587,13 +591,69 @@ async def verify_and_ground_reply(
         len(clean_reply_stripped.split()) <= 60
     )
     if is_clarifying_question or len(clean_reply_stripped.split()) <= 3:
+        try:
+            from core.token_budget import get_active_token_tracker
+            trk = get_active_token_tracker()
+            if trk is not None:
+                trk.verifier_skipped = True
+        except Exception:
+            pass
         return True, sanitize_regional_scripts(draft_reply), []
+
+    # Check Hinglish leak in English BEFORE LLM audit skip (strictly when language lock + LLM rewrite are active)
+    has_hinglish_leak = (explicit_lang_lock and eff_lang == "english" and _has_hinglish_leak_in_english(draft_reply))
+    if has_hinglish_leak and allow_llm:
+        evidence_text_tmp = extract_evidence_text(tool_results, memory_context, user_query, recent_history)
+        rewritten = await rewrite_reply_with_grounding(
+            draft_reply,
+            "Translate/rewrite this exact grounded reply into 100% pure, crisp, natural ENGLISH. Remove all Hindi/Hinglish words such as 'bhai', 'kar diya', 'hai', 'krdiya', etc. Preserve exact verified facts, times, and titles.",
+            evidence_text_tmp,
+            user_query,
+            "english",
+        )
+        if rewritten and not _has_hinglish_leak_in_english(rewritten):
+            return False, rewritten, list(violations_det) + ["Hinglish phrase leaked into an English turn"]
+        violations_det.append("Hinglish phrase leaked into an English turn")
+
+    # Zero-Waste Grounding Skip: ONLY when a mutating (non-read-only) tool succeeded cleanly
+    # and the short confirmation has zero risky external/route/link/email/hinglish claims
+    low_d = clean_reply_stripped.lower()
+    has_risky_surface = (
+        has_hinglish_leak
+        or has_external_artifacts
+        or bool(EMAIL_PATTERN.search(clean_reply_stripped))
+        or any(w in low_d for w in ("mall", "route", "highway", "bypass", "booked", "book kr", "book kar", "km ", "minute", "order", "seattle", "microsoft"))
+    )
+    has_clean_mutating_tool = bool(tool_results) and not any(
+        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
+    ) and any(
+        isinstance(tr, dict)
+        and str(tr.get("tool_name") or tr.get("action") or "").lower() not in READ_ONLY_TOOL_NAMES
+        and (tr.get("status") in ("success", "ok", "needs_confirmation", "conflict_detected", "quota_unavailable") or tr.get("ok") is True or tr.get("found") is True)
+        for tr in tool_results
+    )
+    if not has_risky_surface and has_clean_mutating_tool and len(clean_reply_stripped.split()) <= 75:
+        try:
+            from core.token_budget import get_active_token_tracker
+            trk = get_active_token_tracker()
+            if trk is not None:
+                trk.verifier_skipped = True
+        except Exception:
+            pass
+        return True, sanitize_regional_scripts(draft_reply), list(violations_det)
 
     evidence_text = extract_evidence_text(tool_results, memory_context, user_query, recent_history)
 
     # 2. Structured LLM Claim Checker (skipped cleanly when caller explicitly disables LLM auditing)
     violations = list(violations_det)
     if not allow_llm:
+        try:
+            from core.token_budget import get_active_token_tracker
+            trk = get_active_token_tracker()
+            if trk is not None:
+                trk.verifier_skipped = True
+        except Exception:
+            pass
         return True, sanitize_regional_scripts(draft_reply), violations
     audit = await audit_claims_with_llm(draft_reply, evidence_text, user_query)
 

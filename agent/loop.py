@@ -245,6 +245,31 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     Executes a single user turn through the Pure ChatGPT-Grade Native Tool-Calling Loop.
     Zero brittle regexes. All routing is performed natively by the LLM via semantic understanding.
     """
+    from core.token_budget import TurnTokenTracker, set_active_token_tracker, reset_active_token_tracker
+    token_tracker = TurnTokenTracker()
+    ctx_tok = set_active_token_tracker(token_tracker)
+    try:
+        return await _run_agent_turn_impl(
+            chat_id=chat_id,
+            user_text=user_text,
+            custom_system=custom_system,
+            channel=channel,
+            token_tracker=token_tracker,
+        )
+    finally:
+        reset_active_token_tracker(ctx_tok)
+
+
+async def _run_agent_turn_impl(
+    chat_id: int,
+    user_text: str,
+    custom_system: Optional[str] = None,
+    channel: str = "telegram",
+    token_tracker: Any = None,
+) -> Dict[str, Any]:
+    from core.token_budget import TurnTokenTracker, estimate_tokens, compact_tool_result_for_llm
+    if token_tracker is None:
+        token_tracker = TurnTokenTracker()
     start_ts = time.time()
     delivery_chat_id = chat_id
     chat_id = db.canonical_chat_id(chat_id)
@@ -623,13 +648,13 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
 
     # 4. Context assembly, system prompt & semantic tool routing (1 concurrent wave)
     from memory.store import get_conversation_summary, save_conversation_summary, resolve_user_id
-    from agent.prompt import build_runtime_system_prompt
+    from agent.prompt import build_prompt_pair
     from agent.tools import route_tools
 
     from state.timeline import format_continuous_timeline_prompt_block
     mem_task = asyncio.create_task(asyncio.to_thread(assemble_memory_context, chat_id, user_text))
     pref_task = asyncio.create_task(asyncio.to_thread(db.get_user_preference, chat_id))
-    # Pre-warm continuous timeline cache concurrently with mem_task so build_runtime_system_prompt hits 0ms cache
+    # Pre-warm continuous timeline cache concurrently with mem_task so build_prompt_pair hits 0ms cache
     timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
 
     async def _load_uid_and_summary():
@@ -654,25 +679,62 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     except Exception:
         pass
 
+    _u_clean_ack = re.sub(r"[^\w\s]", "", (user_text or "").strip().lower()).strip()
+    _is_pure_ack_turn = bool(
+        _u_clean_ack in {
+            "ok", "okay", "k", "kk", "thanks", "thank you", "thnx", "ty", "tysm",
+            "cool", "nice", "good", "great", "awesome", "perfect", "done", "got it",
+            "bye", "good night", "gn", "hmm", "hmmm", "haan", "theek h",
+            "theek hai", "thik hai", "sahi h", "badhiya", "shukriya", "dhanyawad",
+        }
+        and not active_pending
+        and "@" not in (user_text or "")
+    )
+    if _is_pure_ack_turn:
+        effective_tools = []
+    else:
+        effective_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
+
+    activated_tool_names = {
+        (t.get("function") or {}).get("name")
+        for t in (effective_tools or [])
+        if isinstance(t, dict) and isinstance(t.get("function"), dict) and t["function"].get("name")
+    }
+
     async def _build_prompt_after_mem():
         m, p, _ = await asyncio.gather(mem_task, pref_task, timeline_warm_task)
-        return await build_runtime_system_prompt(chat_id, user_text, custom_system, mem_ctx=m, user_pref=p)
+        if custom_system:
+            return (custom_system, "")
+        return await build_prompt_pair(
+            chat_id,
+            user_text,
+            mem_ctx=m,
+            user_pref=p,
+            activated_tool_names=activated_tool_names,
+        )
 
     (
         mem_ctx,
         pref,
         (uid, running_summary),
         all_turns,
-        system_content,
-        effective_tools,
+        prompt_pair,
     ) = await asyncio.gather(
         mem_task,
         pref_task,
         _load_uid_and_summary(),
         asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel),
         _build_prompt_after_mem(),
-        asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed),
     )
+    static_core, dynamic_ctx = prompt_pair
+    system_content = f"{static_core}\n\n{dynamic_ctx}" if dynamic_ctx else static_core
+
+    token_tracker.system_static_tokens = estimate_tokens(static_core)
+    token_tracker.dynamic_context_tokens = estimate_tokens(dynamic_ctx)
+    token_tracker.memory_tokens = estimate_tokens((mem_ctx or {}).get("formatted_block") or "")
+    _sched_m = re.search(r"^- Schedule:\s*(.+)$", dynamic_ctx or "", re.MULTILINE)
+    token_tracker.schedule_tokens = estimate_tokens(_sched_m.group(1)) if _sched_m else 0
+    token_tracker.tool_schema_tokens = estimate_tokens(effective_tools) if effective_tools else 0
 
     raw_pref_lang = (pref.get("reply_language") or "").strip().lower()
     has_explicit_lang_lock = bool(raw_pref_lang and raw_pref_lang not in ("auto", "none"))
@@ -732,6 +794,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
 
     messages.extend(sanitized_history)
     messages.append({"role": "user", "content": user_text})
+    token_tracker.history_tokens = estimate_tokens(sanitized_history) + estimate_tokens(running_summary or "")
 
     tool_calls_executed = []
     tool_results_list = []
@@ -757,6 +820,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     trace_llm_calls = 0
     trace_prompt_tokens = 0
     trace_completion_tokens = 0
+    trace_cached_tokens = 0
     trace_error_type = None
     has_mem_data = bool(
         mem_ctx and (
@@ -778,20 +842,10 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         for iteration in range(MAX_TOOL_ITERATIONS):
-            # Dynamic Token Budget:
-            # - Pure acknowledgments/feedback ('Good', 'Thanks', 'Ok'): 150 max_tokens (saves ~85% generation tokens).
-            # - Real queries & detailed explanations: 1024 max_tokens (ensures zero premature truncation).
-            turn_max_tokens = 1024
-
-            payload = {
-                "model": current_model,
-                "temperature": 0.2 if effective_tools else 0.7,
-                "messages": messages,
-                "max_tokens": turn_max_tokens,
-            }
-            # Send tools schema on iteration 0, but for terminal/informational tools on iteration >= 1,
-            # drop the tools schema to reduce payload by ~2,500 tokens, avoid Groq 413/429 limits,
-            # and ensure fast, pure conversational synthesis (ChatGPT/Instinct style).
+            # Adaptive Output Token Budget:
+            # - Pure acknowledgments ('Good', 'Thanks', 'Ok'): 180 max_tokens
+            # - Standard confirmations/quick Q&A: 520 max_tokens (crisp replies, zero bloat)
+            # - Explicit detailed/list/code/research queries: 1024 max_tokens
             is_terminal_synthesis = (
                 iteration >= 1 and bool(tool_calls_executed) and
                 tool_calls_executed[-1] in {
@@ -801,9 +855,42 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                     "delete_reminder", "create_meeting", "save_note_or_fact", "save_contact",
                     "manage_smart_list", "create_packing_list", "send_email", "execute_python_code",
                     "list_notion_pages", "get_notion_page_content", "create_notion_page", "update_notion_page", "delete_notion_page",
-                    "list_github_repos", "get_github_file", "update_github_file", "list_github_issues"
+                    "list_github_repos", "get_github_file", "update_github_file", "list_github_issues",
+                    "manage_invites", "log_expense", "get_expense_summary", "export_expenses_to_drive",
+                    "track_travel_booking", "get_travel_status", "manage_subscription", "get_memory_health_radar",
+                    "upload_to_drive", "search_drive_files", "read_drive_document", "create_drive_folder",
+                    "generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests",
+                    "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
+                    "set_user_language", "set_user_preference",
                 }
             )
+            _u_low = (user_text or "").lower()
+            _wants_detail = any(w in _u_low for w in (
+                "detail", "detailed", "explain", "samjhao", "step by step", "steps",
+                "list", "schedule", "agenda", "all ", "sabhi", "saare", "saara",
+                "summary", "summarize", "code", "script", "python", "write ", "draft ",
+                "compare", "difference", "breakdown", "report", "emails", "github", "notion",
+                "history", "show me", "batao",
+            )) or len(user_text or "") > 140
+            if _is_pure_ack_turn:
+                turn_max_tokens = 180
+            elif _wants_detail or (iteration >= 1 and bool(tool_calls_executed) and tool_calls_executed[-1] in {
+                "search_web", "read_webpage", "list_reminders", "get_schedule",
+                "list_notion_pages", "get_notion_page_content", "list_github_repos",
+                "get_github_file", "list_github_issues", "search_memory", "execute_python_code",
+                "get_expense_summary", "get_memory_health_radar", "get_travel_status",
+                "search_drive_files", "read_drive_document",
+            }):
+                turn_max_tokens = 1024
+            else:
+                turn_max_tokens = 520
+
+            payload = {
+                "model": current_model,
+                "temperature": 0.2 if effective_tools else 0.7,
+                "messages": messages,
+                "max_tokens": turn_max_tokens,
+            }
 
             if effective_tools and not is_terminal_synthesis and not clarify_only_mode:
                 payload["tools"] = effective_tools
@@ -832,7 +919,9 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                     max_retries_per_provider=0,
                     client=client,
                     require_tool_on_fallback=False,
-                    tier=("fast" if is_light_turn else "primary")
+                    tier=("fast" if is_light_turn else "primary"),
+                    max_tokens=turn_max_tokens,
+                    stage=("synthesis" if is_light_turn else "main"),
                 )
             except Exception as llm_err:
                 logger.error(f"Turn iteration {iteration} LLM call failed: {llm_err}")
@@ -850,6 +939,7 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                 trace_fallback_reason = llm_resp.fallback_reason
             trace_prompt_tokens += llm_resp.usage.get("prompt_tokens", 0)
             trace_completion_tokens += llm_resp.usage.get("completion_tokens", 0)
+            trace_cached_tokens += int(llm_resp.usage.get("cached_tokens", 0) or 0)
             total_tokens += llm_resp.usage.get("total_tokens", 0)
 
             choice_msg = {
@@ -1292,9 +1382,10 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                             final_reply = f"{comp_receipts}\n\n{final_reply}".strip()
                         break
 
-                # Sanitize untrusted content before appending tool result to messages
-                raw_json = safe_json_dumps(tool_result, ensure_ascii=False)
+                # Sanitize and compact untrusted tool content before appending to synthesis context
+                raw_json = compact_tool_result_for_llm(tool_result, max_chars=2200)
                 clean_json = sanitize_untrusted_content(raw_json)
+                token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call_id,
@@ -1474,8 +1565,16 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                 fb_llm_resp = await llm_provider.chat(
                     messages=rec_messages,
                     temperature=0.3,
-                    timeout=15.0
+                    timeout=15.0,
+                    max_tokens=480,
+                    stage="recovery",
                 )
+                if getattr(fb_llm_resp, "usage", None):
+                    trace_llm_calls += 1
+                    trace_prompt_tokens += int(fb_llm_resp.usage.get("prompt_tokens", 0) or 0)
+                    trace_completion_tokens += int(fb_llm_resp.usage.get("completion_tokens", 0) or 0)
+                    trace_cached_tokens += int(fb_llm_resp.usage.get("cached_tokens", 0) or 0)
+                    total_tokens += int(fb_llm_resp.usage.get("total_tokens", 0) or 0)
                 if fb_llm_resp.text:
                     final_reply = fb_llm_resp.text.strip()
             except Exception as fb_err:
@@ -1630,6 +1729,22 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
     except Exception as emb_err:
         logger.warning(f"Early morning briefing record error: {emb_err}")
 
+    # Reconcile token tracker with loop counters (covers mocked llm_provider.chat calls as well)
+    if token_tracker.prompt_tokens < trace_prompt_tokens:
+        token_tracker.prompt_tokens = trace_prompt_tokens
+    if token_tracker.completion_tokens < trace_completion_tokens:
+        token_tracker.completion_tokens = trace_completion_tokens
+    if token_tracker.cached_tokens < trace_cached_tokens:
+        token_tracker.cached_tokens = trace_cached_tokens
+    if not token_tracker.provider:
+        token_tracker.provider = trace_provider
+    if not token_tracker.model:
+        token_tracker.model = trace_model
+    trace_prompt_tokens = max(trace_prompt_tokens, token_tracker.prompt_tokens)
+    trace_completion_tokens = max(trace_completion_tokens, token_tracker.completion_tokens)
+    total_tokens = max(total_tokens, token_tracker.prompt_tokens + token_tracker.completion_tokens)
+    token_breakdown = token_tracker.to_breakdown_dict()
+
     # Non-blocking background persistence & tracing (off critical latency path)
     skip_loop_chat_log = hasattr(db, "has_external_chat_log_writer") and db.has_external_chat_log_writer()
 
@@ -1666,7 +1781,9 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
                 prompt_tokens=trace_prompt_tokens,
                 completion_tokens=trace_completion_tokens,
                 error_type=trace_error_type,
-                memory_status=trace_memory_status
+                memory_status=trace_memory_status,
+                cached_tokens=token_breakdown["cached_tokens"],
+                token_breakdown=token_breakdown,
             )
         except Exception as post_err:
             logger.warning(f"Post-turn persist error: {post_err}")
@@ -1783,5 +1900,6 @@ async def run_agent_turn(chat_id: int, user_text: str, custom_system: Optional[s
         "violations": violations,
         "latency_ms": latency_ms,
         "tokens_used": total_tokens,
+        "token_breakdown": token_breakdown,
         "memory_context": mem_ctx
     }

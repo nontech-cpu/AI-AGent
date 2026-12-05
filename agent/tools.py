@@ -6057,14 +6057,12 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
 
 CORE_TOOL_NAMES = {
-    'calculate',
-    "execute_python_code", "create_reminder", "update_reminder", "delete_reminder", "list_reminders", "get_schedule",
-    "save_note_or_fact", "delete_note_or_fact", "search_memory", "save_contact", "get_contact", "list_contacts", "get_commitments",
-    "update_contact_commitment", "manage_relationship", "set_user_timezone", "set_user_language", "set_user_preference", "ask_user", "learn_user_correction",
-    "connect_integration", "disconnect_integration", "check_integrations_status", "create_meeting", "create_calendar_event", "schedule_event",
-    "search_web", "find_nearby_places",
-    "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
-    "process_brain_dump", "manage_invites"
+    "execute_python_code",
+    "create_reminder", "update_reminder", "delete_reminder", "list_reminders", "get_schedule",
+    "save_note_or_fact", "search_memory", "save_contact", "get_contact",
+    "set_user_language", "set_user_preference", "ask_user", "learn_user_correction",
+    "check_integrations_status", "create_meeting", "create_calendar_event",
+    "search_web",
 }
 
 # Dead keyword routing and duplicate _cosine_similarity excised per Phase 7c Item 6
@@ -6072,7 +6070,7 @@ CORE_TOOL_NAMES = {
 
 TOOL_GROUPS = {
     "communication_mentions": {
-        "description": "mention contact message telegram dispatch targeted directive tag user send task notify phone number direct work ui design link unlink phone remove",
+        "description": "mention contact message telegram dispatch targeted directive tag user send task notify phone number mobile link unlink phone remove",
         "tools": {"send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number"}
     },
     "payment_upi_qr": {
@@ -6092,7 +6090,7 @@ TOOL_GROUPS = {
         "tools": {"send_email", "search_user_emails"}
     },
     "utilities_finance_weather": {
-        "description": "weather mausam temperature forecast rain climate atmosphere currency exchange rate market price crypto gold silver sona chandi bhav daam stock calculation math",
+        "description": "weather mausam temperature forecast rain climate atmosphere currency exchange rate market price crypto gold silver sona chandi bhav daam stock calculate calculation math percentage",
         "tools": {"get_weather", "convert_currency", "get_market_price", "calculate"}
     },
     "organization_lists": {
@@ -6114,6 +6112,30 @@ TOOL_GROUPS = {
     "privacy_data": {
         "description": "permanently erase delete dlete wipe all user data and memory memories account reset clear history uda do clean slate bhool jao",
         "tools": {"request_master_privacy_wipe", "clear_chat_history"}
+    },
+    "memory_cleanup": {
+        "description": "delete forget remove note fact memory erase clear bhool hatao",
+        "tools": {"delete_note_or_fact"}
+    },
+    "contacts_crm": {
+        "description": "contacts list people family friend manager dad mom papa bhai relationship commitment promise owes lene dene birthday",
+        "tools": {"list_contacts", "get_commitments", "update_contact_commitment", "manage_relationship"}
+    },
+    "integrations_auth": {
+        "description": "connect link disconnect unlink remove oauth account google gmail calendar drive github notion integration",
+        "tools": {"connect_integration", "disconnect_integration", "check_integrations_status"}
+    },
+    "places_local": {
+        "description": "nearby near me restaurant cafe food coffee shop mall showroom store hotel venue market place location city",
+        "tools": {"find_nearby_places"}
+    },
+    "preferences_settings": {
+        "description": "timezone time zone city country setting language preference tone",
+        "tools": {"set_user_timezone", "set_user_language", "set_user_preference"}
+    },
+    "productivity_brain_dump": {
+        "description": "brain dump organize multiple tasks reminders expenses notes ideas list",
+        "tools": {"process_brain_dump"}
     },
     "web_research": {
         "description": "live web search deep research browse internet articles fetch url read webpage online links scraping",
@@ -6140,7 +6162,7 @@ TOOL_GROUPS = {
         "tools": {"manage_subscription"}
     },
     "invites_streaks": {
-        "description": "invite link code friend referral streak engagement score quota unlock batch waitlist revoke redeem",
+        "description": "invite link code friend referral streak engagement score quota unlock batch waitlist revoke redeem merko invite",
         "tools": {"manage_invites"}
     }
 }
@@ -6354,6 +6376,12 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
         return core_tools
 
     activated_tools = set()
+
+    # Fast deterministic structural triggers (handles @mentions, 10-digit phones, multi-item brain dumps without relying on keywords)
+    if re.search(r"(?:^|\s)@[A-Za-z0-9_]{2,}|(?:\+?91)?[6-9]\d{9}", low):
+        activated_tools.update(TOOL_GROUPS["communication_mentions"]["tools"])
+    if len(low) >= 85 and (low.count(",") >= 2 or " and " in low.lower() or " aur " in low.lower()):
+        activated_tools.update(TOOL_GROUPS["productivity_brain_dump"]["tools"])
 
     # 1. Multi-turn active context & explicit domain keyword activation:
     # If the user or context indicates an ongoing session or explicit query with a connector (Notion, GitHub, Email, etc.),

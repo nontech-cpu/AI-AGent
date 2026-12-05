@@ -88,6 +88,12 @@ def is_inquiry_or_read_query(user_query: str) -> bool:
     uq = user_query.strip().lower()
     if "?" in uq:
         return True
+    # Imperative write/delete commands (e.g. 'delete reminder', 'reminder laga do') are NOT read inquiries
+    if (
+        any(w in uq for w in ("laga do", "laga de", "lagao", "set ", "create ", "add ", "delete ", "remove ", "hata do", "hata de", "hta do", "rakh do", "kar do", "kr do", "karna"))
+        and not any(q in uq for q in ("kya ", "bata", "btao", "show", "list", "check", "kab", "kaun", "dikha", "dekho", "what", "when", "which"))
+    ):
+        return False
     inquiry_markers = (
         "bata", "btao", "batao", "batana", "btana", "dikha", "dikhao", "dekho",
         "kya", "kaun", "kab", "kaha", "kahan", "kitna", "kitne", "kaise", "hai kya",

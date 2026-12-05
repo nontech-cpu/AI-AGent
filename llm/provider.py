@@ -13,6 +13,7 @@ import logging
 import asyncio
 from dotenv import load_dotenv
 from core.json_safe import safe_json_dumps
+from core.token_budget import extract_cached_tokens, get_active_token_tracker
 
 load_dotenv()
 from abc import ABC, abstractmethod
@@ -299,6 +300,8 @@ class GeminiProvider(BaseLLMProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        if kwargs.get("max_tokens"):
+            payload["max_tokens"] = int(kwargs["max_tokens"])
 
         if tools:
             payload["tools"] = tools
@@ -360,10 +363,12 @@ class GeminiProvider(BaseLLMProvider):
                     tool_calls = xml_calls
 
             usage_raw = data.get("usage", {})
+            cached_tok = extract_cached_tokens(usage_raw, self.name) or extract_cached_tokens(data.get("usageMetadata"), self.name)
             usage = {
-                "prompt_tokens": usage_raw.get("prompt_tokens", 0),
-                "completion_tokens": usage_raw.get("completion_tokens", 0),
-                "total_tokens": usage_raw.get("total_tokens", 0)
+                "prompt_tokens": int(usage_raw.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(usage_raw.get("completion_tokens", 0) or 0),
+                "total_tokens": int(usage_raw.get("total_tokens", 0) or 0),
+                "cached_tokens": int(cached_tok or 0),
             }
 
             return LLMResponse(
@@ -604,6 +609,8 @@ class GroqProvider(BaseLLMProvider):
             max_est_tokens=6000,
             max_hist_turns=4,
         )
+        if kwargs.get("max_tokens"):
+            payload["max_tokens"] = int(kwargs["max_tokens"])
 
         headers = {
             "Authorization": f"Bearer {key_to_use}",
@@ -672,9 +679,10 @@ class GroqProvider(BaseLLMProvider):
 
             usage_raw = data.get("usage", {})
             usage = {
-                "prompt_tokens": usage_raw.get("prompt_tokens", 0),
-                "completion_tokens": usage_raw.get("completion_tokens", 0),
-                "total_tokens": usage_raw.get("total_tokens", 0)
+                "prompt_tokens": int(usage_raw.get("prompt_tokens", 0) or 0),
+                "completion_tokens": int(usage_raw.get("completion_tokens", 0) or 0),
+                "total_tokens": int(usage_raw.get("total_tokens", 0) or 0),
+                "cached_tokens": extract_cached_tokens(usage_raw, self.name),
             }
 
             return LLMResponse(
@@ -761,6 +769,8 @@ class OpenAIProvider(BaseLLMProvider):
             "messages": messages,
             "temperature": temperature,
         }
+        if kwargs.get("max_tokens"):
+            payload["max_tokens"] = int(kwargs["max_tokens"])
         if tools:
             payload["tools"] = tools
             if tool_choice:
@@ -788,10 +798,16 @@ class OpenAIProvider(BaseLLMProvider):
             data = resp.json()
             choice = data["choices"][0]
             choice_msg = choice.get("message", {})
+            raw_u = data.get("usage", {})
             return LLMResponse(
                 text=choice_msg.get("content") or "",
                 tool_calls=choice_msg.get("tool_calls") or [],
-                usage=data.get("usage", {}),
+                usage={
+                    "prompt_tokens": int(raw_u.get("prompt_tokens", 0) or 0),
+                    "completion_tokens": int(raw_u.get("completion_tokens", 0) or 0),
+                    "total_tokens": int(raw_u.get("total_tokens", 0) or 0),
+                    "cached_tokens": extract_cached_tokens(raw_u, self.name),
+                },
                 provider=self.name,
                 model=target_model,
                 raw_response=data
@@ -857,23 +873,36 @@ class AnthropicProvider(BaseLLMProvider):
             raise LLMError("Anthropic API key is not configured. Set ANTHROPIC_API_KEY in .env.", provider=self.name, status_code=401)
 
         target_model = model or self.models[0]
-        # Separate system messages from user/assistant messages for Claude Messages API
-        system_text = ""
+        # Preserve Anthropic prompt-cache blocks when static prefix + dynamic context are separated
+        system_blocks = []
         claude_messages = []
         for m in messages:
             if m.get("role") == "system":
-                system_text += (m.get("content") or "") + "\n"
+                txt = str(m.get("content") or "").strip()
+                if txt:
+                    if len(system_blocks) == 0 and "\n\nRUNTIME SESSION & CONTEXT:" in txt:
+                        static_part, dyn_part = txt.split("\n\nRUNTIME SESSION & CONTEXT:", 1)
+                        blk_static: Dict[str, Any] = {"type": "text", "text": static_part.strip()}
+                        if len(static_part) >= 1024:
+                            blk_static["cache_control"] = {"type": "ephemeral"}
+                        system_blocks.append(blk_static)
+                        system_blocks.append({"type": "text", "text": "RUNTIME SESSION & CONTEXT:" + dyn_part})
+                    else:
+                        blk: Dict[str, Any] = {"type": "text", "text": txt}
+                        if len(system_blocks) == 0 and len(txt) >= 1024:
+                            blk["cache_control"] = {"type": "ephemeral"}
+                        system_blocks.append(blk)
             else:
                 claude_messages.append(m)
 
         payload: Dict[str, Any] = {
             "model": target_model,
-            "max_tokens": 4096,
+            "max_tokens": int(kwargs.get("max_tokens") or 4096),
             "messages": claude_messages,
             "temperature": temperature,
         }
-        if system_text.strip():
-            payload["system"] = system_text.strip()
+        if system_blocks:
+            payload["system"] = system_blocks
 
         # Transform tools to Anthropic format
         if tools:
@@ -921,13 +950,17 @@ class AnthropicProvider(BaseLLMProvider):
                         }
                     })
 
+            u_raw = data.get("usage", {})
+            p_tok = int(u_raw.get("input_tokens", 0) or 0) + int(u_raw.get("cache_read_input_tokens", 0) or 0)
+            c_tok = int(u_raw.get("output_tokens", 0) or 0)
             return LLMResponse(
                 text=out_text,
                 tool_calls=tool_calls,
                 usage={
-                    "prompt_tokens": data.get("usage", {}).get("input_tokens", 0),
-                    "completion_tokens": data.get("usage", {}).get("output_tokens", 0),
-                    "total_tokens": data.get("usage", {}).get("input_tokens", 0) + data.get("usage", {}).get("output_tokens", 0)
+                    "prompt_tokens": p_tok,
+                    "completion_tokens": c_tok,
+                    "total_tokens": p_tok + c_tok,
+                    "cached_tokens": extract_cached_tokens(u_raw, self.name),
                 },
                 provider=self.name,
                 model=target_model,
@@ -1108,6 +1141,33 @@ def get_available_providers() -> List[BaseLLMProvider]:
     return providers
 
 
+def select_models_for_tier(prov: BaseLLMProvider, tier: str = "primary", explicit_model: Optional[str] = None) -> List[str]:
+    """Select ordered candidate models for any configured provider according to routing tier ('primary'|'fast'|'nano')."""
+    if explicit_model and explicit_model in prov.get_models():
+        return [explicit_model]
+    candidate_models = list(prov.get_models())
+    tier_low = (tier or "primary").strip().lower()
+    if tier_low in ("fast", "nano") and len(candidate_models) > 1:
+        if isinstance(prov, GeminiProvider):
+            fast_first = [m for m in candidate_models if "lite" in m.lower()]
+            mid = [m for m in candidate_models if "preview" in m.lower() and m not in fast_first]
+            rest = [m for m in candidate_models if m not in fast_first and m not in mid]
+            candidate_models = fast_first + mid + rest
+        elif isinstance(prov, GroqProvider):
+            fast_first = [m for m in candidate_models if "20b" in m.lower() or "8b" in m.lower()]
+            rest = [m for m in candidate_models if m not in fast_first]
+            candidate_models = fast_first + rest
+        elif isinstance(prov, OpenAIProvider):
+            fast_first = [m for m in candidate_models if "nano" in m.lower() or "mini" in m.lower()]
+            rest = [m for m in candidate_models if m not in fast_first]
+            candidate_models = fast_first + rest
+        elif isinstance(prov, AnthropicProvider):
+            fast_first = [m for m in candidate_models if "haiku" in m.lower()]
+            rest = [m for m in candidate_models if m not in fast_first]
+            candidate_models = fast_first + rest
+    return candidate_models
+
+
 async def chat(
     messages: List[Dict[str, Any]],
     tools: Optional[List[Dict[str, Any]]] = None,
@@ -1148,6 +1208,8 @@ async def chat(
     total_prompt_tokens = 0
     total_completion_tokens = 0
     total_tokens = 0
+    total_cached_tokens = 0
+    stage_name = str(kwargs.pop("stage", "main") or "main")
 
     should_close_client = False
     if client is None:
@@ -1176,20 +1238,7 @@ async def chat(
                 last_error = RateLimitedError(f"Simulated failure for {prov.name}", provider=prov.name)
                 continue
 
-            if model and model in prov.get_models():
-                candidate_models = [model]
-            else:
-                candidate_models = list(prov.get_models())
-                if tier == "fast" and len(candidate_models) > 1:
-                    if isinstance(prov, GeminiProvider):
-                        fast_first = [m for m in candidate_models if "lite" in m.lower()]
-                        mid = [m for m in candidate_models if "preview" in m.lower() and m not in fast_first]
-                        rest = [m for m in candidate_models if m not in fast_first and m not in mid]
-                        candidate_models = fast_first + mid + rest
-                    elif isinstance(prov, GroqProvider):
-                        fast_first = [m for m in candidate_models if "20b" in m.lower()]
-                        rest = [m for m in candidate_models if m not in fast_first]
-                        candidate_models = fast_first + rest
+            candidate_models = select_models_for_tier(prov, tier=tier, explicit_model=model)
             is_fallback_provider = (p_idx > 0)
             if is_fallback_provider:
                 fallback_used = True
@@ -1244,13 +1293,22 @@ async def chat(
                         if fallback_used and fallback_reasons:
                             resp.fallback_reason = " | ".join(fallback_reasons)
 
-                        # Accumulate token metrics
+                        # Accumulate token metrics & report to active turn stage tracker
                         u = resp.usage
                         resp.usage = {
-                            "prompt_tokens": total_prompt_tokens + u.get("prompt_tokens", 0),
-                            "completion_tokens": total_completion_tokens + u.get("completion_tokens", 0),
-                            "total_tokens": total_tokens + u.get("total_tokens", 0)
+                            "prompt_tokens": total_prompt_tokens + int(u.get("prompt_tokens", 0) or 0),
+                            "completion_tokens": total_completion_tokens + int(u.get("completion_tokens", 0) or 0),
+                            "total_tokens": total_tokens + int(u.get("total_tokens", 0) or 0),
+                            "cached_tokens": total_cached_tokens + int(u.get("cached_tokens", 0) or 0),
                         }
+                        tracker = get_active_token_tracker()
+                        if tracker is not None:
+                            tracker.record_llm_usage(
+                                stage_name,
+                                u,
+                                provider=resp.provider,
+                                model=resp.model,
+                            )
                         return resp
 
                     except (RateLimitedError, ProviderTimeoutError, LLMError) as err:

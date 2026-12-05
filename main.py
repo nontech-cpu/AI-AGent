@@ -35,7 +35,8 @@ from db import (give_consent, has_consent, set_persona, get_persona,
                 log_chat_message, get_recent_chat_history, get_chat_turns_mentioning_keyword, save_user_fact, get_user_facts,
                 save_user_integration, get_user_integration, delete_user_integration, get_user_integrations_summary,
                 wipe_all_user_memories, get_all_connected_google_users,
-                is_user_email_processed, record_processed_user_email, has_user_email_baseline)
+                is_user_email_processed, record_processed_user_email, has_user_email_baseline,
+                bump_user_sync_version, get_user_language)
 from integrations import (validate_notion_token, create_notion_page,
                           validate_github_token, list_github_issues, list_github_repos)
 from file_generator import build_contacts_excel, build_styled_pdf

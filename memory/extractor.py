@@ -178,7 +178,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
 
         data_json = None
 
-        # Call Unified LLM Adapter on fast tier (preserves primary model quota & avoids 15s stalls)
+        # Call Unified LLM Adapter on nano/fast tier (preserves primary model quota & cuts extraction cost)
         try:
             import llm.provider as llm_provider
             resp = await llm_provider.chat(
@@ -190,7 +190,9 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
                 temperature=0.1,
                 timeout=6.0,
                 max_retries_per_provider=0,
-                tier="fast",
+                tier="nano",
+                max_tokens=300,
+                stage="extractor",
             )
             if resp.text:
                 data_json = resp.text
