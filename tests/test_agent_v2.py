@@ -133,8 +133,14 @@ async def test_agent_loop_executes_tool_and_answers():
     }
 
     call_count = 0
-    async def mock_post(url, headers, json):
+    async def mock_post(url, headers=None, json=None, **kwargs):
         nonlocal call_count
+        if "chat/completions" not in str(url):
+            class EmbedMockResp:
+                status_code = 200
+                def json(self):
+                    return {"embedding": {"values": [0.05] * 64}, "embeddings": [{"values": [0.05] * 64}]}
+            return EmbedMockResp()
         call_count += 1
         class MockResponse:
             status_code = 200
@@ -309,7 +315,7 @@ async def test_casual_trip_schedule_never_creates_notion_page():
     update_active_context(chat_id, connector="Notion", topic="Notes")
 
     captured_tools = []
-    async def mock_post(url, headers=None, json=None):
+    async def mock_post(url, headers=None, json=None, **kwargs):
         if "chat/completions" in str(url):
             tools = json.get("tools", [])
             for t in tools:

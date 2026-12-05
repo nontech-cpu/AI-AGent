@@ -697,7 +697,9 @@ async def _run_agent_turn_impl(
     if _is_pure_ack_turn:
         effective_tools = []
     else:
-        effective_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
+        from agent.tools import narrow_tools_for_turn
+        _routed_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
+        effective_tools = narrow_tools_for_turn(_routed_tools, user_text, context_text=context_hint_seed)
 
     activated_tool_names = {
         (t.get("function") or {}).get("name")
@@ -843,6 +845,11 @@ async def _run_agent_turn_impl(
     already_verified = False
     pre_is_grounded = True
     pre_violations: List[str] = []
+    turn_start_msg_idx = len(messages) - 1
+    _user_disp_match = re.search(r"^User:\s*([^|\n]+)", dynamic_ctx or "", re.M)
+    _user_display_name = _user_disp_match.group(1).strip() if _user_disp_match else "User"
+    _today_disp_str = timeutil.now(IST).strftime("%Y-%m-%d (%a)")
+    _pref_tone = (pref.get("tone") or "concise").strip()
 
     async with httpx.AsyncClient(timeout=30.0) as client:
         for iteration in range(MAX_TOOL_ITERATIONS):
@@ -924,11 +931,33 @@ async def _run_agent_turn_impl(
             print("Check 2 (calling LLM):", time.time() - start_ts)
             resp = None
 
-            # Use fast tier for terminal synthesis / clarification; keep primary tier on iteration 0 so reasoning/tool selection stays sharp
+            # Use fast tier + lean synthesis context on Call 2+ (saves ~1,600-1,900 input tokens per tool turn);
+            # keep full prompt + primary tier on iteration 0 so reasoning & tool selection stay sharp.
             is_light_turn = bool(is_terminal_synthesis or clarify_only_mode)
+            call_messages = messages
+            if is_light_turn and turn_start_msg_idx < len(messages):
+                _lang_rule = (
+                    f"STRICTLY reply 100% in {user_pref_lang.upper()} (ZERO Hindi/Hinglish if ENGLISH)."
+                    if has_explicit_lang_lock
+                    else f"Reply warmly and concisely in {user_pref_lang}, matching the user's message language/script."
+                )
+                _clarify_note = (
+                    " Missing/ambiguous info in tool output: ask ONE crisp clarification question without claiming any action was done."
+                    if clarify_only_mode
+                    else ""
+                )
+                _lean_sys = (
+                    f"You are SapticAI personal assistant for {_user_display_name}. Today: {_today_disp_str}. Tone: {_pref_tone}. "
+                    f"{_lang_rule}\n"
+                    f"Synthesize a clear, crisp reply strictly from the verified tool output below. "
+                    f"NEVER invent URLs, places, contacts, dates/times, numbers, or claim unexecuted actions.{_clarify_note}"
+                )
+                _tiny_hist = sanitized_history[-2:] if sanitized_history else []
+                call_messages = [{"role": "system", "content": _lean_sys}] + _tiny_hist + messages[turn_start_msg_idx:]
+                payload["messages"] = call_messages
             try:
                 llm_resp = await llm_provider.chat(
-                    messages=messages,
+                    messages=call_messages,
                     tools=payload.get("tools"),
                     tool_choice=payload.get("tool_choice"),
                     temperature=payload.get("temperature", 0.2),
@@ -1408,6 +1437,47 @@ async def _run_agent_turn_impl(
                     "tool_call_id": call_id,
                     "content": clean_json
                 })
+
+            # Deterministic Zero-Waste Direct Return for single OAuth connect/status result
+            # (guarantees exact OAuth URL verbatim + eliminates redundant Call 2 & Verifier tokens)
+            if (
+                not pending_action
+                and not final_reply
+                and len(tool_calls_executed) == 1
+                and tool_calls_executed[0] == "connect_integration"
+                and len(tool_results_list) == 1
+                and isinstance(tool_results_list[0], dict)
+                and tool_results_list[0].get("status") == "success"
+                and (not has_explicit_lang_lock or user_pref_lang in ("english", "hinglish"))
+            ):
+                _tr0 = tool_results_list[0]
+                _svc_lbl = str(_tr0.get("service") or "your").title()
+                if _tr0.get("auth_url"):
+                    _url0 = _tr0["auth_url"]
+                    if user_pref_lang == "english":
+                        final_reply = (
+                            f"Please click the link below to securely connect your {_svc_lbl} account:\n\n"
+                            f"{_url0}\n\n"
+                            f"Once approved, your account will be ready automatically!"
+                        )
+                    else:
+                        final_reply = _tr0.get("message") or _url0
+                    already_verified = True
+                    pre_is_grounded = True
+                    pre_violations = []
+                    token_tracker.verifier_skipped = True
+                elif _tr0.get("connected") is True and _tr0.get("email"):
+                    if user_pref_lang == "english":
+                        final_reply = (
+                            f"Your {_svc_lbl} account is already connected ({_tr0['email']}). "
+                            f"You do not need to reconnect it."
+                        )
+                    else:
+                        final_reply = _tr0.get("message") or f"Already connected ({_tr0['email']})."
+                    already_verified = True
+                    pre_is_grounded = True
+                    pre_violations = []
+                    token_tracker.verifier_skipped = True
 
             if pending_action or final_reply:
                 break

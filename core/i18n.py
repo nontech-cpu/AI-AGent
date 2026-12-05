@@ -222,7 +222,7 @@ I18N: Dict[str, Dict[str, str]] = {
         )
     },
     "confirm_action_prompt": {
-        "english": "I've prepared the details. Would you like me to proceed? (Reply yes/no)",
+        "english": "I've prepared the details. Please confirm if you'd like me to proceed (reply yes/no).",
         "hinglish": "Maine details prepare kar li hain. Kya aap confirm karte hain ki ise proceed kar doon? (Reply yes/no)",
         "hindi": "मैंने विवरण तैयार कर लिया है। क्या मैं आगे बढ़ूँ? (yes/no लिखें)",
         "german": "Ich habe die Details vorbereitet. Soll ich fortfahren? (Antworten Sie mit yes/no)"

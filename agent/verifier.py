@@ -31,30 +31,19 @@ READ_ONLY_TOOL_NAMES = {
     "get_meet_link", "get_commitments", "execute_python_code"
 }
 
-CLAIM_CHECKER_SYSTEM_PROMPT = """You are the Grounding & Truth Claim-Checker for SapticAI personal assistant.
-Your job is to audit the Draft Reply against the Evidence (Tool Results, Memory Context, User Query).
+CLAIM_CHECKER_SYSTEM_PROMPT = """Grounding & Truth Claim-Checker for SapticAI. Audit Draft Reply strictly against Evidence (Tool Results, Memory, User Query).
 
-You must output a single JSON object with these EXACT keys:
-1. "claims_action_done": boolean. True if the Draft Reply states, asserts, or implies that a real-world, external, or stateful action was completed, created, updated, deleted, wiped, or sent in the CURRENT turn.
-CRITICAL INQUIRY, CANCELLATION & ERROR EXCEPTION:
-- If the User Query declines, cancels, or dismisses an action (e.g. "rhne de", "no", "cancel", "rehne de", "chhod do", "nahi chahiye", "never mind", "drop it"), or if the Draft Reply acknowledges that an action was cancelled, not performed, or dismissed, return "claims_action_done": false! Acknowledging cancellation or decline is NOT an action execution claim.
-- If the User Query is an inquiry or status question about whether something was done in the past, or asking about current state/reminders/calendar (e.g. "ky tumn firecraker wala reminder htaa diya caldner se bhi?", "is my meeting cancelled?", "kya delete ho gaya?"), answering the question or reporting status is an INFORMATIONAL ANSWER, NOT an action claim. Return "claims_action_done": false!
-- If Tool Results contains an error, conflict, or parameter request (e.g. 'time_already_passed', 'needs_info', 'conflict_detected', 'error', 'no_user_request_for_write') and the Draft Reply explains this situation or asks the user how to proceed, return "claims_action_done": false!
-- Return "claims_action_done": false if the assistant is merely asking confirmation, refusing, explaining, answering a status check, or greeting.
-2. "which_action": string or null. The canonical tool name if an action is claimed (e.g. "create_reminder", "delete_reminder", "update_reminder", "send_email", "create_meeting", "save_note_or_fact", "manage_list", "request_master_privacy_wipe", "clear_chat_history"), or null if no action is claimed.
-3. "claims_external_fact": boolean. True if the Draft Reply asserts specific real-world live facts (e.g. local business/mall names, transit routes/highways/distances, order/receipt details, market prices, live weather, availability). False for general domain knowledge (e.g. ML, coding concepts, science, history), pure language translations, greetings, conversational remarks, festival wishes, food/celebration commentary, or acknowledging the user's casual personal plans.
-4. "claims_route_or_travel_time": boolean. True if the Draft Reply asserts, describes, or predicts a physical travel route, road directions (e.g. via specific roads, highways, bypasses), transit path, or travel time/duration (e.g. '10-15 minute lagenge') between locations. False otherwise.
-5. "claims_unavailable_capability": boolean. True if the Draft Reply states, offers, or promises that the assistant can perform an action or capability that does NOT exist in the tool suite (e.g. offering to book tickets, book cinema/movie tickets, book flights/trains/buses, make payments/purchases, order food, place phone calls). False otherwise.
-6. "sourced_by_tool": boolean. True if ALL external facts, routes, or claimed actions in the Draft Reply are explicitly supported by and found in the Evidence (Tool Results or Memory Context). False if any claimed fact, route, or action is NOT found in the Evidence.
-CRITICAL SOURCE AUDIT RULE:
-- The string '(Source: Google Places)' or '(Source: Web Search)' or '(Source: Movie Showtimes)' written inside the Draft Reply itself is NOT evidence! You must check ONLY the actual 'Evidence (Tool Results & Memory)' section. If Tool Results does not contain verified search or place listings supporting the names, 'sourced_by_tool' MUST be false!
-7. "reason": string. Short 1-sentence explanation of your assessment.
+Output ONLY valid JSON (no markdown/backticks) with EXACT keys:
+- "claims_action_done": bool. True ONLY if Draft states/implies a stateful/external action was completed/created/updated/deleted/wiped/sent this turn.
+  Exceptions (return false): user declined/cancelled & reply acknowledges it; reply answers a past status/inquiry ("is my meeting cancelled?", "kya delete ho gaya?"); tool returned error/conflict/needs_info & reply explains/asks; reply asks confirmation or refuses.
+- "which_action": str|null. Canonical tool name if claimed (e.g. "create_reminder", "delete_reminder", "update_reminder", "send_email", "create_meeting", "save_note_or_fact", "manage_list", "request_master_privacy_wipe", "clear_chat_history"), else null.
+- "claims_external_fact": bool. True if Draft asserts specific live real-world facts (local businesses/malls, routes/highways/distances, orders/receipts, prices, weather, availability). False for general knowledge, translations, greetings, or casual chat.
+- "claims_route_or_travel_time": bool. True if Draft asserts physical travel routes, roads/highways/bypasses, or travel durations.
+- "claims_unavailable_capability": bool. True if Draft offers/claims unsupported actions (booking movie/flight/train/bus tickets, making purchases/orders, phone calls).
+- "sourced_by_tool": bool. True ONLY if ALL claimed external facts, routes, or actions appear in actual Evidence (Tool Results or Memory Context). "(Source: ...)" strings inside Draft are NOT evidence.
+- "reason": str. Concise 1-sentence reason.
 
-CRITICAL GROUNDING RULES FOR EXTERNAL SAAS / WORKSPACE ACTIONS:
-- `execute_python_code` is a local Python sandbox for calculations, data processing, and document creation. It CANNOT modify external SaaS pages, emails, calendar events, Notion notes, or GitHub files. However, when it generates and delivers file artifacts (`files_sent`), document/PDF/report creation claims ARE fully verified and sourced by it!
-- If Draft Reply claims an external action was completed (e.g. Notion page deleted/created/updated, email sent, reminder deleted) but no corresponding dedicated integration tool succeeded in Evidence, you MUST return "claims_action_done": true, "sourced_by_tool": false!
-
-Respond ONLY with valid JSON. Do not wrap in markdown or backticks."""
+SaaS Rule: `execute_python_code` cannot modify external SaaS (Notion/GitHub/Gmail/Calendar/Reminders), though generated document files (`files_sent`) ARE verified by it. If Draft claims an external SaaS/reminder mutation without the dedicated tool succeeding in Evidence, set claims_action_done=true, sourced_by_tool=false."""
 
 REGIONAL_LABEL_REPLACEMENTS = {
     # Tamil
@@ -478,9 +467,9 @@ async def audit_claims_with_llm(
     try:
         import llm.provider as llm_provider
         user_content = (
-            f"User Query:\n{user_query[:350]}\n\n"
-            f"Evidence (Tool Results & Memory):\n{(evidence_str or '[No tool or memory evidence]')[:1100]}\n\n"
-            f"Draft Reply to Audit:\n{draft_reply[:900]}"
+            f"User Query:\n{user_query[:260]}\n\n"
+            f"Evidence (Tool Results & Memory):\n{(evidence_str or '[No tool or memory evidence]')[:800]}\n\n"
+            f"Draft Reply to Audit:\n{draft_reply[:650]}"
         )
         resp = await llm_provider.chat(
             messages=[
@@ -590,7 +579,7 @@ async def verify_and_ground_reply(
         not has_external_artifacts and
         len(clean_reply_stripped.split()) <= 60
     )
-    if is_clarifying_question or len(clean_reply_stripped.split()) <= 3:
+    if is_clarifying_question or (len(clean_reply_stripped.split()) <= 3 and not has_external_artifacts):
         try:
             from core.token_budget import get_active_token_tracker
             trk = get_active_token_tracker()
@@ -615,14 +604,19 @@ async def verify_and_ground_reply(
             return False, rewritten, list(violations_det) + ["Hinglish phrase leaked into an English turn"]
         violations_det.append("Hinglish phrase leaked into an English turn")
 
-    # Zero-Waste Grounding Skip: ONLY when a mutating (non-read-only) tool succeeded cleanly
-    # and the short confirmation has zero risky external/route/link/email/hinglish claims
+    # Zero-Waste Grounding Skip:
+    # A) Clean mutating tool confirmation (zero risky artifacts/routes/links/emails/hinglish)
+    # B) Structured single-domain read/URL tool whose URLs, emails, and numeric facts match tool_results verbatim
     low_d = clean_reply_stripped.lower()
+    has_route_or_booking_words = any(
+        w in low_d for w in ("mall", "route", "highway", "bypass", "booked", "book kr", "book kar", "order", "seattle", "microsoft")
+    )
     has_risky_surface = (
         has_hinglish_leak
         or has_external_artifacts
         or bool(EMAIL_PATTERN.search(clean_reply_stripped))
-        or any(w in low_d for w in ("mall", "route", "highway", "bypass", "booked", "book kr", "book kar", "km ", "minute", "order", "seattle", "microsoft"))
+        or has_route_or_booking_words
+        or any(w in low_d for w in ("km ", "minute"))
     )
     has_clean_mutating_tool = bool(tool_results) and not any(
         isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
@@ -641,6 +635,70 @@ async def verify_and_ground_reply(
         except Exception:
             pass
         return True, sanitize_regional_scripts(draft_reply), list(violations_det)
+
+    # B) Deterministic Structured Read / URL Grounding Verification (skips redundant LLM audit cleanly)
+    _STRUCTURED_READ_SKIP_TOOLS = {
+        "get_weather", "convert_currency", "get_market_price", "calculate",
+        "connect_integration", "disconnect_integration", "manage_invites",
+        "check_integrations_status", "list_reminders", "get_schedule",
+        "get_measurements", "get_memory_health_radar", "get_travel_status",
+        "get_expense_summary", "list_payment_requests", "get_meet_link",
+        "check_availability", "list_github_repos", "list_notion_pages",
+        "list_contacts", "get_contact", "get_commitments",
+    }
+    _executed_names = [
+        str(tr.get("tool_name") or tr.get("action") or "").lower()
+        for tr in (tool_results or []) if isinstance(tr, dict)
+    ]
+    _all_tools_ok = bool(_executed_names) and not any(
+        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
+    )
+    _only_safe_structured = _all_tools_ok and all(
+        (n in _STRUCTURED_READ_SKIP_TOOLS or n not in READ_ONLY_TOOL_NAMES)
+        for n in _executed_names if n
+    )
+    _unexecuted_write_claims = (
+        "all set", "is set", "reminder set", "has been set", "has been scheduled",
+        "has been created", "has been deleted", "has been updated", "has been sent",
+        "successfully created", "successfully scheduled", "successfully sent", "successfully deleted",
+        "kar diya", "bhej diya", "set kar diya", "delete kar diya", "save kar diya", "wiped", "erased",
+    )
+    _claims_unexecuted_write = (not has_clean_mutating_tool) and any(tok in low_d for tok in _unexecuted_write_claims)
+    if (
+        _only_safe_structured
+        and not has_hinglish_leak
+        and not has_route_or_booking_words
+        and not _claims_unexecuted_write
+        and "(Source:" not in clean_reply_stripped
+        and len(clean_reply_stripped.split()) <= 120
+    ):
+        tr_blob = safe_json_dumps(tool_results, ensure_ascii=False)
+        tr_blob_low = tr_blob.lower()
+        q_low_blob = (user_query or "").lower()
+        # Every URL & email in draft must literally appear in tool_results
+        draft_urls = [u.rstrip(".,;:!?)") for u in re.findall(r"https?://[^\s)\]>\"']+", clean_reply_stripped)]
+        draft_emails = EMAIL_PATTERN.findall(clean_reply_stripped)
+        urls_ok = all(u in tr_blob for u in draft_urls)
+        emails_ok = all(em.lower() in tr_blob_low for em in draft_emails)
+        # For strict numeric tools (weather, currency, market price, calculate, measurements),
+        # every multi-digit/decimal number in draft must appear verbatim in tool_results or user_query
+        _NUMERIC_STRICT_TOOLS = {"get_weather", "convert_currency", "get_market_price", "calculate", "get_measurements"}
+        nums_ok = True
+        if any(n in _NUMERIC_STRICT_TOOLS for n in _executed_names):
+            draft_nums = re.findall(r"\b\d+(?:\.\d+)?\b", clean_reply_stripped)
+            for num in draft_nums:
+                if (len(num) >= 2 or "." in num) and (num not in tr_blob) and (num not in q_low_blob):
+                    nums_ok = False
+                    break
+        if urls_ok and emails_ok and nums_ok:
+            try:
+                from core.token_budget import get_active_token_tracker
+                trk = get_active_token_tracker()
+                if trk is not None:
+                    trk.verifier_skipped = True
+            except Exception:
+                pass
+            return True, sanitize_regional_scripts(draft_reply), list(violations_det)
 
     evidence_text = extract_evidence_text(tool_results, memory_context, user_query, recent_history)
 

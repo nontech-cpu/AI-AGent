@@ -6096,7 +6096,7 @@ TOOL_GROUPS = {
     },
     "utilities_finance_weather": {
         "description": "weather mausam temperature forecast rain climate atmosphere currency exchange rate market price crypto gold silver sona chandi bhav daam stock calculate calculation math percentage",
-        "triggers": {"weather", "mausam", "temperature", "forecast", "rain", "raining", "climate", "currency", "exchange", "crypto", "bitcoin", "gold", "silver", "sona", "chandi", "bhav", "stock", "stocks", "calculate", "calculation", "percentage", "convert"},
+        "triggers": {"weather", "wether", "mausam", "temperature", "temprature", "forecast", "rain", "raining", "climate", "currency", "exchange", "crypto", "bitcoin", "gold", "silver", "sona", "chandi", "bhav", "stock", "stocks", "calculate", "calculation", "percentage", "convert"},
         "tools": {"get_weather", "convert_currency", "get_market_price", "calculate"}
     },
     "organization_lists": {
@@ -6139,7 +6139,7 @@ TOOL_GROUPS = {
     },
     "integrations_auth": {
         "description": "connect link disconnect unlink remove oauth account google gmail calendar drive github notion integration",
-        "triggers": {"connect", "disconnect", "oauth", "integration", "integrations", "unlink"},
+        "triggers": {"connect", "connct", "disconnect", "disconnct", "oauth", "integration", "integrations", "unlink"},
         "tools": {"connect_integration", "disconnect_integration", "check_integrations_status"}
     },
     "places_local": {
@@ -6389,16 +6389,17 @@ def _cosine_similarity(a: List[float], b: List[float]) -> float:
         return dot / (norm_a * norm_b)
 
 def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return shallow schema copies with concise descriptions while leaving TOOL_DEFINITIONS & arg schemas intact."""
+    """Return shallow schema copies with crisp descriptions while leaving TOOL_DEFINITIONS & arg schemas intact."""
     compacted: List[Dict[str, Any]] = []
     for t in tools:
         if not isinstance(t, dict) or not isinstance(t.get("function"), dict):
             compacted.append(t)
             continue
         fn = dict(t["function"])
-        desc = re.sub(r"\s*\(e\.g\.[^)]{25,}\)", "", str(fn.get("description") or "")).strip()
-        if len(desc) > 145:
-            desc = desc[:142].rstrip() + "..."
+        desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(fn.get("description") or "")).strip()
+        desc = re.sub(r"\s+", " ", desc)
+        if len(desc) > 110:
+            desc = desc[:107].rstrip() + "..."
         fn["description"] = desc
         params = fn.get("parameters")
         if isinstance(params, dict) and isinstance(params.get("properties"), dict):
@@ -6406,9 +6407,11 @@ def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
             for pk, pv in params["properties"].items():
                 if isinstance(pv, dict):
                     pv_copy = dict(pv)
-                    p_desc = re.sub(r"\s*\(e\.g\.[^)]{20,}\)", "", str(pv_copy.get("description") or "")).strip()
-                    if len(p_desc) > 95:
-                        p_desc = p_desc[:92].rstrip() + "..."
+                    p_desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(pv_copy.get("description") or "")).strip()
+                    p_desc = re.sub(r"^(?:Optional\s+)", "", p_desc, flags=re.I)
+                    p_desc = re.sub(r"\s+", " ", p_desc)
+                    if len(p_desc) > 72:
+                        p_desc = p_desc[:69].rstrip() + "..."
                     pv_copy["description"] = p_desc
                     new_props[pk] = pv_copy
                 else:
@@ -6420,6 +6423,136 @@ def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         t_copy["function"] = fn
         compacted.append(t_copy)
     return compacted
+
+
+_NARROWABLE_DOMAIN_TOOLS = {
+    "get_weather", "convert_currency", "get_market_price", "calculate",
+    "connect_integration", "disconnect_integration", "check_integrations_status",
+    "manage_invites",
+    "get_movie_showtimes", "find_nearby_places",
+    "get_measurements", "get_memory_health_radar",
+    "manage_subscription", "set_user_timezone", "set_user_language", "set_user_preference",
+    "search_web", "web_search", "read_webpage", "fetch_url",
+    "generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests",
+    "log_expense", "get_expense_summary",
+    "track_travel_booking", "get_travel_status",
+}
+
+_CORE_PROTECT_WORDS = {
+    "remind", "reminder", "reminders", "yaad", "alarm", "meeting", "schedule",
+    "calendar", "event", "reschedule", "contact", "contacts", "number", "phone",
+    "note", "fact", "save", "remember", "forget", "delete", "python", "code",
+    "chart", "plot", "file", "pdf", "excel", "email", "mail", "gmail", "drive",
+    "list", "grocery", "packing", "morning", "briefing",
+}
+
+
+def narrow_tools_for_turn(
+    tools: List[Dict[str, Any]],
+    user_text: str,
+    context_text: Optional[str] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Production runtime schema narrow-down (used inside agent/loop.py without changing route_tools contract):
+    Prunes irrelevant core/group schemas when a focused single-domain intent is unambiguous.
+    Never strips ask_user/search_memory, or any capability hinted by query/context words.
+    """
+    if not tools:
+        return tools
+    low = (user_text or "").strip().lower()
+    ctx = (context_text or "").strip().lower()
+    words = set(re.findall(r"[a-z0-9]+", f"{low} {ctx}".strip()))
+    if not words:
+        return tools
+
+    routed_names = {t.get("function", {}).get("name") for t in tools if isinstance(t, dict)}
+    extras = routed_names - CORE_TOOL_NAMES
+
+    keep_essentials = {"ask_user", "search_memory"}
+    if words & {"english", "hindi", "hinglish", "language", "bolo", "talk", "speak", "tone", "prefer", "preference"}:
+        keep_essentials |= {"set_user_language", "set_user_preference"}
+    if words & {"always", "hamesha", "rule", "rules", "mistake", "wrong", "correction", "glt", "galat"}:
+        keep_essentials.add("learn_user_correction")
+
+    # 1. Pure single-domain non-core tasks (e.g. weather, connect/OAuth, invite, UPI, movies, web search)
+    has_compound = bool(re.search(r"\b(and|aur|fir|then)\b", low)) and len(low.split()) >= 6
+    if (
+        extras
+        and (extras & _NARROWABLE_DOMAIN_TOOLS)
+        and not (extras - _NARROWABLE_DOMAIN_TOOLS)
+        and not (words & _CORE_PROTECT_WORDS)
+        and not has_compound
+    ):
+        refined_extras = set(extras)
+        # Sub-narrow utilities_finance_weather to only the relevant utility
+        if refined_extras & {"get_weather", "convert_currency", "get_market_price", "calculate"}:
+            weather_w = {"weather", "wether", "mausam", "temperature", "temprature", "forecast", "rain", "raining", "climate"}
+            currency_w = {"currency", "exchange", "usd", "inr", "eur", "gbp", "convert"}
+            market_w = {"gold", "silver", "sona", "chandi", "bhav", "stock", "stocks", "crypto", "bitcoin", "price"}
+            calc_w = {"calculate", "calculation", "percentage", "math"}
+            sub = set()
+            if words & weather_w:
+                sub.add("get_weather")
+            if words & currency_w:
+                sub.add("convert_currency")
+            if words & market_w:
+                sub.add("get_market_price")
+            if words & calc_w:
+                sub.add("calculate")
+            if sub:
+                refined_extras = (refined_extras - {"get_weather", "convert_currency", "get_market_price", "calculate"}) | sub
+        if refined_extras & {"web_search", "read_webpage", "fetch_url"}:
+            keep_essentials.add("search_web")
+        # Web search doesn't need schedule/python/contacts unless triggered above
+        if words & {"with", "contact", "person", "friend", "bhai"}:
+            keep_essentials.add("get_contact")
+        allowed = refined_extras | keep_essentials
+        narrowed = [t for t in tools if t.get("function", {}).get("name") in allowed]
+        if narrowed:
+            return narrowed
+
+    # 2. Pure Email intent (no calendar/reminder/python/note words)
+    if (
+        (extras & {"send_email", "search_user_emails"})
+        and not (words & {"meeting", "calendar", "event", "remind", "reminder", "yaad", "python", "code", "pdf", "excel", "drive", "github", "notion"})
+        and not has_compound
+    ):
+        allowed = extras | keep_essentials | {"get_contact", "save_contact", "check_integrations_status"}
+        narrowed = [t for t in tools if t.get("function", {}).get("name") in allowed]
+        if narrowed:
+            return narrowed
+
+    # 3. Pure Meeting / Calendar scheduling intent (without python/web/email/drive/notes)
+    if (
+        (words & {"meeting", "calendar", "appointment", "reschedule", "availability", "meet", "slot", "schedule"})
+        and not (words & {"python", "code", "chart", "plot", "search", "web", "google", "drive", "pdf", "excel", "email", "mail", "gmail", "note", "fact", "weather", "github", "notion"})
+        and not has_compound
+    ):
+        cal_set = {
+            "create_meeting", "create_calendar_event", "schedule_event",
+            "check_availability", "get_meet_link", "reschedule_calendar_event",
+            "get_schedule", "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
+            "get_contact", "save_contact", "check_integrations_status",
+        } | extras | keep_essentials
+        narrowed = [t for t in tools if t.get("function", {}).get("name") in cal_set]
+        if narrowed:
+            return narrowed
+
+    # 4. Pure Reminder intent (without meeting/python/web/email/note)
+    if (
+        (words & {"remind", "reminder", "reminders", "yaad", "alarm"})
+        and not (words & {"meeting", "calendar", "python", "code", "web", "search", "email", "mail", "drive", "note", "fact", "pdf", "excel"})
+        and not has_compound
+    ):
+        rem_set = {
+            "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
+            "get_schedule", "get_contact", "save_contact",
+        } | extras | keep_essentials
+        narrowed = [t for t in tools if t.get("function", {}).get("name") in rem_set]
+        if narrowed:
+            return narrowed
+
+    return tools
 
 
 def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -6494,6 +6627,16 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
                 continue
             activated_tools.update(g_info["tools"])
             matched_kw_groups += 1
+
+    # Treat pure core-domain intents (reminders, calendar, contacts, notes) as matched
+    # so semantic similarity only adds secondary groups at high confidence (>= 0.72).
+    if matched_kw_groups == 0 and (
+        all_words & {
+            "reminder", "remind", "reminders", "yaad", "alarm",
+            "schedule", "calendar", "meeting", "contact", "note", "fact",
+        }
+    ):
+        matched_kw_groups = 1
 
     # 2. Semantic Embedding Similarity Routing
     q_vec = None

@@ -292,6 +292,13 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     multi_calls = []
 
     async def fake_meeting_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(
+                text="{}",
+                tool_calls=[],
+                usage={"prompt_tokens": 50, "completion_tokens": 2, "total_tokens": 52},
+                provider="Gemini", model="gemini-3.5-flash-lite",
+            )
         idx = len(multi_calls)
         multi_calls.append({"tools": tools, "stage": stage})
         if idx == 0:
@@ -376,3 +383,177 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert matching[0]["token_breakdown"]["system_static_tokens"] >= 1024
     assert matching[0]["benchmark"]["task_type"] == "greeting_ack"
     assert matching[0]["assistant_reply"] == "Hey! How can I help today?"
+
+
+def test_domain_narrowing_prunes_unrelated_schemas_safely():
+    """Domain narrowing keeps tiny single-domain toolsets for utility turns while preserving compound & core guarantees."""
+    from agent.tools import route_tools, narrow_tools_for_turn
+
+    # Weather turn narrows strictly down to get_weather + essentials (<= 4 tools)
+    w_routed = route_tools("johdpur weather kya h")
+    w_narrow = narrow_tools_for_turn(w_routed, "johdpur weather kya h")
+    w_names = {t["function"]["name"] for t in w_narrow}
+    assert "get_weather" in w_names
+    assert len(w_names) <= 4
+    assert "execute_python_code" not in w_names
+    assert "create_meeting" not in w_names
+
+    # Connect Google narrows strictly down to integration tools + essentials (<= 5 tools)
+    g_routed = route_tools("connct google")
+    g_narrow = narrow_tools_for_turn(g_routed, "connct google")
+    g_names = {t["function"]["name"] for t in g_narrow}
+    assert "connect_integration" in g_names
+    assert len(g_names) <= 5
+    assert "execute_python_code" not in g_names
+
+    # Pure email turn keeps email + contact tools without python/calendar bloat
+    e_routed = route_tools("check my unread emails")
+    e_narrow = narrow_tools_for_turn(e_routed, "check my unread emails")
+    e_names = {t["function"]["name"] for t in e_narrow}
+    assert {"search_user_emails", "send_email", "get_contact"} <= e_names
+    assert "execute_python_code" not in e_names
+
+    # Compound multi-domain turn keeps full safety net
+    c_routed = route_tools("check weather in Delhi and remind me to carry umbrella at 6pm")
+    c_narrow = narrow_tools_for_turn(c_routed, "check weather in Delhi and remind me to carry umbrella at 6pm")
+    c_names = {t["function"]["name"] for t in c_narrow}
+    assert "get_weather" in c_names and "create_reminder" in c_names
+
+
+@pytest.mark.asyncio
+async def test_deterministic_structured_verifier_skip_and_hallucination_guards():
+    """Weather/OAuth deterministic verifier skips LLM when numbers & URLs match verbatim, but catches hallucinations."""
+    from agent.verifier import verify_and_ground_reply
+    from core.token_budget import TurnTokenTracker, set_active_token_tracker, reset_active_token_tracker
+
+    trk = TurnTokenTracker()
+    tok = set_active_token_tracker(trk)
+    try:
+        # 1. Exact weather numbers -> verifier skipped cleanly with zero LLM call
+        weather_tr = [{"tool_name": "get_weather", "status": "success", "city": "Jodhpur", "temp_c": 26.5, "min_c": 14.5, "max_c": 27.5, "wind_kmh": 6.3}]
+        with patch("agent.verifier.audit_claims_with_llm", side_effect=AssertionError("Should skip LLM verifier!")) as m_audit:
+            ok, rep, viols = await verify_and_ground_reply(
+                draft_reply="Jodhpur temperature is 26.5°C (Min: 14.5°C, Max: 27.5°C) with 6.3 km/h wind.",
+                tool_results=weather_tr,
+                user_query="johdpur weather kya h",
+                user_lang="english",
+            )
+            assert ok and m_audit.call_count == 0
+            assert trk.verifier_skipped is True
+
+        # 2. Hallucinated weather temp (39.0°C vs 26.5°C) MUST NOT skip and MUST invoke LLM audit
+        with patch("agent.verifier.audit_claims_with_llm", new_callable=AsyncMock, return_value={
+            "claims_action_done": False, "which_action": None, "claims_external_fact": True,
+            "claims_route_or_travel_time": False, "claims_unavailable_capability": False,
+            "sourced_by_tool": False, "reason": "Temperature mismatch",
+        }) as m_audit2, patch("agent.verifier.rewrite_reply_with_grounding", new_callable=AsyncMock, return_value="Jodhpur is 26.5°C."):
+            ok2, _, viols2 = await verify_and_ground_reply(
+                draft_reply="Jodhpur temperature right now is 39.0°C.",
+                tool_results=weather_tr,
+                user_query="johdpur weather kya h",
+                user_lang="english",
+            )
+            assert m_audit2.call_count == 1
+            assert not ok2
+
+        # 3. Connect integration URL mismatch MUST trigger LLM verifier, whereas verbatim URL skips cleanly
+        oauth_tr = [{"tool_name": "connect_integration", "status": "success", "auth_url": "https://accounts.google.com/o/oauth2/v2/auth?state=real123"}]
+        with patch("agent.verifier.audit_claims_with_llm", side_effect=AssertionError("Should skip on exact URL!")) as m_audit3:
+            ok3, _, _ = await verify_and_ground_reply(
+                draft_reply="Click here to connect: https://accounts.google.com/o/oauth2/v2/auth?state=real123",
+                tool_results=oauth_tr,
+                user_query="connct google",
+                user_lang="english",
+            )
+            assert ok3 and m_audit3.call_count == 0
+
+        with patch("agent.verifier.audit_claims_with_llm", new_callable=AsyncMock, return_value={
+            "claims_action_done": False, "which_action": None, "claims_external_fact": True,
+            "sourced_by_tool": False, "reason": "Fake URL",
+        }) as m_audit4, patch("agent.verifier.rewrite_reply_with_grounding", new_callable=AsyncMock, return_value="Click here: https://accounts.google.com/o/oauth2/v2/auth?state=real123"):
+            ok4, rep4, _ = await verify_and_ground_reply(
+                draft_reply="Click here: https://evil-phish.example.com/auth",
+                tool_results=oauth_tr,
+                user_query="connct google",
+                user_lang="english",
+            )
+            assert not ok4
+            assert "evil-phish" not in rep4
+            assert m_audit4.call_count <= 1
+    finally:
+        reset_active_token_tracker(tok)
+
+
+@pytest.mark.asyncio
+async def test_lean_synthesis_and_direct_oauth_return_slash_tokens(monkeypatch):
+    """Weather uses Lean Synthesis on Call 2 (~140 tok sys) & OAuth Connect returns directly after Call 1."""
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    chat_id = 881122
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    db.set_state(chat_id, "active")
+
+    # A) Weather query: Call 1 = full cached core + narrow tools (<=4); Call 2 = lean sys (<< 800 chars) & skipped verifier
+    w_calls = []
+
+    async def fake_weather_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(
+                text="{}", tool_calls=[], usage={"prompt_tokens": 20, "completion_tokens": 2, "total_tokens": 22},
+                provider="Gemini", model="gemini-3.5-flash-lite",
+            )
+        w_calls.append({"tools": tools, "stage": stage, "sys": messages[0]["content"], "msg_count": len(messages)})
+        if len(w_calls) == 1:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "w1", "type": "function", "function": {"name": "get_weather", "arguments": "{\"city\":\"Jodhpur\"}"}}],
+                usage={"prompt_tokens": 2200, "completion_tokens": 18, "total_tokens": 2218, "cached_tokens": 1346},
+                provider="Gemini", model="gemini-3.5-flash",
+            )
+        return llm_provider.LLMResponse(
+            text="Jodhpur weather right now is 26.5°C with a clear sky.",
+            tool_calls=[],
+            usage={"prompt_tokens": 420, "completion_tokens": 15, "total_tokens": 435},
+            provider="Gemini", model="gemini-3.5-flash-lite",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_weather_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, return_value={
+             "tool_name": "get_weather", "status": "success", "city": "Jodhpur", "temp_c": 26.5, "condition": "Clear sky"
+         }):
+        res_w = await run_agent_turn(chat_id, "johdpur weather kya h", channel="web")
+
+    assert len(w_calls) == 2
+    assert len(w_calls[0]["tools"]) <= 4
+    assert w_calls[1]["tools"] is None and w_calls[1]["stage"] == "synthesis"
+    assert len(w_calls[1]["sys"]) < 800
+    assert res_w["token_breakdown"]["verifier_skipped"] is True
+
+    # B) Connect Google: Direct Deterministic OAuth URL return -> strictly 1 LLM call!
+    g_calls = []
+
+    async def fake_connect_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(
+                text="{}", tool_calls=[], usage={"prompt_tokens": 20, "completion_tokens": 2, "total_tokens": 22},
+                provider="Gemini", model="gemini-3.5-flash-lite",
+            )
+        g_calls.append({"tools": tools, "stage": stage})
+        return llm_provider.LLMResponse(
+            text="",
+            tool_calls=[{"id": "g1", "type": "function", "function": {"name": "connect_integration", "arguments": "{\"service\":\"google\"}"}}],
+            usage={"prompt_tokens": 2400, "completion_tokens": 18, "total_tokens": 2418, "cached_tokens": 1346},
+            provider="Gemini", model="gemini-3.5-flash",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_connect_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, return_value={
+             "tool_name": "connect_integration", "status": "success", "service": "google",
+             "auth_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+             "message": "Google account connect karne ke liye link open karein: https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+         }):
+        res_g = await run_agent_turn(chat_id, "connct google", channel="web")
+
+    assert len(g_calls) == 1
+    assert "https://accounts.google.com/o/oauth2/v2/auth?client_id=test" in res_g["reply"]
+    assert res_g["token_breakdown"]["verifier_skipped"] is True
