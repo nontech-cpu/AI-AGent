@@ -683,7 +683,9 @@ async def _run_agent_turn_impl(
     _is_pure_ack_turn = bool(
         _u_clean_ack in {
             "hi", "hii", "hlo", "hello", "hey", "heyy", "namaste", "yo", "sup", "wassup",
-            "good morning", "gm", "kya haal", "kaise ho", "kaisa hai", "aur bhai",
+            "how are you", "how r u", "how are u", "how are you doing", "how do you do",
+            "whats up", "what is up", "good morning", "gm", "kya haal", "kya haal hai",
+            "kaise ho", "kaisa hai", "aur bhai",
             "ok", "okay", "k", "kk", "thanks", "thank you", "thnx", "ty", "tysm",
             "cool", "nice", "good", "great", "awesome", "perfect", "done", "got it",
             "bye", "good night", "gn", "hmm", "hmmm", "haan", "theek h",
@@ -848,25 +850,38 @@ async def _run_agent_turn_impl(
             # - Pure acknowledgments ('Good', 'Thanks', 'Ok'): 180 max_tokens
             # - Standard confirmations/quick Q&A: 520 max_tokens (crisp replies, zero bloat)
             # - Explicit detailed/list/code/research queries: 1024 max_tokens
-            is_terminal_synthesis = (
-                iteration >= 1 and bool(tool_calls_executed) and
-                tool_calls_executed[-1] in {
-                    "search_web", "find_nearby_places", "get_weather", "get_measurements",
-                    "list_reminders", "get_schedule", "convert_currency", "get_market_price",
-                    "read_webpage", "check_integrations_status", "create_reminder", "update_reminder", "add_reminder",
-                    "delete_reminder", "create_meeting", "save_note_or_fact", "save_contact",
-                    "manage_smart_list", "create_packing_list", "send_email", "execute_python_code",
-                    "list_notion_pages", "get_notion_page_content", "create_notion_page", "update_notion_page", "delete_notion_page",
-                    "list_github_repos", "get_github_file", "update_github_file", "list_github_issues",
-                    "manage_invites", "log_expense", "get_expense_summary", "export_expenses_to_drive",
-                    "track_travel_booking", "get_travel_status", "manage_subscription", "get_memory_health_radar",
-                    "upload_to_drive", "search_drive_files", "read_drive_document", "create_drive_folder",
-                    "generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests",
-                    "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
-                    "set_user_language", "set_user_preference",
-                }
-            )
             _u_low = (user_text or "").lower()
+            _TERMINAL_TOOLS = {
+                "search_web", "web_search", "fetch_url", "deep_research", "find_nearby_places",
+                "get_weather", "get_measurements", "get_memory_health_radar", "get_movie_showtimes",
+                "list_reminders", "get_schedule", "convert_currency", "get_market_price", "calculate",
+                "read_webpage", "check_integrations_status", "connect_integration", "disconnect_integration",
+                "create_reminder", "update_reminder", "add_reminder", "delete_reminder",
+                "create_meeting", "schedule_event", "reschedule_calendar_event", "create_calendar_event",
+                "get_meet_link", "check_availability", "save_note_or_fact", "delete_note_or_fact",
+                "save_contact", "list_contacts", "get_commitments", "update_contact_commitment",
+                "manage_relationship", "manage_commitment", "process_brain_dump", "search_memory",
+                "manage_smart_list", "create_packing_list", "send_email", "search_user_emails",
+                "execute_python_code", "generate_pdf", "generate_excel", "generate_file",
+                "list_notion_pages", "get_notion_page_content", "create_notion_page", "update_notion_page", "delete_notion_page",
+                "list_github_repos", "get_github_file", "update_github_file", "list_github_issues",
+                "manage_invites", "log_expense", "get_expense_summary", "export_expenses_to_drive",
+                "track_travel_booking", "get_travel_status", "manage_subscription",
+                "upload_to_drive", "search_drive_files", "read_drive_document", "create_drive_folder",
+                "generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests",
+                "send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number",
+                "set_user_language", "set_user_preference", "set_user_timezone",
+                "learn_user_correction", "request_master_privacy_wipe", "clear_chat_history",
+            }
+            _has_followup_write_intent = any(
+                w in _u_low for w in ("schedule", "meeting", "calendar", "email", "mail", "send", "remind", "book", "set ", "create ", "add ", "bhejo", "laga")
+            )
+            is_terminal_synthesis = (
+                iteration >= 1 and bool(tool_calls_executed) and (
+                    tool_calls_executed[-1] in _TERMINAL_TOOLS
+                    or (tool_calls_executed[-1] == "get_contact" and not _has_followup_write_intent)
+                )
+            )
             _wants_detail = any(w in _u_low for w in (
                 "detail", "detailed", "explain", "samjhao", "step by step", "steps",
                 "list", "schedule", "agenda", "all ", "sabhi", "saare", "saara",

@@ -6071,98 +6071,131 @@ CORE_TOOL_NAMES = {
 TOOL_GROUPS = {
     "communication_mentions": {
         "description": "mention contact message telegram dispatch targeted directive tag user send task notify phone number mobile link unlink phone remove",
+        "triggers": {"mention", "mentions", "dispatch", "targeted", "tag", "telegram", "whatsapp", "phone", "mobile", "unlink"},
         "tools": {"send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number"}
     },
     "payment_upi_qr": {
         "description": "upi qr code payment link generate dynamic qr scan pay settlement settle invoice received paid utr upi id",
+        "triggers": {"upi", "qr", "gpay", "phonepe", "paytm", "settlement", "settle", "invoice", "utr", "payment", "payments"},
         "tools": {"generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests"}
     },
     "developer_github": {
         "description": "git github repository commit pull request source code file branch issue readme programming",
+        "triggers": {"git", "github", "repo", "repos", "repository", "repositories", "commit", "commits", "branch", "branches", "readme", "pr", "pull"},
         "tools": {"list_github_repos", "get_github_file", "update_github_file", "list_github_issues"}
     },
     "workspace_notion": {
         "description": "notion notes documentation page workspace markdown code block heading article delete trash remove",
+        "triggers": {"notion", "documentation", "workspace", "markdown"},
         "tools": {"create_notion_page", "update_notion_page", "list_notion_pages", "get_notion_page_content", "delete_notion_page"}
     },
     "communication_email": {
         "description": "email mail gmail inbox draft send message subject recipient correspondence",
+        "triggers": {"email", "emails", "mail", "mails", "gmail", "inbox", "recipient", "correspondence"},
         "tools": {"send_email", "search_user_emails"}
     },
     "utilities_finance_weather": {
         "description": "weather mausam temperature forecast rain climate atmosphere currency exchange rate market price crypto gold silver sona chandi bhav daam stock calculate calculation math percentage",
+        "triggers": {"weather", "mausam", "temperature", "forecast", "rain", "raining", "climate", "currency", "exchange", "crypto", "bitcoin", "gold", "silver", "sona", "chandi", "bhav", "stock", "stocks", "calculate", "calculation", "percentage", "convert"},
         "tools": {"get_weather", "convert_currency", "get_market_price", "calculate"}
     },
     "organization_lists": {
         "description": "list smart list grocery packing luggage items checklist task",
+        "triggers": {"grocery", "groceries", "packing", "luggage", "checklist", "smartlist"},
+        "phrases": ("smart list", "packing list", "grocery list", "shopping list", "todo list", "to-do list", "to do list", "add to list", "make a list"),
         "tools": {"manage_smart_list", "create_packing_list", "manage_commitment"}
     },
     "health_measurements": {
         "description": "health medical sugar glucose blood pressure bp readings test vitals",
+        "triggers": {"health", "medical", "sugar", "glucose", "bp", "blood", "vitals", "measurement", "measurements", "radar"},
         "tools": {"get_measurements", "get_memory_health_radar"}
     },
     "media_entertainment": {
         "description": "movie cinema theatre showtimes film tickets screening",
+        "triggers": {"movie", "movies", "cinema", "theatre", "theater", "showtime", "showtimes", "film", "screening", "bookmyshow"},
         "tools": {"get_movie_showtimes"}
     },
     "calendar_advanced": {
         "description": "meeting calendar schedule appointment slot zoom google meet availability clash",
+        "triggers": {"meeting", "meetings", "calendar", "appointment", "appointments", "slot", "zoom", "meet", "availability", "clash", "reschedule"},
         "tools": {"check_availability", "get_meet_link", "create_meeting", "schedule_event"}
     },
     "privacy_data": {
         "description": "permanently erase delete dlete wipe all user data and memory memories account reset clear history uda do clean slate bhool jao",
+        "triggers": {"wipe", "purge", "erase", "reset", "dlete"},
+        "phrases": ("uda do", "clean slate", "bhool jao", "delete entire memory", "delete all my", "saara data", "saari memory", "poora data"),
         "tools": {"request_master_privacy_wipe", "clear_chat_history"}
     },
     "memory_cleanup": {
         "description": "delete forget remove note fact memory erase clear bhool hatao",
+        "triggers": {"forget", "bhool", "hatao"},
         "tools": {"delete_note_or_fact"}
     },
     "contacts_crm": {
         "description": "contacts list people family friend manager dad mom papa bhai relationship commitment promise owes lene dene birthday",
+        "triggers": {"contacts", "relationship", "relationships", "commitment", "commitments", "promise", "owes", "birthday"},
+        "phrases": ("lene hain", "lene h", "dene hain", "dene h", "list contacts", "all contacts"),
         "tools": {"list_contacts", "get_commitments", "update_contact_commitment", "manage_relationship"}
     },
     "integrations_auth": {
         "description": "connect link disconnect unlink remove oauth account google gmail calendar drive github notion integration",
+        "triggers": {"connect", "disconnect", "oauth", "integration", "integrations", "unlink"},
         "tools": {"connect_integration", "disconnect_integration", "check_integrations_status"}
     },
     "places_local": {
         "description": "nearby near me restaurant cafe food coffee shop mall showroom store hotel venue market place location city",
+        "triggers": {"nearby", "restaurant", "restaurants", "coffee", "mall", "malls", "showroom", "hotel", "hotels", "venue", "places", "dhaba"},
+        "phrases": ("near me", "coffee shop", "shopping mall"),
         "tools": {"find_nearby_places"}
     },
     "preferences_settings": {
         "description": "timezone time zone city country setting language preference tone",
+        "triggers": {"timezone", "preference", "preferences", "tone", "language"},
+        "phrases": ("time zone",),
         "tools": {"set_user_timezone", "set_user_language", "set_user_preference"}
     },
     "productivity_brain_dump": {
         "description": "brain dump organize multiple tasks reminders expenses notes ideas list",
+        "triggers": {"braindump", "organize", "dump"},
+        "phrases": ("brain dump",),
         "tools": {"process_brain_dump"}
     },
     "web_research": {
         "description": "live web search deep research browse internet articles fetch url read webpage online links scraping",
+        "triggers": {"browse", "internet", "webpage", "website", "url", "scrape", "scraping", "research"},
+        "phrases": ("deep research", "read webpage", "fetch url", "web search"),
         "tools": {"search_web", "web_search", "read_webpage", "fetch_url", "deep_research"}
     },
     "document_generation": {
         "description": "generate pdf documents create excel spreadsheet export files reports download pdf xlsx csv docx pptx word powerpoint slides deck markdown json html txt ics document file sheet",
+        "triggers": {"pdf", "excel", "xlsx", "csv", "docx", "pptx", "spreadsheet", "powerpoint", "slides", "deck", "ics", "markdown"},
         "tools": {"generate_pdf", "generate_excel", "generate_file"}
     },
     "google_drive_storage": {
         "description": "google drive gdrive upload file document pdf doc folder create folder search drive read document summarize drive",
+        "triggers": {"drive", "gdrive"},
+        "phrases": ("google drive", "my drive", "drive folder"),
         "tools": {"upload_to_drive", "search_drive_files", "read_drive_document", "create_drive_folder"}
     },
     "finance_expenses": {
         "description": "expense receipt bill spend spent kharcha paisa shopping food grocery travel tracking export excel sheet",
+        "triggers": {"expense", "expenses", "receipt", "receipts", "spend", "spent", "kharcha", "paisa", "budget"},
         "tools": {"log_expense", "get_expense_summary", "export_expenses_to_drive"}
     },
     "travel_transit": {
         "description": "train irctc pnr flight airline ticket journey travel booking departure packing platform seat coach",
+        "triggers": {"train", "trains", "irctc", "pnr", "flight", "flights", "airline", "journey", "travel", "boarding", "indigo", "vistara", "airindia"},
         "tools": {"track_travel_booking", "get_travel_status"}
     },
     "subscriptions_finance": {
         "description": "manage subscriptions recurring bills renewals free trial watchdog cancel subscription audit services",
+        "triggers": {"subscription", "subscriptions", "renewal", "renewals", "recurring", "netflix", "spotify"},
+        "phrases": ("free trial", "free trials"),
         "tools": {"manage_subscription"}
     },
     "invites_streaks": {
         "description": "invite link code friend referral streak engagement score quota unlock batch waitlist revoke redeem merko invite",
+        "triggers": {"invite", "invites", "referral", "referrals", "streak", "waitlist", "revoke", "redeem", "quota"},
         "tools": {"manage_invites"}
     }
 }
@@ -6355,12 +6388,46 @@ def _cosine_similarity(a: List[float], b: List[float]) -> float:
             return 0.0
         return dot / (norm_a * norm_b)
 
+def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return shallow schema copies with concise descriptions while leaving TOOL_DEFINITIONS & arg schemas intact."""
+    compacted: List[Dict[str, Any]] = []
+    for t in tools:
+        if not isinstance(t, dict) or not isinstance(t.get("function"), dict):
+            compacted.append(t)
+            continue
+        fn = dict(t["function"])
+        desc = re.sub(r"\s*\(e\.g\.[^)]{25,}\)", "", str(fn.get("description") or "")).strip()
+        if len(desc) > 145:
+            desc = desc[:142].rstrip() + "..."
+        fn["description"] = desc
+        params = fn.get("parameters")
+        if isinstance(params, dict) and isinstance(params.get("properties"), dict):
+            new_props = {}
+            for pk, pv in params["properties"].items():
+                if isinstance(pv, dict):
+                    pv_copy = dict(pv)
+                    p_desc = re.sub(r"\s*\(e\.g\.[^)]{20,}\)", "", str(pv_copy.get("description") or "")).strip()
+                    if len(p_desc) > 95:
+                        p_desc = p_desc[:92].rstrip() + "..."
+                    pv_copy["description"] = p_desc
+                    new_props[pk] = pv_copy
+                else:
+                    new_props[pk] = pv
+            new_params = dict(params)
+            new_params["properties"] = new_props
+            fn["parameters"] = new_params
+        t_copy = dict(t)
+        t_copy["function"] = fn
+        compacted.append(t_copy)
+    return compacted
+
+
 def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict[str, Any]]:
     """
-    Phase 4: Principled Semantic Tool Group Routing.
-    - Core baseline tools are ALWAYS included by default.
-    - Domain tool groups are attached via embedding similarity and multi-turn context.
-    - If unsure or when embeddings are offline, provides a safe, comprehensive default.
+    Phase 4+: Principled Word-Token + Semantic JIT Tool Group Routing.
+    - Lean core baseline tools always included by default (compacted schemas).
+    - Exact word-token & compound rules avoid false-positive domain schema bloat
+      (e.g. 'document' in meeting subject no longer pulls Drive/PDF schemas).
     """
     core_tools = [t for t in TOOL_DEFINITIONS if t["function"]["name"] in CORE_TOOL_NAMES]
     low = (user_text or "").strip()
@@ -6368,38 +6435,65 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
     combined = f"{low} (Context: {ctx_clean[:200]})".strip() if ctx_clean else low
 
     if not combined:
-        return core_tools
+        return _compact_tool_schemas(core_tools)
 
-    # If query is casual greeting/chitchat with no domain context, return core tools only
-    is_casual_greeting = any(w in low.lower() for w in ("kya haal", "sab badhiya", "kaise ho", "kaisa hai", "hello", "namaste")) and not ctx_clean
+    low_lower = low.lower()
+    ctx_lower = ctx_clean.lower()
+    # Casual greeting/chitchat with no domain context -> lean core tools
+    is_casual_greeting = any(w in low_lower for w in ("kya haal", "sab badhiya", "kaise ho", "kaisa hai", "hello", "namaste")) and not ctx_clean
     if is_casual_greeting:
-        return core_tools
+        return _compact_tool_schemas(core_tools)
 
     activated_tools = set()
+    q_words = set(re.findall(r"[a-z0-9]+", low_lower))
+    ctx_words = set(re.findall(r"[a-z0-9]+", ctx_lower)) if ctx_lower else set()
+    all_words = q_words | ctx_words
 
-    # Fast deterministic structural triggers (handles @mentions, 10-digit phones, multi-item brain dumps without relying on keywords)
+    # Fast deterministic structural triggers (@mentions, 10-digit phones, long multi-item brain dumps)
     if re.search(r"(?:^|\s)@[A-Za-z0-9_]{2,}|(?:\+?91)?[6-9]\d{9}", low):
         activated_tools.update(TOOL_GROUPS["communication_mentions"]["tools"])
-    if len(low) >= 85 and (low.count(",") >= 2 or " and " in low.lower() or " aur " in low.lower()):
+    if len(low) >= 60 and (low.count(",") >= 2 or (low.count(",") >= 1 and (" and " in low_lower or " aur " in low_lower))):
         activated_tools.update(TOOL_GROUPS["productivity_brain_dump"]["tools"])
 
-    # 1. Multi-turn active context & explicit domain keyword activation:
-    # If the user or context indicates an ongoing session or explicit query with a connector (Notion, GitHub, Email, etc.),
-    # retain/attach that domain's tool group in the working set.
+    # 1. Exact word-token & contextual phrase routing (prevents substring leaks across domains)
+    matched_kw_groups = 0
     for g_name, g_info in TOOL_GROUPS.items():
-        parts = g_name.split("_")
-        desc_words = [w.lower() for w in g_info["description"].split() if len(w) >= 4]
-        desc_phrases = [p for p in ("uda do", "clean slate", "bhool jao") if p in g_info["description"]]
-        has_kw_match = (
-            any(part in low.lower() or (ctx_clean and part in ctx_clean.lower()) for part in parts) or
-            any(w in low.lower() or (ctx_clean and w in ctx_clean.lower()) for w in desc_words) or
-            any(p in low.lower() or (ctx_clean and p in ctx_clean.lower()) for p in desc_phrases)
+        triggers = set(g_info.get("triggers") or set())
+        phrases = tuple(g_info.get("phrases") or ())
+        has_kw_match = bool(all_words & triggers) or any(
+            (p in low_lower or (ctx_lower and p in ctx_lower)) for p in phrases
         )
+
+        # Compound guards for ambiguous nouns:
+        if g_name == "document_generation" and not has_kw_match:
+            if ({"generate", "create", "export", "download", "make", "build", "banao"} & q_words) and (
+                {"document", "documents", "report", "file", "sheet", "doc"} & q_words
+            ):
+                has_kw_match = True
+        elif g_name == "google_drive_storage" and not has_kw_match:
+            if ({"upload", "folder", "folders"} & q_words) and (
+                {"drive", "gdrive", "file", "files", "document", "pdf", "summary"} & q_words
+            ):
+                has_kw_match = True
+        elif g_name == "places_local" and not has_kw_match:
+            if ({"cafe", "cafes", "food", "market", "store"} & q_words) and not (
+                {"expense", "expenses", "spent", "kharcha", "log", "bill"} & q_words
+            ):
+                has_kw_match = True
+        elif g_name == "developer_github" and not has_kw_match:
+            if ("issues" in q_words or "issue" in q_words) and ({"github", "repo", "code", "pr"} & all_words):
+                has_kw_match = True
+
+        # Mutual-exclusion guard: expense logs should not drag weather/places unless asked
+        if g_name == "places_local" and ({"expense", "expenses", "spent", "kharcha"} & q_words) and not ({"nearby", "near me", "find"} & q_words):
+            has_kw_match = False
+
         if has_kw_match:
-            # Never offer Notion write tools on casual trip/schedule/reminder queries unless user mentions Notion or note-taking
-            if "notion" in parts and not any(w in low.lower() for w in ("notion", "note", "notes", "doc", "document", "page", "write", "likh", "plan", "list", "track", "banao", "save")):
+            # Never offer Notion write tools on casual trip/schedule/reminder queries unless Notion/workspace/doc intent exists
+            if "notion" in g_name and not ({"notion", "workspace", "documentation", "markdown"} & all_words):
                 continue
             activated_tools.update(g_info["tools"])
+            matched_kw_groups += 1
 
     # 2. Semantic Embedding Similarity Routing
     q_vec = None
@@ -6418,31 +6512,35 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
                 domain_sims[g_name] = _cosine_similarity(q_vec, g_vec)
 
         sorted_domains = sorted(domain_sims.items(), key=lambda x: x[1], reverse=True)
-        if sorted_domains:
-            top_name, top_sim = sorted_domains[0]
-            second_sim = sorted_domains[1][1] if len(sorted_domains) > 1 else 0.0
-            if (top_sim >= 0.60 and (top_sim - second_sim >= 0.06)) or top_sim >= 0.65:
-                activated_tools.update(TOOL_GROUPS[top_name]["tools"])
+        # When explicit domain triggers already matched, only admit very high confidence (0.72+) secondary semantic groups
+        # to avoid polluting focused tasks (like email or scheduling) with unrelated health/drive/research schemas.
+        if not matched_kw_groups:
+            if sorted_domains:
+                top_name, top_sim = sorted_domains[0]
+                second_sim = sorted_domains[1][1] if len(sorted_domains) > 1 else 0.0
+                if (top_sim >= 0.60 and (top_sim - second_sim >= 0.06)) or top_sim >= 0.65:
+                    activated_tools.update(TOOL_GROUPS[top_name]["tools"])
+            for g_name, sim in domain_sims.items():
+                if sim >= 0.65:
+                    activated_tools.update(TOOL_GROUPS[g_name]["tools"])
+        else:
+            for g_name, sim in domain_sims.items():
+                if sim >= 0.72:
+                    activated_tools.update(TOOL_GROUPS[g_name]["tools"])
 
-        for g_name, sim in domain_sims.items():
-            if sim >= 0.64:
-                activated_tools.update(TOOL_GROUPS[g_name]["tools"])
-
-        is_casual_trip = any(w in low.lower() for w in ("trip", "tour", "chalte hain", "dost k sth", "dost ke sath", "ghoomne")) and not any(w in low.lower() for w in ("notion", "note", "notes", "doc", "document", "page", "write", "likh"))
+        is_casual_trip = any(w in low_lower for w in ("trip", "tour", "chalte hain", "dost k sth", "dost ke sath", "ghoomne")) and not any(w in low_lower for w in ("notion", "note", "notes", "doc", "document", "page", "write", "likh"))
         if is_casual_trip:
             activated_tools.discard("create_notion_page")
             activated_tools.discard("update_notion_page")
     else:
-        # Safe default when embeddings are unavailable (offline test suite / fast mode):
         if activated_tools:
             extra_tools = [
                 t for t in TOOL_DEFINITIONS
                 if t["function"]["name"] in activated_tools and t["function"]["name"] not in CORE_TOOL_NAMES
             ]
-            return core_tools + extra_tools
-        # If no explicit domain group matched, check if query directly references a domain tool name
+            return _compact_tool_schemas(core_tools + extra_tools)
         direct_matches = set()
-        low_words = set(re.findall(r"\b[a-z]{3,}\b", low.lower()))
+        low_words = set(re.findall(r"\b[a-z]{3,}\b", low_lower))
         for t in TOOL_DEFINITIONS:
             t_name = t["function"]["name"]
             if t_name not in CORE_TOOL_NAMES:
@@ -6454,11 +6552,11 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
                 t for t in TOOL_DEFINITIONS
                 if t["function"]["name"] in direct_matches and t["function"]["name"] not in CORE_TOOL_NAMES
             ]
-            return core_tools + extra_tools
-        return core_tools
+            return _compact_tool_schemas(core_tools + extra_tools)
+        return _compact_tool_schemas(core_tools)
 
     extra_tools = [
         t for t in TOOL_DEFINITIONS
         if t["function"]["name"] in activated_tools and t["function"]["name"] not in CORE_TOOL_NAMES
     ]
-    return core_tools + extra_tools
+    return _compact_tool_schemas(core_tools + extra_tools)

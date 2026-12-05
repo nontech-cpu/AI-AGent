@@ -294,11 +294,12 @@ _DEFAULT_TASK_BENCHMARKS: Dict[str, Dict[str, Any]] = {
 
 _GREETING_ACK_SET = {
     "hi", "hii", "hlo", "hello", "hey", "heyy", "namaste", "yo", "sup", "wassup",
-    "good morning", "gm", "good night", "gn", "ok", "okay", "k", "kk", "thanks",
+    "how are you", "how r u", "how are u", "how are you doing", "how do you do",
+    "whats up", "what is up", "good morning", "gm", "good night", "gn", "ok", "okay", "k", "kk", "thanks",
     "thank you", "thnx", "ty", "tysm", "cool", "nice", "good", "great", "awesome",
     "perfect", "done", "got it", "bye", "hmm", "hmmm", "haan", "theek h",
     "theek hai", "thik hai", "sahi h", "badhiya", "shukriya", "dhanyawad",
-    "kya haal", "kaise ho", "kaisa hai", "aur bhai",
+    "kya haal", "kya haal hai", "kaise ho", "kaisa hai", "aur bhai",
 }
 
 

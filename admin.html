@@ -1410,7 +1410,8 @@
               <thead><tr>
                 <th>Time</th>
                 <th>User</th>
-                <th>Prompt / Message</th>
+                <th>Input Prompt &amp; Tools</th>
+                <th>Output Reply &amp; Tokens</th>
                 <th>Task Type</th>
                 <th>Used vs Ideal</th>
                 <th>Verdict &amp; Why</th>
@@ -1420,14 +1421,17 @@
                   <tr>
                     <td class="mono" style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(a.created_at))}</td>
                     <td><div style="font-size:12.5px; font-weight:600;">${esc(a.user_display)}</div><div class="mono" style="font-size:10.5px; color:var(--text-dim);">${esc(a.chat_id)}</div></td>
-                    <td style="max-width:280px; word-break:break-word;">
+                    <td style="max-width:240px; word-break:break-word;">
                       <div>"${esc(a.message || '—')}"</div>
-                      ${a.assistant_reply ? `<div style="font-size:11.5px; color:#86efac; margin-top:4px; line-height:1.35;"><strong>Reply (${esc(a.completion_tokens ?? 0)} tok):</strong> ${esc(a.assistant_reply)}</div>` : ''}
                       <div class="mono" style="font-size:10.5px; color:var(--text-dim); margin-top:3px;">Tools: ${esc((a.tools_called || []).join(', ') || 'none')}</div>
+                    </td>
+                    <td style="max-width:260px; word-break:break-word;">
+                      <div style="font-size:11.5px; color:#86efac; line-height:1.35;">${a.assistant_reply ? esc(a.assistant_reply) : '<span style="color:var(--text-dim);">(legacy turn — text not logged)</span>'}</div>
+                      <div class="mono" style="font-size:10.5px; color:#22d3ee; margin-top:3px;">Output: ${esc(a.completion_tokens ?? 0)} tok</div>
                     </td>
                     <td><span class="badge badge-blue">${esc(a.task_label)}</span></td>
                     <td class="mono" style="font-size:12px;">
-                      <div><strong>${Number(a.total_tokens || 0).toLocaleString()} tok</strong> <span style="color:var(--text-dim);">(${esc(a.prompt_tokens)}↑/${esc(a.completion_tokens)}↓)</span></div>
+                      <div><strong>${Number(a.total_tokens || 0).toLocaleString()} tok</strong> <span style="color:var(--text-dim);">(In:${esc(a.prompt_tokens)} | Out:${esc(a.completion_tokens)})</span></div>
                       <div style="font-size:11px; color:var(--text-muted);">Ideal: ${esc(a.ideal_range_label)}</div>
                     </td>
                     <td>${badgeForHealth(a.health, a.health_label)}<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${esc(a.diagnosis)}</div></td>

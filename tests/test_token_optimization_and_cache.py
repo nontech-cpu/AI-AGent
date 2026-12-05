@@ -70,9 +70,32 @@ def test_slim_core_tools_and_semantic_domain_activation():
     assert "send_targeted_mention_message" in mention_names
     assert "link_user_phone_number" in mention_names
 
-    # Invite trigger
+    # Invite trigger: must NOT pull UPI QR or Mentions or Integrations
     invite_names = {t["function"]["name"] for t in route_tools("give me my invite link")}
     assert "manage_invites" in invite_names
+    assert "generate_payment_qr" not in invite_names
+    assert "send_targeted_mention_message" not in invite_names
+
+    # Meeting w/ 'document verification': must NOT pull Drive or PDF bloat
+    meet_names = {t["function"]["name"] for t in route_tools("Schedule a meeting for me with Devender at 5 PM today regarding document verification.")}
+    assert "schedule_event" in meet_names
+    assert "upload_to_drive" not in meet_names
+    assert "generate_pdf" not in meet_names
+
+    # Email w/ 'report' & 'timeline': must NOT pull Mentions, Timezone, or PDF
+    email_names = {t["function"]["name"] for t in route_tools("Send an email to Devender about the quarterly report and project timeline")}
+    assert "send_email" in email_names and "search_user_emails" in email_names
+    assert "send_targeted_mention_message" not in email_names
+    assert "set_user_timezone" not in email_names
+
+    # PDF gen: must NOT pull UPI QR ('generate')
+    pdf_names = {t["function"]["name"] for t in route_tools("generate a PDF summary of my AI project")}
+    assert "generate_pdf" in pdf_names
+    assert "generate_payment_qr" not in pdf_names
+
+    # Multi-item brain dump
+    bd_names = {t["function"]["name"] for t in route_tools("kal car service 10 baje, call Rohit at 12, and pay 1500 electricity bill")}
+    assert "process_brain_dump" in bd_names
 
     # Travel + Expense + Drive triggers
     assert "track_travel_booking" in {t["function"]["name"] for t in route_tools("track my PNR Indigo 6E-204 flight")}
@@ -216,6 +239,8 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     db.ensure_user(chat_id)
     db.give_consent(chat_id)
     db.set_state(chat_id, "active")
+    from state.pending import cancel_pending_action
+    cancel_pending_action(chat_id)
 
     seen_calls = []
 
@@ -255,6 +280,52 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
         await run_agent_turn(chat_id, "list all my reminders in detail please", channel="web")
     assert seen_calls[0]["tools"] is not None and len(seen_calls[0]["tools"]) <= 28
     assert seen_calls[0]["max_tokens"] == 1024
+
+    # 'how are you' strips tools cleanly just like 'hi'
+    seen_calls.clear()
+    with patch("llm.provider.chat", side_effect=fake_chat):
+        res_hru = await run_agent_turn(chat_id, "how are you", channel="web")
+    assert seen_calls[0]["tools"] is None and seen_calls[0]["max_tokens"] == 180
+    assert res_hru["token_breakdown"]["tool_schema_tokens"] == 0
+
+    # Multi-step meeting turn: get_contact -> schedule_event -> Call 3 MUST drop tools (is_terminal_synthesis)
+    multi_calls = []
+
+    async def fake_meeting_chat(messages=None, tools=None, stage=None, **kwargs):
+        idx = len(multi_calls)
+        multi_calls.append({"tools": tools, "stage": stage})
+        if idx == 0:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "c1", "type": "function", "function": {"name": "get_contact", "arguments": "{\"name_or_alias\":\"Devender\"}"}}],
+                usage={"prompt_tokens": 3500, "completion_tokens": 20, "total_tokens": 3520},
+                provider="Gemini", model="gemini-3.5-flash-lite",
+            )
+        if idx == 1:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "c2", "type": "function", "function": {"name": "schedule_event", "arguments": "{\"title\":\"Document Verification\",\"start_iso\":\"2026-12-06T17:00:00+05:30\"}"}}],
+                usage={"prompt_tokens": 3700, "completion_tokens": 25, "total_tokens": 3725},
+                provider="Gemini", model="gemini-3.5-flash-lite",
+            )
+        return llm_provider.LLMResponse(
+            text="Meeting scheduled with Devender at 5:00 PM.",
+            tool_calls=[],
+            usage={"prompt_tokens": 1800, "completion_tokens": 12, "total_tokens": 1812, "cached_tokens": 1346},
+            provider="Gemini", model="gemini-3.5-flash-lite",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_meeting_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, side_effect=[
+             {"status": "success", "tool_name": "get_contact", "contacts": [{"name": "Devender", "email": "dev@example.com"}]},
+             {"status": "success", "tool_name": "schedule_event", "title": "Document Verification", "start_iso": "2026-12-06T17:00:00+05:30"},
+         ]):
+        await run_agent_turn(chat_id, "Schedule a meeting for me with Devender at 5 PM today regarding document verification.", channel="web")
+
+    assert len(multi_calls) == 3
+    assert multi_calls[0]["tools"] is not None
+    assert multi_calls[1]["tools"] is not None
+    assert multi_calls[2]["tools"] is None and multi_calls[2]["stage"] == "synthesis"
 
     # Persist trace directly and inspect via /api/v1/admin/overview + /traces
     tid = log_turn_trace(
