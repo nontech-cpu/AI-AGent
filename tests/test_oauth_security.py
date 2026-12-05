@@ -267,6 +267,7 @@ def test_google_callback_missing_code_and_invalid_grant_idempotency():
 def test_encrypt_token_production_fernet_fallback_without_aes_secret(monkeypatch):
     """When ENVIRONMENT=production lacks AES_SECRET_KEY but has GOOGLE_TOKEN_KEY, OAuth token encryption falls back cleanly to Fernet."""
     import crypto
+    from cryptography.fernet import Fernet
     raw_token = "1//09TestRefreshToken_ProdFallback"
     fk = Fernet.generate_key().decode("utf-8")
     monkeypatch.setenv("ENVIRONMENT", "production")
