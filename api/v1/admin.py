@@ -383,12 +383,23 @@ def _safe_scalar(conn, sql_str: str, default=0):
         val = conn.execute(text(sql_str)).scalar()
         return val if val is not None else default
     except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
         return default
 
 
 @router.get("/overview")
 async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
     t0 = time.perf_counter()
+    try:
+        from connectors.trace import init_trace_tables
+        init_trace_tables()
+    except Exception:
+        pass
+    is_pg = db.engine.dialect.name == "postgresql"
+    true_lit = "TRUE" if is_pg else "1"
     metrics: Dict[str, Any] = {}
     with db.engine.connect() as conn:
         metrics["total_users"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM users", 0))
@@ -398,16 +409,22 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
         metrics["total_lists"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM smart_lists", 0))
         metrics["total_chat_messages"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM chat_logs", 0))
         metrics["google_connected_users"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM google_tokens WHERE refresh_token_enc IS NOT NULL", 0))
-        metrics["verified_email_links"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM email_links WHERE verified = TRUE OR verified = 1", 0))
+        metrics["verified_email_links"] = int(_safe_scalar(conn, f"SELECT COUNT(*) FROM email_links WHERE verified = {true_lit}", 0))
         metrics["github_connected_users"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM user_integrations WHERE service = 'github'", 0))
         metrics["notion_connected_users"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM user_integrations WHERE service = 'notion'", 0))
         metrics["feedback_count"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM user_feedback", 0))
         avg_r = _safe_scalar(conn, "SELECT AVG(rating) FROM user_feedback", 0)
         metrics["avg_feedback_rating"] = round(float(avg_r), 2) if avg_r else 0.0
         metrics["total_traces"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM turn_traces", 0))
-        avg_lat = _safe_scalar(conn, "SELECT AVG(latency_ms) FROM turn_traces WHERE latency_ms IS NOT NULL", 0)
+        avg_lat = _safe_scalar(
+            conn,
+            "SELECT AVG(COALESCE(NULLIF(latency_ms, 0), duration_ms)) FROM turn_traces WHERE latency_ms IS NOT NULL OR duration_ms IS NOT NULL"
+            if is_pg else
+            "SELECT AVG(latency_ms) FROM turn_traces WHERE latency_ms IS NOT NULL",
+            0,
+        )
         metrics["avg_turn_latency_ms"] = int(round(float(avg_lat))) if avg_lat else 0
-        metrics["suspect_traces"] = int(_safe_scalar(conn, "SELECT COUNT(*) FROM turn_traces WHERE is_suspect = TRUE OR is_suspect = 1", 0))
+        metrics["suspect_traces"] = int(_safe_scalar(conn, f"SELECT COUNT(*) FROM turn_traces WHERE is_suspect = {true_lit}", 0))
 
         token_telemetry: Dict[str, Any] = {
             "total_prompt_tokens": 0,
@@ -434,24 +451,19 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
         try:
             from core.token_budget import estimate_cost_and_savings
             tt_rows = conn.execute(
-                text("""
-                    SELECT prompt_tokens, completion_tokens, tokens, cached_tokens, provider, model, token_breakdown
-                    FROM turn_traces
-                    ORDER BY id DESC
-                    LIMIT 250
-                """)
+                text("SELECT * FROM turn_traces ORDER BY id DESC LIMIT 250")
             ).mappings().all()
             token_telemetry["recent_sample_count"] = len(tt_rows)
             for r in tt_rows:
-                pt = int(r["prompt_tokens"] or 0)
-                ct = int(r["completion_tokens"] or 0)
-                tot = int(r["tokens"] or 0) or (pt + ct)
-                cached = int(r["cached_tokens"] or 0)
+                pt = int(r.get("prompt_tokens") or r.get("input_tokens") or 0)
+                ct = int(r.get("completion_tokens") or r.get("output_tokens") or 0)
+                tot = int(r.get("tokens") or r.get("total_tokens") or 0) or (pt + ct)
+                cached = int(r.get("cached_tokens") or 0)
                 token_telemetry["total_prompt_tokens"] += pt
                 token_telemetry["total_completion_tokens"] += ct
                 token_telemetry["total_tokens"] += tot
                 token_telemetry["total_cached_tokens"] += cached
-                tb = r["token_breakdown"]
+                tb = r.get("token_breakdown")
                 if isinstance(tb, str):
                     try:
                         tb = json.loads(tb)
@@ -466,11 +478,11 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
                         token_telemetry["estimated_cost_usd"] += float(tb.get("estimated_cost_usd") or 0.0)
                         token_telemetry["cache_savings_usd"] += float(tb.get("cache_savings_usd") or 0.0)
                     else:
-                        cu, su = estimate_cost_and_savings(r["provider"] or "", r["model"] or "", pt, ct, cached)
+                        cu, su = estimate_cost_and_savings(r.get("provider") or "", r.get("model") or "", pt, ct, cached)
                         token_telemetry["estimated_cost_usd"] += cu
                         token_telemetry["cache_savings_usd"] += su
                 else:
-                    cu, su = estimate_cost_and_savings(r["provider"] or "", r["model"] or "", pt, ct, cached)
+                    cu, su = estimate_cost_and_savings(r.get("provider") or "", r.get("model") or "", pt, ct, cached)
                     token_telemetry["estimated_cost_usd"] += cu
                     token_telemetry["cache_savings_usd"] += su
             if token_telemetry["total_prompt_tokens"] > 0:
@@ -480,7 +492,10 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
             token_telemetry["estimated_cost_usd"] = round(token_telemetry["estimated_cost_usd"], 4)
             token_telemetry["cache_savings_usd"] = round(token_telemetry["cache_savings_usd"], 4)
         except Exception:
-            pass
+            try:
+                conn.rollback()
+            except Exception:
+                pass
         metrics["total_tokens"] = token_telemetry["total_tokens"]
         metrics["cache_hit_pct"] = token_telemetry["cache_hit_pct"]
         metrics["estimated_cost_usd"] = token_telemetry["estimated_cost_usd"]
@@ -491,7 +506,7 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
     try:
         from llm import provider as llm_prov
         now_s = time.time()
-        llm_info["providers"] = [p.name for p in llm_prov.get_all_providers()]
+        llm_info["providers"] = [p.name for p in llm_prov.get_available_providers()]
         llm_info["model_cooldowns"] = [
             {"provider": k[0], "model": k[1], "remaining_s": round(v - now_s, 1)}
             for k, v in getattr(llm_prov, "_MODEL_COOLDOWNS", {}).items()
@@ -684,33 +699,24 @@ async def admin_traces(
     suspect_only: bool = Query(False),
     admin: Dict[str, Any] = Depends(require_admin),
 ):
+    try:
+        from connectors.trace import init_trace_tables
+        init_trace_tables()
+    except Exception:
+        pass
     traces = []
+    is_pg = db.engine.dialect.name == "postgresql"
+    true_lit = "TRUE" if is_pg else "1"
     with db.engine.connect() as conn:
         try:
-            try:
-                sql = """
-                    SELECT trace_id, chat_id, message, tools_called, latency_ms, tokens,
-                           prompt_tokens, completion_tokens, cached_tokens, token_breakdown,
-                           provider, model, fallback_used, fallback_reason, is_suspect, suspect_reason, created_at
-                    FROM turn_traces
-                """
-                if suspect_only:
-                    sql += " WHERE (is_suspect = TRUE OR is_suspect = 1)"
-                sql += " ORDER BY id DESC LIMIT :lim"
-                rows = conn.execute(text(sql), {"lim": limit}).mappings().all()
-            except Exception:
-                sql = """
-                    SELECT trace_id, chat_id, message, tools_called, latency_ms, tokens,
-                           provider, model, fallback_used, fallback_reason, is_suspect, suspect_reason, created_at
-                    FROM turn_traces
-                """
-                if suspect_only:
-                    sql += " WHERE (is_suspect = TRUE OR is_suspect = 1)"
-                sql += " ORDER BY id DESC LIMIT :lim"
-                rows = conn.execute(text(sql), {"lim": limit}).mappings().all()
+            sql = "SELECT * FROM turn_traces"
+            if suspect_only:
+                sql += f" WHERE is_suspect = {true_lit}"
+            sql += " ORDER BY id DESC LIMIT :lim"
+            rows = conn.execute(text(sql), {"lim": limit}).mappings().all()
 
             for r in rows:
-                tools_v = r["tools_called"]
+                tools_v = r.get("tools_called")
                 if isinstance(tools_v, str):
                     try:
                         tools_v = json.loads(tools_v)
@@ -722,24 +728,28 @@ async def admin_traces(
                         tb_v = json.loads(tb_v)
                     except Exception:
                         tb_v = {}
+                pt = int(r.get("prompt_tokens") or r.get("input_tokens") or 0)
+                ct = int(r.get("completion_tokens") or r.get("output_tokens") or 0)
+                tot = int(r.get("tokens") or r.get("total_tokens") or 0) or (pt + ct)
+                lat = int(float(r.get("latency_ms") or r.get("duration_ms") or 0))
                 traces.append({
-                    "trace_id": r["trace_id"],
-                    "chat_id": r["chat_id"],
-                    "message": r["message"] or "",
+                    "trace_id": r.get("trace_id") or "",
+                    "chat_id": r.get("chat_id") or r.get("user_id") or 0,
+                    "message": r.get("message") or "",
                     "tools_called": tools_v or [],
-                    "latency_ms": r["latency_ms"] or 0,
-                    "tokens": r["tokens"] or 0,
-                    "prompt_tokens": int(r.get("prompt_tokens") or 0),
-                    "completion_tokens": int(r.get("completion_tokens") or 0),
+                    "latency_ms": lat,
+                    "tokens": tot,
+                    "prompt_tokens": pt,
+                    "completion_tokens": ct,
                     "cached_tokens": int(r.get("cached_tokens") or 0),
                     "token_breakdown": tb_v if isinstance(tb_v, dict) else {},
-                    "provider": r["provider"] or "-",
-                    "model": r["model"] or "-",
-                    "fallback_used": bool(r["fallback_used"]),
-                    "fallback_reason": r["fallback_reason"] or "",
-                    "is_suspect": bool(r["is_suspect"]),
-                    "suspect_reason": r["suspect_reason"] or "",
-                    "created_at": str(r["created_at"] or ""),
+                    "provider": r.get("provider") or "-",
+                    "model": r.get("model") or "-",
+                    "fallback_used": bool(r.get("fallback_used")),
+                    "fallback_reason": r.get("fallback_reason") or "",
+                    "is_suspect": bool(r.get("is_suspect")),
+                    "suspect_reason": r.get("suspect_reason") or "",
+                    "created_at": str(r.get("created_at") or ""),
                 })
         except Exception as exc:
             print("admin_traces warning:", repr(exc))

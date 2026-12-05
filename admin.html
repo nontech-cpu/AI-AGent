@@ -1298,6 +1298,7 @@
           badgesEl.innerHTML = [
             `<span class="badge badge-blue">Sample: ${esc(tt.recent_sample_count ?? 0)} turns</span>`,
             `<span class="badge badge-ok">Cached: ${(tt.total_cached_tokens ?? 0).toLocaleString()} (${esc(tt.cache_hit_pct ?? 0)}%)</span>`,
+            `<span class="badge badge-ok">Est. Cost: $${Number(tt.estimated_cost_usd ?? 0).toFixed(4)}</span>`,
             `<span class="badge badge-ok">Cache Saved: $${Number(tt.cache_savings_usd ?? 0).toFixed(4)}</span>`,
             `<span class="badge badge-blue">Verifier Skips: ${esc(tt.verifier_skipped_turns ?? 0)}</span>`,
           ].join('');
@@ -1306,6 +1307,23 @@
         if (tbEl) {
           if (stageSum === 0 && (tt.total_tokens ?? 0) === 0) {
             tbEl.innerHTML = '<div style="color:var(--text-muted); font-size:13px;">No token breakdown traces recorded yet. Send a chat turn to inspect component costs.</div>';
+          } else if (stageSum === 0 && (tt.total_tokens ?? 0) > 0) {
+            const pSum = Number(tt.total_prompt_tokens ?? 0);
+            const cSum = Number(tt.total_completion_tokens ?? 0);
+            const denom = (pSum + cSum) || 1;
+            const pPct = ((pSum / denom) * 100).toFixed(1);
+            const cPct = ((cSum / denom) * 100).toFixed(1);
+            tbEl.innerHTML = `
+              <div style="font-size:12px; color:var(--text-muted); margin-bottom:8px;">Showing historical input/output token totals across ${esc(tt.recent_sample_count ?? 0)} turns; new turns after this deploy also show the 9-component stage breakdown.</div>
+              <div style="display:flex; overflow:hidden; border-radius:999px; background:rgba(255,255,255,0.06); margin-bottom:14px;">
+                <div title="Prompt Input: ${esc(pSum)} tok (${esc(pPct)}%)" style="width:${pPct}%; background:#60a5fa; height:10px;"></div>
+                <div title="Completion Output: ${esc(cSum)} tok (${esc(cPct)}%)" style="width:${cPct}%; background:#22d3ee; height:10px;"></div>
+              </div>
+              <div class="table-wrap"><table><tbody>
+                <tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#60a5fa;margin-right:8px;"></span>Prompt Input Tokens (Pre-Breakdown Historical)</td><td style="text-align:right;" class="mono">${pSum.toLocaleString()} tok (${esc(pPct)}%)</td></tr>
+                <tr><td><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#22d3ee;margin-right:8px;"></span>Assistant Completion Tokens</td><td style="text-align:right;" class="mono">${cSum.toLocaleString()} tok (${esc(cPct)}%)</td></tr>
+              </tbody></table></div>
+            `;
           } else {
             const denom = stageSum > 0 ? stageSum : 1;
             const barSegs = stageRows.filter(([, v]) => Number(v) > 0).map(([lbl, v, col]) => {

@@ -46,11 +46,17 @@ def redact_secrets(data: Any) -> Any:
         return [redact_secrets(item) for item in data]
     return data
 
-def init_trace_tables():
-    """Initializes turn_traces table if not present and adds observability columns."""
+_TRACE_TABLES_READY: bool = False
+
+
+def init_trace_tables(force: bool = False):
+    """Initializes turn_traces table if not present and adds observability columns (single-pass)."""
+    global _TRACE_TABLES_READY, _TRACE_PG_COLS
+    is_pg = db.engine.dialect.name == "postgresql"
+    if _TRACE_TABLES_READY and is_pg and not force:
+        return
     try:
         from sqlalchemy import inspect
-        is_pg = db.engine.dialect.name == "postgresql"
         with db.engine.begin() as conn:
             if is_pg:
                 conn.execute(text("""
@@ -71,24 +77,38 @@ def init_trace_tables():
                         created_at TIMESTAMPTZ DEFAULT now()
                     )
                 """))
-                cols = [
-                    "provider TEXT",
-                    "model TEXT",
-                    "fallback_used BOOLEAN DEFAULT FALSE",
-                    "fallback_reason TEXT",
-                    "llm_calls INTEGER DEFAULT 0",
-                    "prompt_tokens INTEGER DEFAULT 0",
-                    "completion_tokens INTEGER DEFAULT 0",
-                    "cached_tokens INTEGER DEFAULT 0",
-                    "token_breakdown JSONB",
-                    "error_type TEXT",
-                    "memory_status TEXT"
+                existing_cols = {
+                    str(r[0]).lower()
+                    for r in conn.execute(
+                        text("SELECT column_name FROM information_schema.columns WHERE table_name = 'turn_traces'")
+                    ).fetchall()
+                }
+                col_defs = [
+                    ("chat_id", "BIGINT"),
+                    ("detected_connector", "VARCHAR(64)"),
+                    ("guard_results", "JSONB"),
+                    ("latency_ms", "INTEGER DEFAULT 0"),
+                    ("tokens", "INTEGER DEFAULT 0"),
+                    ("reply_path", "VARCHAR(64)"),
+                    ("is_suspect", "BOOLEAN DEFAULT FALSE"),
+                    ("suspect_reason", "TEXT"),
+                    ("provider", "TEXT"),
+                    ("model", "TEXT"),
+                    ("fallback_used", "BOOLEAN DEFAULT FALSE"),
+                    ("fallback_reason", "TEXT"),
+                    ("llm_calls", "INTEGER DEFAULT 0"),
+                    ("prompt_tokens", "INTEGER DEFAULT 0"),
+                    ("completion_tokens", "INTEGER DEFAULT 0"),
+                    ("cached_tokens", "INTEGER DEFAULT 0"),
+                    ("token_breakdown", "JSONB"),
+                    ("error_type", "TEXT"),
+                    ("memory_status", "TEXT"),
                 ]
-                for c in cols:
-                    try:
-                        conn.execute(text(f"ALTER TABLE turn_traces ADD COLUMN IF NOT EXISTS {c}"))
-                    except Exception:
-                        pass
+                missing = [f"ADD COLUMN IF NOT EXISTS {cn} {ct}" for cn, ct in col_defs if cn not in existing_cols]
+                if missing:
+                    conn.execute(text(f"ALTER TABLE turn_traces {', '.join(missing)}"))
+                    _TRACE_PG_COLS = None
+                _TRACE_TABLES_READY = True
             else:
                 conn.execute(text("""
                     CREATE TABLE IF NOT EXISTS turn_traces (
