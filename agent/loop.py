@@ -682,6 +682,8 @@ async def _run_agent_turn_impl(
     _u_clean_ack = re.sub(r"[^\w\s]", "", (user_text or "").strip().lower()).strip()
     _is_pure_ack_turn = bool(
         _u_clean_ack in {
+            "hi", "hii", "hlo", "hello", "hey", "heyy", "namaste", "yo", "sup", "wassup",
+            "good morning", "gm", "kya haal", "kaise ho", "kaisa hai", "aur bhai",
             "ok", "okay", "k", "kk", "thanks", "thank you", "thnx", "ty", "tysm",
             "cool", "nice", "good", "great", "awesome", "perfect", "done", "got it",
             "bye", "good night", "gn", "hmm", "hmmm", "haan", "theek h",

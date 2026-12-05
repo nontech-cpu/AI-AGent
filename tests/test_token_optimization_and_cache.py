@@ -230,7 +230,7 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
         )
 
     with patch("llm.provider.chat", side_effect=fake_chat):
-        res_ack = await run_agent_turn(chat_id, "thanks", channel="web")
+        res_ack = await run_agent_turn(chat_id, "hi", channel="web")
 
     assert seen_calls[0]["tools"] is None
     assert seen_calls[0]["max_tokens"] == 180
@@ -239,6 +239,15 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert tb["tool_schema_tokens"] == 0
     assert tb["cached_tokens"] == 1300
     assert tb["cache_hit_pct"] > 50.0
+
+    # Verify task benchmark & health classifier
+    from core.token_budget import evaluate_turn_token_health
+    bm_ok = evaluate_turn_token_health("hi", [], prompt_tokens=1950, completion_tokens=11, total_tokens=1961, token_breakdown={"tool_schema_tokens": 0, "verifier_skipped": True})
+    assert bm_ok["task_type"] == "greeting_ack"
+    assert bm_ok["health"] == "optimal"
+    bm_heavy = evaluate_turn_token_health("hi", [], prompt_tokens=5213, completion_tokens=11, total_tokens=5224, token_breakdown={"tool_schema_tokens": 3135})
+    assert bm_heavy["health"] == "over_budget"
+    assert "3,135" in bm_heavy["diagnosis"]
 
     # Detailed query retains tools and allows full 1024 max_tokens
     seen_calls.clear()
@@ -282,6 +291,9 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert tt["total_cached_tokens"] >= 1300
     assert tt["stage_totals"]["system_static_tokens"] >= 1024
     assert tt["cache_savings_usd"] > 0
+    assert len(tt["benchmarks"]) >= 5
+    assert len(tt["recent_prompt_audits"]) >= 1
+    assert "ideal_range_label" in tt["recent_prompt_audits"][0]
 
     r_tr = client.get("/api/v1/admin/traces?limit=10", headers=headers)
     assert r_tr.status_code == 200
@@ -289,3 +301,4 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert len(matching) == 1
     assert matching[0]["cached_tokens"] == 1300
     assert matching[0]["token_breakdown"]["system_static_tokens"] >= 1024
+    assert matching[0]["benchmark"]["task_type"] == "greeting_ack"

@@ -691,6 +691,16 @@
             </div>
             <div id="overview-token-breakdown"></div>
           </div>
+
+          <div class="panel" style="margin-top:18px;">
+            <div class="panel-header">
+              <div>
+                <h2 class="panel-title">Per-Prompt Token Audit vs Ideal Range</h2>
+                <div class="panel-sub">Har user ke message mein kitne tokens lage aur us task ke liye ideal/best range kya hai</div>
+              </div>
+            </div>
+            <div id="overview-prompt-audits"></div>
+          </div>
         </section>
 
         <!-- TAB: USERS -->
@@ -1344,6 +1354,55 @@
             `;
           }
         }
+
+        // Render Per-Prompt Audit Table + Ideal Task Benchmarks
+        const auditEl = document.getElementById('overview-prompt-audits');
+        if (auditEl) {
+          const audits = Array.isArray(tt.recent_prompt_audits) ? tt.recent_prompt_audits : [];
+          const benchmarks = Array.isArray(tt.benchmarks) ? tt.benchmarks : [];
+          const badgeForHealth = (h, lbl) => {
+            if (h === 'optimal') return `<span class="badge badge-ok">${esc(lbl || 'Optimal')}</span>`;
+            if (h === 'slightly_high') return `<span class="badge badge-warn">${esc(lbl || 'Slightly High')}</span>`;
+            return `<span class="badge badge-err">${esc(lbl || 'Over Budget')}</span>`;
+          };
+          const guideHtml = benchmarks.length ? `
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; margin-bottom:14px;">
+              ${benchmarks.map(b => `
+                <div style="padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid var(--border);">
+                  <div style="font-size:11.5px; color:var(--text-muted);">${esc(b.task_label)}</div>
+                  <div class="mono" style="font-size:13px; font-weight:700; color:#93c5fd; margin-top:2px;">Ideal: ${esc(b.ideal_range_label)}</div>
+                  <div style="font-size:10.5px; color:var(--text-dim); margin-top:2px;">${esc(b.best_practice)}</div>
+                </div>
+              `).join('')}
+            </div>` : '';
+          const rowsHtml = audits.length ? `
+            <div class="table-wrap"><table>
+              <thead><tr>
+                <th>Time</th>
+                <th>User</th>
+                <th>Prompt / Message</th>
+                <th>Task Type</th>
+                <th>Used vs Ideal</th>
+                <th>Verdict &amp; Why</th>
+              </tr></thead>
+              <tbody>
+                ${audits.map(a => `
+                  <tr>
+                    <td class="mono" style="font-size:11px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(a.created_at))}</td>
+                    <td><div style="font-size:12.5px; font-weight:600;">${esc(a.user_display)}</div><div class="mono" style="font-size:10.5px; color:var(--text-dim);">${esc(a.chat_id)}</div></td>
+                    <td style="max-width:260px; word-break:break-word;">"${esc(a.message || '—')}"<div class="mono" style="font-size:10.5px; color:var(--text-dim); margin-top:2px;">Tools: ${esc((a.tools_called || []).join(', ') || 'none')}</div></td>
+                    <td><span class="badge badge-blue">${esc(a.task_label)}</span></td>
+                    <td class="mono" style="font-size:12px;">
+                      <div><strong>${Number(a.total_tokens || 0).toLocaleString()} tok</strong> <span style="color:var(--text-dim);">(${esc(a.prompt_tokens)}↑/${esc(a.completion_tokens)}↓)</span></div>
+                      <div style="font-size:11px; color:var(--text-muted);">Ideal: ${esc(a.ideal_range_label)}</div>
+                    </td>
+                    <td>${badgeForHealth(a.health, a.health_label)}<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${esc(a.diagnosis)}</div></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table></div>` : '<div style="color:var(--text-muted); font-size:13px;">No recent prompts audited yet.</div>';
+          auditEl.innerHTML = guideHtml + rowsHtml;
+        }
       } catch (err) {
         showToast(err.message, 'err');
       }
@@ -1541,25 +1600,32 @@
         }
         tbody.innerHTML = rows.map(t => {
           const tb = t.token_breakdown || {};
+          const bm = t.benchmark || {};
           const cached = Number(t.cached_tokens ?? tb.cached_tokens ?? 0);
           const pt = Number(t.prompt_tokens ?? tb.prompt_tokens ?? 0);
           const ct = Number(t.completion_tokens ?? tb.completion_tokens ?? 0);
           const cachePct = pt > 0 ? Math.round((cached / pt) * 100) : Number(tb.cache_hit_pct ?? 0);
+          const healthBadge = bm.health === 'optimal'
+            ? `<span class="badge badge-ok">${esc(bm.health_label || 'Optimal')}</span>`
+            : (bm.health === 'slightly_high'
+                ? `<span class="badge badge-warn">${esc(bm.health_label || 'Slightly High')}</span>`
+                : (bm.health_label ? `<span class="badge badge-err">${esc(bm.health_label)}</span>` : ''));
           const stageChips = Object.keys(tb).length
             ? `<div class="mono" style="font-size:10.5px; color:var(--text-dim); margin-top:3px;">Sys:${esc(tb.system_static_tokens ?? 0)} · Mem:${esc(tb.memory_tokens ?? 0)} · Tools:${esc(tb.tool_schema_tokens ?? 0)} · Ver:${esc(tb.verifier_tokens ?? 0)}${tb.verifier_skipped ? ' (skip)' : ''} · Cache:${esc(cachePct)}% · $${Number(tb.estimated_cost_usd ?? 0).toFixed(5)}</div>`
             : '';
           return `
           <tr>
             <td class="mono" style="font-size:11.5px; color:var(--text-muted); white-space:nowrap;">${esc(fmtTime(t.created_at))}</td>
-            <td class="mono" style="font-size:12px;">${esc(t.chat_id)}</td>
+            <td><div style="font-size:12.5px; font-weight:600;">${esc(t.user_display || t.chat_id)}</div><div class="mono" style="font-size:11px; color:var(--text-dim);">${esc(t.chat_id)}</div></td>
             <td>
               <div style="max-width:420px; word-break:break-word;">${esc(t.message || '—')}</div>
-              <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:3px;">Tools: ${esc((t.tools_called || []).join(', ') || 'none')}</div>
+              <div class="mono" style="font-size:11px; color:var(--text-dim); margin-top:3px;">${bm.task_label ? `[${esc(bm.task_label)}] · ` : ''}Tools: ${esc((t.tools_called || []).join(', ') || 'none')}</div>
             </td>
             <td class="mono" style="font-size:12px;">
-              <div>${esc(t.provider || '—')} / ${esc(t.model || '—')}</div>
-              <div style="color:var(--text-muted);">${esc(t.latency_ms ?? 0)}ms · ${esc(t.tokens ?? 0)} tok${pt ? ` (${esc(pt)}↑/${esc(ct)}↓)` : ''} ${t.fallback_used ? '· fallback' : ''}</div>
+              <div>${esc(t.provider || '—')} / ${esc(t.model || '—')} ${healthBadge}</div>
+              <div style="color:var(--text-muted);">${esc(t.latency_ms ?? 0)}ms · <strong>${Number(t.tokens ?? 0).toLocaleString()} tok</strong>${pt ? ` (${esc(pt)}↑/${esc(ct)}↓)` : ''} ${bm.ideal_range_label ? `· Ideal: ${esc(bm.ideal_range_label)}` : ''} ${t.fallback_used ? '· fallback' : ''}</div>
               ${stageChips}
+              ${bm.diagnosis ? `<div style="font-size:10.5px; color:var(--text-muted); font-family:inherit; margin-top:2px;">${esc(bm.diagnosis)}</div>` : ''}
             </td>
             <td>
               ${t.is_suspect

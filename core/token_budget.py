@@ -256,3 +256,162 @@ def reset_active_token_tracker(token) -> None:
 
 def get_active_token_tracker() -> Optional[TurnTokenTracker]:
     return _ACTIVE_TOKEN_TRACKER.get()
+
+
+# Default per-task ideal & maximum token ranges (override dynamically via TOKEN_BENCHMARKS_JSON env var)
+_DEFAULT_TASK_BENCHMARKS: Dict[str, Dict[str, Any]] = {
+    "greeting_ack": {
+        "label": "Greeting / Ack",
+        "ideal_min": 1200,
+        "ideal_max": 2600,
+        "best_practice": "0 tools, cached static core, <= 30 reply tok",
+    },
+    "chat_memory": {
+        "label": "Quick Chat / Memory",
+        "ideal_min": 1800,
+        "ideal_max": 5800,
+        "best_practice": "Core memory + concise reply, verifier skipped if clean",
+    },
+    "single_action": {
+        "label": "Single Action (Reminder / Note / Invite / Contact)",
+        "ideal_min": 3200,
+        "ideal_max": 7500,
+        "best_practice": "1 tool roundtrip + fast-tier synthesis",
+    },
+    "search_schedule": {
+        "label": "Schedule / Web Search / Lookup",
+        "ideal_min": 3500,
+        "ideal_max": 9500,
+        "best_practice": "Compacted search/schedule output + fast synthesis",
+    },
+    "workspace_multi": {
+        "label": "Workspace Integration / Multi-Tool",
+        "ideal_min": 5000,
+        "ideal_max": 14500,
+        "best_practice": "JIT domain tools (Drive/Notion/GitHub/Gmail) + compacted data",
+    },
+}
+
+_GREETING_ACK_SET = {
+    "hi", "hii", "hlo", "hello", "hey", "heyy", "namaste", "yo", "sup", "wassup",
+    "good morning", "gm", "good night", "gn", "ok", "okay", "k", "kk", "thanks",
+    "thank you", "thnx", "ty", "tysm", "cool", "nice", "good", "great", "awesome",
+    "perfect", "done", "got it", "bye", "hmm", "hmmm", "haan", "theek h",
+    "theek hai", "thik hai", "sahi h", "badhiya", "shukriya", "dhanyawad",
+    "kya haal", "kaise ho", "kaisa hai", "aur bhai",
+}
+
+
+def _load_task_benchmarks() -> Dict[str, Dict[str, Any]]:
+    table = {k: dict(v) for k, v in _DEFAULT_TASK_BENCHMARKS.items()}
+    raw = (os.getenv("TOKEN_BENCHMARKS_JSON") or "").strip()
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                for k, v in parsed.items():
+                    if k in table and isinstance(v, dict):
+                        if "ideal_min" in v:
+                            table[k]["ideal_min"] = int(v["ideal_min"])
+                        if "ideal_max" in v:
+                            table[k]["ideal_max"] = int(v["ideal_max"])
+                        if "label" in v:
+                            table[k]["label"] = str(v["label"])
+        except Exception:
+            pass
+    return table
+
+
+def list_token_benchmarks() -> List[Dict[str, Any]]:
+    tbl = _load_task_benchmarks()
+    out = []
+    for k, v in tbl.items():
+        out.append({
+            "task_type": k,
+            "task_label": v["label"],
+            "ideal_min": v["ideal_min"],
+            "ideal_max": v["ideal_max"],
+            "ideal_range_label": f"{v['ideal_min']:,} – {v['ideal_max']:,} tok",
+            "best_practice": v.get("best_practice", ""),
+        })
+    return out
+
+
+def evaluate_turn_token_health(
+    message: str = "",
+    tools_called: Optional[List[str]] = None,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    total_tokens: int = 0,
+    token_breakdown: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Classify a prompt turn dynamically and compare actual tokens vs industry ideal range."""
+    import re
+    tbl = _load_task_benchmarks()
+    tools = [str(t or "").lower() for t in (tools_called or []) if t]
+    clean_msg = re.sub(r"[^\w\s]", "", (message or "").strip().lower()).strip()
+
+    if len(tools) == 0 and clean_msg in _GREETING_ACK_SET:
+        ttype = "greeting_ack"
+    elif any(
+        t.startswith(("search_user_emails", "send_email", "list_notion", "get_notion", "create_notion", "update_notion",
+                      "delete_notion", "list_github", "get_github", "update_github", "upload_to_drive", "search_drive",
+                      "read_drive", "create_drive", "track_travel", "export_expenses", "execute_python_code"))
+        for t in tools
+    ) or len(tools) >= 2:
+        ttype = "workspace_multi"
+    elif any(
+        t in {"search_web", "read_webpage", "find_nearby_places", "list_reminders", "get_schedule", "search_memory", "get_expense_summary", "get_travel_status"}
+        for t in tools
+    ):
+        ttype = "search_schedule"
+    elif tools:
+        ttype = "single_action"
+    else:
+        ttype = "chat_memory"
+
+    spec = tbl[ttype]
+    imin, imax = int(spec["ideal_min"]), int(spec["ideal_max"])
+    actual = int(total_tokens or 0) or (int(prompt_tokens or 0) + int(completion_tokens or 0))
+    tb = token_breakdown if isinstance(token_breakdown, dict) else {}
+
+    if actual == 0:
+        health, hlabel = "optimal", "No LLM Call"
+        reason = "Handled deterministically (0 LLM tokens)"
+    elif actual <= imax:
+        health, hlabel = "optimal", "Optimal"
+        if tb.get("verifier_skipped"):
+            reason = f"Inside ideal {imin:,}–{imax:,} range · Verifier skipped"
+        else:
+            reason = f"Inside ideal {imin:,}–{imax:,} range"
+    elif actual <= int(imax * 1.35):
+        health, hlabel = "slightly_high", "Slightly High"
+        if ttype == "greeting_ack" and int(tb.get("tool_schema_tokens") or 0) > 0:
+            reason = f"Attached {int(tb['tool_schema_tokens']):,} tool schema tok on a simple greeting"
+        elif not tb and actual > 12000:
+            reason = "Pre-optimization legacy trace"
+        elif int(tb.get("verifier_tokens") or 0) > 0:
+            reason = f"Includes +{int(tb['verifier_tokens']):,} verifier tokens"
+        else:
+            reason = f"{actual - imax:,} tok above ideal ceiling ({imax:,})"
+    else:
+        health, hlabel = "over_budget", "Over Budget"
+        if ttype == "greeting_ack" and int(tb.get("tool_schema_tokens") or 0) > 0:
+            reason = f"Attached {int(tb['tool_schema_tokens']):,} tool schema tok on greeting ({actual:,} total)"
+        elif not tb:
+            reason = f"Pre-optimization legacy turn ({actual:,} tok before 7-pillar compression)"
+        elif int(tb.get("tool_schema_tokens") or 0) > 4500:
+            reason = f"Large tool schemas ({int(tb['tool_schema_tokens']):,} tok)"
+        else:
+            reason = f"Exceeds ideal ceiling ({actual:,} vs max {imax:,})"
+
+    return {
+        "task_type": ttype,
+        "task_label": spec["label"],
+        "ideal_min": imin,
+        "ideal_max": imax,
+        "ideal_range_label": f"{imin:,} – {imax:,} tok",
+        "health": health,
+        "health_label": hlabel,
+        "diagnosis": reason,
+    }

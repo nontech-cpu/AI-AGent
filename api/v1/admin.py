@@ -449,12 +449,30 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
             },
         }
         try:
-            from core.token_budget import estimate_cost_and_savings
+            from core.token_budget import estimate_cost_and_savings, evaluate_turn_token_health, list_token_benchmarks
+            user_map: Dict[int, Dict[str, str]] = {}
+            try:
+                for ur in conn.execute(text("SELECT id, telegram_chat_id, first_name, username FROM users")).mappings().all():
+                    info = {
+                        "first_name": ur.get("first_name") or "",
+                        "username": ur.get("username") or "",
+                    }
+                    if ur.get("telegram_chat_id") is not None:
+                        user_map[int(ur["telegram_chat_id"])] = info
+                    if ur.get("id") is not None:
+                        user_map.setdefault(int(ur["id"]), info)
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
             tt_rows = conn.execute(
                 text("SELECT * FROM turn_traces ORDER BY id DESC LIMIT 250")
             ).mappings().all()
             token_telemetry["recent_sample_count"] = len(tt_rows)
-            for r in tt_rows:
+            recent_prompt_audits: List[Dict[str, Any]] = []
+            for idx_row, r in enumerate(tt_rows):
                 pt = int(r.get("prompt_tokens") or r.get("input_tokens") or 0)
                 ct = int(r.get("completion_tokens") or r.get("output_tokens") or 0)
                 tot = int(r.get("tokens") or r.get("total_tokens") or 0) or (pt + ct)
@@ -469,14 +487,15 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
                         tb = json.loads(tb)
                     except Exception:
                         tb = {}
-                if isinstance(tb, dict) and tb:
-                    if tb.get("verifier_skipped"):
+                tb_dict = tb if isinstance(tb, dict) else {}
+                if tb_dict:
+                    if tb_dict.get("verifier_skipped"):
                         token_telemetry["verifier_skipped_turns"] += 1
                     for sk in token_telemetry["stage_totals"]:
-                        token_telemetry["stage_totals"][sk] += int(tb.get(sk) or 0)
-                    if tb.get("estimated_cost_usd") is not None:
-                        token_telemetry["estimated_cost_usd"] += float(tb.get("estimated_cost_usd") or 0.0)
-                        token_telemetry["cache_savings_usd"] += float(tb.get("cache_savings_usd") or 0.0)
+                        token_telemetry["stage_totals"][sk] += int(tb_dict.get(sk) or 0)
+                    if tb_dict.get("estimated_cost_usd") is not None:
+                        token_telemetry["estimated_cost_usd"] += float(tb_dict.get("estimated_cost_usd") or 0.0)
+                        token_telemetry["cache_savings_usd"] += float(tb_dict.get("cache_savings_usd") or 0.0)
                     else:
                         cu, su = estimate_cost_and_savings(r.get("provider") or "", r.get("model") or "", pt, ct, cached)
                         token_telemetry["estimated_cost_usd"] += cu
@@ -485,6 +504,44 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
                     cu, su = estimate_cost_and_savings(r.get("provider") or "", r.get("model") or "", pt, ct, cached)
                     token_telemetry["estimated_cost_usd"] += cu
                     token_telemetry["cache_savings_usd"] += su
+
+                if idx_row < 20:
+                    tools_v = r.get("tools_called")
+                    if isinstance(tools_v, str):
+                        try:
+                            tools_v = json.loads(tools_v)
+                        except Exception:
+                            tools_v = []
+                    cid_val = int(r.get("chat_id") or r.get("user_id") or 0)
+                    u_info = user_map.get(cid_val, {})
+                    u_disp = (
+                        f"{u_info.get('first_name') or 'User'}" + (f" (@{u_info['username']})" if u_info.get("username") else "")
+                        if u_info else str(cid_val)
+                    )
+                    bm = evaluate_turn_token_health(
+                        message=r.get("message") or "",
+                        tools_called=tools_v if isinstance(tools_v, list) else [],
+                        prompt_tokens=pt,
+                        completion_tokens=ct,
+                        total_tokens=tot,
+                        token_breakdown=tb_dict,
+                    )
+                    recent_prompt_audits.append({
+                        "chat_id": cid_val,
+                        "user_display": u_disp,
+                        "message": (r.get("message") or "")[:120],
+                        "tools_called": tools_v if isinstance(tools_v, list) else [],
+                        "prompt_tokens": pt,
+                        "completion_tokens": ct,
+                        "total_tokens": tot,
+                        "cached_tokens": cached,
+                        "provider": r.get("provider") or "-",
+                        "model": r.get("model") or "-",
+                        "created_at": str(r.get("created_at") or ""),
+                        **bm,
+                    })
+            token_telemetry["benchmarks"] = list_token_benchmarks()
+            token_telemetry["recent_prompt_audits"] = recent_prompt_audits
             if token_telemetry["total_prompt_tokens"] > 0:
                 token_telemetry["cache_hit_pct"] = round(
                     (token_telemetry["total_cached_tokens"] / token_telemetry["total_prompt_tokens"]) * 100.0, 1
@@ -709,6 +766,21 @@ async def admin_traces(
     true_lit = "TRUE" if is_pg else "1"
     with db.engine.connect() as conn:
         try:
+            from core.token_budget import evaluate_turn_token_health
+            user_map: Dict[int, Dict[str, str]] = {}
+            try:
+                for ur in conn.execute(text("SELECT id, telegram_chat_id, first_name, username FROM users")).mappings().all():
+                    info = {"first_name": ur.get("first_name") or "", "username": ur.get("username") or ""}
+                    if ur.get("telegram_chat_id") is not None:
+                        user_map[int(ur["telegram_chat_id"])] = info
+                    if ur.get("id") is not None:
+                        user_map.setdefault(int(ur["id"]), info)
+            except Exception:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+
             sql = "SELECT * FROM turn_traces"
             if suspect_only:
                 sql += f" WHERE is_suspect = {true_lit}"
@@ -728,13 +800,29 @@ async def admin_traces(
                         tb_v = json.loads(tb_v)
                     except Exception:
                         tb_v = {}
+                tb_dict = tb_v if isinstance(tb_v, dict) else {}
                 pt = int(r.get("prompt_tokens") or r.get("input_tokens") or 0)
                 ct = int(r.get("completion_tokens") or r.get("output_tokens") or 0)
                 tot = int(r.get("tokens") or r.get("total_tokens") or 0) or (pt + ct)
                 lat = int(float(r.get("latency_ms") or r.get("duration_ms") or 0))
+                cid_val = int(r.get("chat_id") or r.get("user_id") or 0)
+                u_info = user_map.get(cid_val, {})
+                u_disp = (
+                    f"{u_info.get('first_name') or 'User'}" + (f" (@{u_info['username']})" if u_info.get("username") else "")
+                    if u_info else str(cid_val)
+                )
+                bm = evaluate_turn_token_health(
+                    message=r.get("message") or "",
+                    tools_called=tools_v if isinstance(tools_v, list) else [],
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    total_tokens=tot,
+                    token_breakdown=tb_dict,
+                )
                 traces.append({
                     "trace_id": r.get("trace_id") or "",
-                    "chat_id": r.get("chat_id") or r.get("user_id") or 0,
+                    "chat_id": cid_val,
+                    "user_display": u_disp,
                     "message": r.get("message") or "",
                     "tools_called": tools_v or [],
                     "latency_ms": lat,
@@ -742,7 +830,8 @@ async def admin_traces(
                     "prompt_tokens": pt,
                     "completion_tokens": ct,
                     "cached_tokens": int(r.get("cached_tokens") or 0),
-                    "token_breakdown": tb_v if isinstance(tb_v, dict) else {},
+                    "token_breakdown": tb_dict,
+                    "benchmark": bm,
                     "provider": r.get("provider") or "-",
                     "model": r.get("model") or "-",
                     "fallback_used": bool(r.get("fallback_used")),
