@@ -698,6 +698,14 @@
                 <h2 class="panel-title">Per-Prompt Token Audit vs Ideal Range</h2>
                 <div class="panel-sub">Har user ke message mein kitne tokens lage aur us task ke liye ideal/best range kya hai</div>
               </div>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span id="audit-last-refreshed" style="font-size:11.5px; color:var(--text-dim);"></span>
+                <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); cursor:pointer;">
+                  <input id="overview-auto-refresh" type="checkbox" onchange="toggleAuditAutoRefresh(this.checked)" />
+                  Auto-refresh (5s)
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="refreshAuditInline(this)">Refresh Audit</button>
+              </div>
             </div>
             <div id="overview-prompt-audits"></div>
           </div>
@@ -745,10 +753,13 @@
                 <h2 class="panel-title">Turn Traces &amp; Guardrail Diagnostics</h2>
                 <div class="panel-sub">Inspect tool executions, fallback hops, latency, token usage, and suspect hallucination alerts</div>
               </div>
-              <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
-                <input id="traces-suspect-only" type="checkbox" onchange="loadTraces()" />
-                Suspect guardrail turns only
-              </label>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
+                  <input id="traces-suspect-only" type="checkbox" onchange="loadTraces()" />
+                  Suspect guardrail turns only
+                </label>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="refreshTracesInline(this)">Refresh</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table>
@@ -1167,7 +1178,26 @@
       }
     }
 
+    let _auditRefreshTimer = null;
+
+    function toggleAuditAutoRefresh(enabled) {
+      if (_auditRefreshTimer) {
+        clearInterval(_auditRefreshTimer);
+        _auditRefreshTimer = null;
+      }
+      if (enabled) {
+        _auditRefreshTimer = setInterval(() => {
+          if (adminToken && activeTab === 'overview') {
+            loadOverview();
+          }
+        }, 5000);
+      }
+    }
+
     function adminLogout() {
+      toggleAuditAutoRefresh(false);
+      const cb = document.getElementById('overview-auto-refresh');
+      if (cb) cb.checked = false;
       adminToken = '';
       currentAdmin = null;
       localStorage.removeItem(TOKEN_KEY);
@@ -1402,9 +1432,31 @@
               </tbody>
             </table></div>` : '<div style="color:var(--text-muted); font-size:13px;">No recent prompts audited yet.</div>';
           auditEl.innerHTML = guideHtml + rowsHtml;
+          const stampEl = document.getElementById('audit-last-refreshed');
+          if (stampEl) {
+            stampEl.textContent = `Updated ${new Date().toLocaleTimeString()}`;
+          }
         }
       } catch (err) {
         showToast(err.message, 'err');
+      }
+    }
+
+    async function refreshAuditInline(btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
+      try {
+        await loadOverview();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh Audit'; }
+      }
+    }
+
+    async function refreshTracesInline(btn) {
+      if (btn) { btn.disabled = true; btn.textContent = 'Refreshing...'; }
+      try {
+        await loadTraces();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
       }
     }
 
