@@ -101,6 +101,7 @@ def init_trace_tables(force: bool = False):
                     ("completion_tokens", "INTEGER DEFAULT 0"),
                     ("cached_tokens", "INTEGER DEFAULT 0"),
                     ("token_breakdown", "JSONB"),
+                    ("assistant_reply", "TEXT"),
                     ("error_type", "TEXT"),
                     ("memory_status", "TEXT"),
                 ]
@@ -141,6 +142,7 @@ def init_trace_tables(force: bool = False):
                         ("completion_tokens", "INTEGER DEFAULT 0"),
                         ("cached_tokens", "INTEGER DEFAULT 0"),
                         ("token_breakdown", "TEXT"),
+                        ("assistant_reply", "TEXT"),
                         ("error_type", "TEXT"),
                         ("memory_status", "TEXT")
                     ]
@@ -181,11 +183,13 @@ def log_turn_trace(
     memory_status: str = "ok",
     cached_tokens: int = 0,
     token_breakdown: Optional[Dict[str, Any]] = None,
+    assistant_reply: Optional[str] = None,
 ) -> str:
     """Logs a clean, redacted turn trace to DB with comprehensive telemetry."""
     global _TRACE_PG_COLS
     trace_id = f"tr_{uuid.uuid4().hex[:12]}"
     clean_msg = redact_secrets(message)
+    clean_reply = redact_secrets(str(assistant_reply or "")[:1500]) if assistant_reply else ""
     clean_tools = redact_secrets(tools_called)
     clean_results = redact_secrets(tool_results)
     clean_guards = redact_secrets(guard_results)
@@ -230,6 +234,7 @@ def log_turn_trace(
                     ("completion_tokens", ":c_tok", completion_tokens),
                     ("cached_tokens", ":c_tok_cached", int(cached_tokens or 0)),
                     ("token_breakdown", "CAST(:tb AS jsonb)", safe_json_dumps(clean_breakdown)),
+                    ("assistant_reply", ":a_rep", clean_reply),
                     ("error_type", ":err_t", error_type),
                     ("memory_status", ":mem_s", memory_status),
                 ]
@@ -255,13 +260,13 @@ def log_turn_trace(
                             tools_called, tool_results, guard_results,
                             latency_ms, tokens, reply_path, is_suspect, suspect_reason, created_at,
                             provider, model, fallback_used, fallback_reason,
-                            llm_calls, prompt_tokens, completion_tokens, cached_tokens, token_breakdown, error_type, memory_status
+                            llm_calls, prompt_tokens, completion_tokens, cached_tokens, token_breakdown, assistant_reply, error_type, memory_status
                         ) VALUES (
                             :tid, :cid, :msg, :conn,
                             :tc, :tr, :gr,
                             :lat, :tok, :rp, :susp, :sreason, :cat,
                             :prov, :mod, :fb_used, :fb_reason,
-                            :llm_c, :p_tok, :c_tok, :c_tok_cached, :tb, :err_t, :mem_s
+                            :llm_c, :p_tok, :c_tok, :c_tok_cached, :tb, :a_rep, :err_t, :mem_s
                         )
                     """),
                     {
@@ -287,6 +292,7 @@ def log_turn_trace(
                         "c_tok": completion_tokens,
                         "c_tok_cached": int(cached_tokens or 0),
                         "tb": safe_json_dumps(clean_breakdown),
+                        "a_rep": clean_reply,
                         "err_t": error_type,
                         "mem_s": memory_status
                     }

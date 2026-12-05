@@ -259,7 +259,7 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     # Persist trace directly and inspect via /api/v1/admin/overview + /traces
     tid = log_turn_trace(
         chat_id=chat_id,
-        message="thanks",
+        message="hi",
         tools_called=[],
         tool_results=[],
         guard_results={"is_grounded": True, "violations": []},
@@ -273,6 +273,7 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
         completion_tokens=6,
         cached_tokens=1300,
         token_breakdown=tb,
+        assistant_reply="Hey! How can I help today?",
     )
     assert tid.startswith("tr_")
 
@@ -294,6 +295,7 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert len(tt["benchmarks"]) >= 5
     assert len(tt["recent_prompt_audits"]) >= 1
     assert "ideal_range_label" in tt["recent_prompt_audits"][0]
+    assert tt["recent_prompt_audits"][0]["assistant_reply"] == "Hey! How can I help today?"
 
     r_tr = client.get("/api/v1/admin/traces?limit=10", headers=headers)
     assert r_tr.status_code == 200
@@ -302,3 +304,4 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     assert matching[0]["cached_tokens"] == 1300
     assert matching[0]["token_breakdown"]["system_static_tokens"] >= 1024
     assert matching[0]["benchmark"]["task_type"] == "greeting_ack"
+    assert matching[0]["assistant_reply"] == "Hey! How can I help today?"

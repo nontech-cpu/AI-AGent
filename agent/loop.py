@@ -1786,6 +1786,7 @@ async def _run_agent_turn_impl(
                 memory_status=trace_memory_status,
                 cached_tokens=token_breakdown["cached_tokens"],
                 token_breakdown=token_breakdown,
+                assistant_reply=final_reply,
             )
         except Exception as post_err:
             logger.warning(f"Post-turn persist error: {post_err}")
