@@ -6654,10 +6654,26 @@ def narrow_tools_for_turn(
         and not (words & {"meeting", "calendar", "python", "code", "web", "search", "email", "mail", "drive", "note", "fact", "pdf", "excel", "weather", "mausam"})
         and not mt_prof["has_conjunction"]
     ):
-        rem_set = {
-            "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
-            "get_schedule", "get_contact", "save_contact",
-        } | extras | keep_essentials
+        is_status_inquiry = bool(
+            re.search(
+                r"\b(have\s+(?:u|you)\s+set|did\s+(?:u|you)\s+set|have\s+(?:u|you)\s+created|is\s+my\s+reminder|what\s+(?:are|about)\s+my\s+reminder|show\s+my\s+reminder|list\s+.*reminder|check\s+.*reminder|kya\s+.*set\s+(?:kar|ho|kiya)|batao\s+.*reminder|bta\s+.*reminder)\b",
+                low,
+            )
+            or (low.endswith("?") and bool(re.match(r"^\s*(?:have|did|is|are|kya|what|when|show|list)\b", low)))
+        )
+        if is_status_inquiry:
+            rem_set = {"list_reminders", "get_schedule"} | extras | keep_essentials
+        else:
+            rem_set = {
+                "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
+                "get_schedule",
+            } | extras | keep_essentials
+            has_person_cue = bool(
+                (words & {"contact", "contacts", "call", "msg", "message", "number", "phone"})
+                or re.search(r"\b(?:to|for|with|ko|se)\s+[A-Z][a-z]{2,}\b", (user_text or "").strip())
+            )
+            if has_person_cue:
+                rem_set |= {"get_contact", "save_contact"}
         narrowed = [t for t in tools if t.get("function", {}).get("name") in rem_set]
         if narrowed:
             return narrowed

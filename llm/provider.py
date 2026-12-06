@@ -301,7 +301,12 @@ class GeminiProvider(BaseLLMProvider):
             "temperature": temperature,
         }
         if kwargs.get("max_tokens"):
-            payload["max_tokens"] = int(kwargs["max_tokens"])
+            mt = int(kwargs["max_tokens"])
+            if "gpt-oss" in target_model.lower() and mt < 256:
+                mt = 256
+            payload["max_tokens"] = mt
+        if "gpt-oss" in target_model.lower():
+            payload["reasoning_effort"] = "low"
 
         if tools:
             payload["tools"] = tools
@@ -610,7 +615,12 @@ class GroqProvider(BaseLLMProvider):
             max_hist_turns=4,
         )
         if kwargs.get("max_tokens"):
-            payload["max_tokens"] = int(kwargs["max_tokens"])
+            mt = int(kwargs["max_tokens"])
+            if "gpt-oss" in target_model.lower() and mt < 256:
+                mt = 256
+            payload["max_tokens"] = mt
+        if "gpt-oss" in target_model.lower():
+            payload["reasoning_effort"] = "low"
 
         headers = {
             "Authorization": f"Bearer {key_to_use}",
@@ -770,7 +780,12 @@ class OpenAIProvider(BaseLLMProvider):
             "temperature": temperature,
         }
         if kwargs.get("max_tokens"):
-            payload["max_tokens"] = int(kwargs["max_tokens"])
+            mt = int(kwargs["max_tokens"])
+            if "gpt-oss" in target_model.lower() and mt < 256:
+                mt = 256
+            payload["max_tokens"] = mt
+        if "gpt-oss" in target_model.lower():
+            payload["reasoning_effort"] = "low"
         if tools:
             payload["tools"] = tools
             if tool_choice:
@@ -1270,6 +1285,16 @@ async def chat(
                             **kwargs
                         )
 
+                        # Reject empty non-tool completions so healthy fallback models take over (skip for single/fake providers)
+                        _has_next_candidate = (p_idx < len(all_providers) - 1) or (m_candidate != candidate_models[-1])
+                        if not resp.tool_calls and not (resp.text or "").strip() and _has_next_candidate and "fake" not in prov.name.lower():
+                            raise LLMError(
+                                f"{prov.name} {m_candidate} returned empty completion with no tool_calls",
+                                provider=prov.name,
+                                model=m_candidate,
+                                status_code=502,
+                            )
+
                         # Enforce tool requirement if verifier says one was required and model returned no tools
                         if require_tool_on_fallback and tools and not resp.tool_calls and tool_choice != "none":
                             logger.info(f"{prov.name} returned no tool call when required. Retrying once with tool_choice='required'...")
@@ -1335,13 +1360,16 @@ async def chat(
 
                         # Per-model / per-credential quota cooldown (never poison separate backup credentials or 10m-blackout transient RPM!)
                         is_quota_msg = (status_code == 429 or isinstance(err, RateLimitedError)) and any(
-                            q in err_str for q in ("insufficient_quota", "check your plan and billing details", "exceeded your current quota")
+                            q in err_str for q in (
+                                "insufficient_quota", "check your plan and billing details",
+                                "exceeded your current quota", "tokens per day", "tpd", "rate_limit_exceeded"
+                            )
                         )
                         if is_quota_msg:
                             retry_m = re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)\s*s", err_str)
                             parsed_retry = float(retry_m.group(1)) if retry_m else getattr(err, "retry_after", 0.0)
                             is_daily_or_billing = any(
-                                d in err_str for d in ("perday", "per_day", "requests per day", "limit: 0", "insufficient_quota", "billing")
+                                d in err_str for d in ("perday", "per_day", "requests per day", "tokens per day", "tpd", "limit: 0", "insufficient_quota", "billing")
                             )
                             is_transient_rpm = any(
                                 r in err_str for r in ("perminute", "per_minute", "rpm", "tpm")
@@ -1352,11 +1380,13 @@ async def chat(
                                 logger.warning(f"{prov.name} model {m_candidate} transient RPM/TPM 429: cooling model for {cool_secs:.0f}s.")
                                 _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + cool_secs
                             else:
-                                logger.warning(f"{prov.name} model {m_candidate} daily/billing quota exhausted (429): cooling down model/credential and trying next candidate.")
-                                _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + 300.0
+                                cool_model_secs = 1800.0 if ("exceeded your current quota" in err_str or "limit: 0" in err_str) else 300.0
+                                logger.warning(f"{prov.name} model {m_candidate} daily/billing quota exhausted (429): cooling down model {cool_model_secs:.0f}s and trying next candidate.")
+                                _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + cool_model_secs
                                 quota_exhausted_models += 1
                                 if quota_exhausted_models >= len(candidate_models):
-                                    _PROVIDER_COOLDOWNS[cred_key] = time.time() + 180.0
+                                    _prov_cool_secs = 1800.0 if ("exceeded your current quota" in err_str or "limit: 0" in err_str or "per day" in err_str) else 180.0
+                                    _PROVIDER_COOLDOWNS[cred_key] = time.time() + _prov_cool_secs
                             break
 
                         # Instant fast-failover to next candidate model on TPM limit or 400 tool/request error

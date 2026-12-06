@@ -986,16 +986,17 @@ async def _run_agent_turn_impl(
                 call_messages = [{"role": "system", "content": _lean_sys}] + _tiny_hist + messages[turn_start_msg_idx:]
                 payload["messages"] = call_messages
             try:
+                _use_fast_tier = bool(is_light_turn or _is_pure_ack_turn)
                 llm_resp = await llm_provider.chat(
                     messages=call_messages,
                     tools=payload.get("tools"),
                     tool_choice=payload.get("tool_choice"),
                     temperature=payload.get("temperature", 0.2),
-                    timeout=(4.5 if is_light_turn else 6.0),
+                    timeout=(7.5 if _use_fast_tier else 12.0),
                     max_retries_per_provider=0,
                     client=client,
                     require_tool_on_fallback=False,
-                    tier=("fast" if is_light_turn else "primary"),
+                    tier=("fast" if _use_fast_tier else "primary"),
                     max_tokens=turn_max_tokens,
                     stage=("synthesis" if is_light_turn else "main"),
                 )
@@ -1811,8 +1812,9 @@ async def _run_agent_turn_impl(
                 fb_llm_resp = await llm_provider.chat(
                     messages=rec_messages,
                     temperature=0.3,
-                    timeout=15.0,
+                    timeout=12.0,
                     max_tokens=480,
+                    tier="fast",
                     stage="recovery",
                 )
                 if getattr(fb_llm_resp, "usage", None):
@@ -1849,15 +1851,34 @@ async def _run_agent_turn_impl(
             else:
                 last_res = tool_results_list[-1]
                 final_reply = last_res.get("message") or default_fb_msg
+        elif _is_pure_ack_turn or any(w in u_clean_lower for w in ("aur bhy", "aur bhai", "aur btao", "kya haal", "kaise ho", "kaisa hai", "sup", "hi", "hello", "hey", "hlo", "good morning", "gm")):
+            if u_clean_lower in ("ok", "okay", "k", "kk", "done", "got it", "hmm", "hmmm", "haan", "theek h", "theek hai", "thik hai", "sahi h", "badhiya"):
+                final_reply = pick_lang_text(
+                    user_pref_lang,
+                    english="Got it! Let me know whenever you need anything.",
+                    hinglish="Theek hai! Jab bhi zaroorat ho batana.",
+                )
+            elif u_clean_lower in ("thanks", "thank you", "thnx", "ty", "tysm", "shukriya", "dhanyawad"):
+                final_reply = pick_lang_text(
+                    user_pref_lang,
+                    english="You're welcome! Happy to help anytime.",
+                    hinglish="Welcome bhai! Jab chaho tab madad ke liye bol sakte ho.",
+                )
+            elif u_clean_lower in ("bye", "good night", "gn"):
+                final_reply = pick_lang_text(
+                    user_pref_lang,
+                    english="Goodbye! Talk to you soon.",
+                    hinglish="Bye! Fir milte hain.",
+                )
+            else:
+                final_reply = pick_lang_text(
+                    user_pref_lang,
+                    english="Hey! How can I help you today?",
+                    hinglish="Hey bhai! Btao aaj kaise madad karun?",
+                )
         elif trace_error_type:
-            # Fail closed on LLM exhaustion: never run an amnesiac prompt pretending user data is missing
+            # Fail closed on LLM exhaustion for real data/action queries: never fabricate missing records
             final_reply = default_fb_msg
-        elif any(w in u_clean_lower for w in ("aur bhy", "aur bhai", "aur btao", "kya haal", "kaise ho", "kaisa hai", "sup", "hi", "hello", "hey", "hlo")):
-            final_reply = pick_lang_text(
-                user_pref_lang,
-                english="Hey! I'm doing great — how can I help you today?",
-                hinglish="Bas bhai, sab badhiya! Aap sunao, kya chal raha hai? Kuch naya?",
-            )
         else:
             final_reply = default_fb_msg
 

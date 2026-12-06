@@ -675,3 +675,61 @@ async def test_english_language_lock_blocks_hardcoded_hinglish_in_tools():
     res_dis = await execute_tool(chat_id, "disconnect_integration", {"service": "google"})
     assert "disconnected successfully" in res_dis["message"].lower()
     assert "kar diya" not in res_dis["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_greeting_fast_tier_outage_resilience_and_empty_failover(monkeypatch):
+    """Pure greetings use tier='fast', survive total LLM outages cleanly, and empty responses trigger failover."""
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    monkeypatch.setenv("GROQ_API_KEY", "dummy-groq")
+    chat_id = 881177
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    db.set_state(chat_id, "active")
+    db.set_user_language(chat_id, "english")
+
+    seen_tiers = []
+
+    async def always_fail_chat(tier=None, **kwargs):
+        seen_tiers.append(tier)
+        raise llm_provider.RateLimitedError("quota exceeded", provider="Gemini")
+
+    with patch("llm.provider.chat", side_effect=always_fail_chat):
+        res_hi = await run_agent_turn(chat_id, "hi", channel="web")
+
+    assert seen_tiers[0] == "fast"
+    assert "server traffic" not in res_hi["reply"].lower()
+    assert "help you" in res_hi["reply"].lower()
+
+    # Empty text response from Provider 1 must fail over to Provider 2 automatically
+    from unittest.mock import MagicMock
+    p1 = MagicMock(spec=llm_provider.GeminiProvider)
+    p1.name = "Gemini"
+    p1.is_configured.return_value = True
+    p1.get_models.return_value = ["gemini-3.5-flash-lite"]
+    p1.chat = AsyncMock(return_value=llm_provider.LLMResponse(text="", tool_calls=[], provider="Gemini", model="gemini-3.5-flash-lite"))
+
+    p2 = MagicMock(spec=llm_provider.GroqProvider)
+    p2.name = "Groq"
+    p2.is_configured.return_value = True
+    p2.get_models.return_value = ["openai/gpt-oss-120b"]
+    p2.chat = AsyncMock(return_value=llm_provider.LLMResponse(text="Hello from fallback!", tool_calls=[], provider="Groq", model="openai/gpt-oss-120b"))
+
+    with patch("llm.provider.get_available_providers", return_value=[p1, p2]):
+        res_fo = await llm_provider.chat([{"role": "user", "content": "hi"}], max_retries_per_provider=0)
+    assert res_fo.text == "Hello from fallback!"
+    assert res_fo.fallback_used is True
+
+
+def test_reminder_status_inquiry_strips_contact_and_write_schemas():
+    """'have u the set reminder for me for today at 5pm?' narrows strictly to read tools (no get_contact/create_reminder bloat)."""
+    from agent.tools import route_tools, narrow_tools_for_turn
+    from core.token_budget import estimate_tokens
+
+    q = "have u the set reminder for me for today at 5pm?"
+    narrowed = narrow_tools_for_turn(route_tools(q), q)
+    names = {t["function"]["name"] for t in narrowed}
+    assert {"list_reminders", "get_schedule"} <= names
+    assert "get_contact" not in names
+    assert "create_reminder" not in names
+    assert estimate_tokens(narrowed) <= 750
