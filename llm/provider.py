@@ -301,12 +301,9 @@ class GeminiProvider(BaseLLMProvider):
             "temperature": temperature,
         }
         if kwargs.get("max_tokens"):
-            mt = int(kwargs["max_tokens"])
-            if "gpt-oss" in target_model.lower() and mt < 256:
-                mt = 256
-            payload["max_tokens"] = mt
-        if "gpt-oss" in target_model.lower():
-            payload["reasoning_effort"] = "low"
+            payload["max_tokens"] = int(kwargs["max_tokens"])
+        if any(tag in target_model.lower() for tag in ("gemini-2.5", "gemini-3", "gemini-3.5")):
+            payload["reasoning_effort"] = str(kwargs.get("reasoning_effort") or "minimal")
 
         if tools:
             payload["tools"] = tools
@@ -780,12 +777,7 @@ class OpenAIProvider(BaseLLMProvider):
             "temperature": temperature,
         }
         if kwargs.get("max_tokens"):
-            mt = int(kwargs["max_tokens"])
-            if "gpt-oss" in target_model.lower() and mt < 256:
-                mt = 256
-            payload["max_tokens"] = mt
-        if "gpt-oss" in target_model.lower():
-            payload["reasoning_effort"] = "low"
+            payload["max_tokens"] = int(kwargs["max_tokens"])
         if tools:
             payload["tools"] = tools
             if tool_choice:
