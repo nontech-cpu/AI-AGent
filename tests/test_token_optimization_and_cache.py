@@ -733,3 +733,8 @@ def test_reminder_status_inquiry_strips_contact_and_write_schemas():
     assert "get_contact" not in names
     assert "create_reminder" not in names
     assert estimate_tokens(narrowed) <= 750
+
+    # Behavioral feedback on email ("dont let me know about the same mail again") retains learn_user_correction
+    q_corr = "dont let me know about the smae mail again"
+    n_corr = narrow_tools_for_turn(route_tools(q_corr), q_corr)
+    assert "learn_user_correction" in {t["function"]["name"] for t in n_corr}

@@ -1416,9 +1416,14 @@ async def chat(
 
         # If every candidate provider and model failed
         logger.error(f"All LLM candidates exhausted. Last error: {last_error}")
+        joined_reasons = " | ".join(fallback_reasons)
         if isinstance(last_error, (RateLimitedError, ProviderTimeoutError, LLMError)):
+            try:
+                last_error.fallback_reason = joined_reasons
+            except Exception:
+                pass
             raise last_error
-        raise LLMError(f"All LLM candidate providers failed. Reasons: {' | '.join(fallback_reasons)}", status_code=503)
+        raise LLMError(f"All LLM candidate providers failed. Reasons: {joined_reasons}", status_code=503)
 
     finally:
         if should_close_client:

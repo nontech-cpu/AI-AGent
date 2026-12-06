@@ -1003,6 +1003,8 @@ async def _run_agent_turn_impl(
             except Exception as llm_err:
                 logger.error(f"Turn iteration {iteration} LLM call failed: {llm_err}")
                 trace_error_type = getattr(llm_err, "error_type", "llm_error")
+                trace_fallback_reason = (getattr(llm_err, "fallback_reason", None) or str(llm_err))[:500]
+                trace_fallback_used = bool(trace_fallback_reason)
                 break
 
             print("Check 3 (LLM responded):", time.time() - start_ts)

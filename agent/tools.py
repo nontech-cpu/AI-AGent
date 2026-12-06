@@ -6563,7 +6563,14 @@ def narrow_tools_for_turn(
     keep_essentials = {"ask_user", "search_memory"}
     if words & {"english", "hindi", "hinglish", "language", "bolo", "talk", "speak", "tone", "prefer", "preference"}:
         keep_essentials |= {"set_user_language", "set_user_preference"}
-    if words & {"always", "hamesha", "rule", "rules", "mistake", "wrong", "correction", "glt", "galat"}:
+    if (
+        words & {
+            "always", "hamesha", "rule", "rules", "mistake", "wrong", "correction",
+            "glt", "galat", "dont", "dony", "never", "stop", "again", "dobara", "dubara",
+            "band", "avoid", "repeat",
+        }
+        or re.search(r"\b(?:don'?t|do\s+not|never|stop|mat\s+|mt\s+)\b", low)
+    ):
         keep_essentials.add("learn_user_correction")
 
     mt_prof = detect_multitask_profile(user_text, context_text=context_text)
