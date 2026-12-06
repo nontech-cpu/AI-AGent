@@ -718,6 +718,124 @@ async def test_post_connection_new_email_triggers_alert():
         assert "6E9999" in call_text or "Flight" in call_text or "Booking" in call_text
 
 
+@pytest.mark.asyncio
+async def test_job_board_promo_blast_rejected_and_duplicate_fingerprint_deduped():
+    """Verify Unstop/hiring promo blasts are NOT misclassified as scheduled interviews & duplicate email_ids with same content alert at most once."""
+    import time
+    from datetime import datetime, timezone
+    from main import connected_user_gmail_monitor_loop
+
+    # 1. Job-board promo newsletter ("Google is hiring for full-time roles!") must NOT alert
+    promo_res = _heuristic_analyze(
+        "Team Unstop <noreply@unstop.com>",
+        "Google is hiring for full-time roles!",
+        "Apply now for exciting engineering openings at Google! Explore interview prep and assessment guides. Unsubscribe anytime.",
+    )
+    assert promo_res["is_important"] is False
+    assert promo_res["category"] == "promotional"
+
+    promo_async = await analyze_incoming_email(
+        "Team Unstop <noreply@unstop.com>",
+        "Google is hiring for full-time roles!",
+        "Apply now for full-time roles at Google.",
+    )
+    assert promo_async["is_important"] is False
+    assert promo_async["category"] == "promotional"
+
+    # 2. Same important alert arriving with two distinct Gmail IDs must only alert ONCE via fingerprint dedupe
+    now_ts = time.time()
+    chat_id = 998877
+    record_processed_user_email(chat_id, "baseline_fp_0", category="initial_baseline")
+    conn_dt = datetime.fromtimestamp(now_ts - 300, tz=timezone.utc)
+    mock_users = [{
+        "user_id": 1,
+        "telegram_chat_id": str(chat_id),
+        "email": "candidate@gmail.com",
+        "created_at": conn_dt,
+        "updated_at": conn_dt,
+    }]
+    dup_emails = [
+        {
+            "id": "dup_id_alpha",
+            "thread_id": "thr_1",
+            "sender": "hr@acme.com",
+            "subject": "Interview Scheduled - Backend Engineer",
+            "body": "Your interview is scheduled for tomorrow 4 PM on https://meet.google.com/abc-defg-hij",
+            "internal_date_ms": int((now_ts + 5) * 1000),
+        },
+        {
+            "id": "dup_id_beta",
+            "thread_id": "thr_1",
+            "sender": "hr@acme.com",
+            "subject": "Interview Scheduled - Backend Engineer",
+            "body": "Your interview is scheduled for tomorrow 4 PM on https://meet.google.com/abc-defg-hij",
+            "internal_date_ms": int((now_ts + 10) * 1000),
+        },
+    ]
+
+    with patch("main.get_all_connected_google_users", return_value=mock_users), \
+         patch("main.fetch_user_inbox_messages", AsyncMock(return_value=dup_emails)), \
+         patch("main.say_raw", AsyncMock()) as mock_say, \
+         patch("asyncio.sleep", AsyncMock(side_effect=[None, asyncio.CancelledError()])):
+        try:
+            await connected_user_gmail_monitor_loop()
+        except asyncio.CancelledError:
+            pass
+
+        assert mock_say.call_count == 1, f"Expected strictly 1 alert across duplicate email IDs, got {mock_say.call_count}"
+
+
+def test_legacy_processed_user_emails_schema_auto_migrates():
+    """Verify legacy table without category/is_important/fingerprint heals automatically."""
+    import db
+    from sqlalchemy import create_engine
+    old_engine = db.engine
+    test_eng = create_engine("sqlite:///:memory:")
+    try:
+        db.engine = test_eng
+        db._PROCESSED_EMAILS_SCHEMA_SYNCED_ID = None
+        with test_eng.begin() as conn:
+            conn.execute(text("""
+                CREATE TABLE processed_user_emails (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    chat_id INTEGER NOT NULL,
+                    email_id TEXT NOT NULL,
+                    subject TEXT,
+                    sender TEXT,
+                    processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    action_taken TEXT,
+                    UNIQUE (chat_id, email_id)
+                )
+            """))
+        ok = db.claim_user_email_for_processing(
+            12345,
+            "legacy_mig_1",
+            sender="billing@bank.com",
+            subject="Statement Due",
+            body="Due Date: 20 Dec 2026 Rs 1000",
+            category="bill_payment",
+            is_important=True,
+            alert_sent=True,
+        )
+        assert ok is True
+        assert db.is_user_email_processed(12345, "legacy_mig_1") is True
+        # Duplicate claim on same email returns False (prevents double send)
+        ok_dup = db.claim_user_email_for_processing(
+            12345,
+            "legacy_mig_2",
+            sender="billing@bank.com",
+            subject="Statement Due",
+            body="Due Date: 20 Dec 2026 Rs 1000",
+            category="bill_payment",
+            is_important=True,
+            alert_sent=True,
+        )
+        assert ok_dup is False
+    finally:
+        db.engine = old_engine
+        db._PROCESSED_EMAILS_SCHEMA_SYNCED_ID = None
+
+
 
 
 

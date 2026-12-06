@@ -1,5 +1,8 @@
 import os
+import re
+import hashlib
 import time as pytime
+from email.utils import parseaddr
 import json
 import logging
 import contextvars
@@ -3292,8 +3295,15 @@ def consume_web_email_link_source(email: str, chat_id: int, now_ts: float) -> bo
     return False
 
 
+_PROCESSED_EMAILS_SCHEMA_SYNCED_ID = None
+
+
 def _init_processed_user_emails_table():
-    """Ensure the processed_user_emails table exists for deduplication."""
+    """Ensure processed_user_emails table exists and has up-to-date columns & indexes."""
+    global _PROCESSED_EMAILS_SCHEMA_SYNCED_ID
+    cur_eng_id = id(engine)
+    if _PROCESSED_EMAILS_SCHEMA_SYNCED_ID == cur_eng_id:
+        return
     try:
         is_pg = engine.dialect.name == "postgresql"
         with engine.begin() as conn:
@@ -3307,11 +3317,21 @@ def _init_processed_user_emails_table():
                         subject TEXT,
                         category TEXT,
                         is_important BOOLEAN DEFAULT FALSE,
+                        thread_id TEXT,
+                        fingerprint TEXT,
+                        alert_sent BOOLEAN DEFAULT FALSE,
                         processed_at TIMESTAMPTZ DEFAULT now(),
                         CONSTRAINT uq_chat_user_email UNIQUE (chat_id, email_id)
                     );
-                    CREATE INDEX IF NOT EXISTS idx_processed_user_emails ON processed_user_emails(chat_id, email_id);
                 """))
+                conn.execute(text("ALTER TABLE processed_user_emails ADD COLUMN IF NOT EXISTS category TEXT"))
+                conn.execute(text("ALTER TABLE processed_user_emails ADD COLUMN IF NOT EXISTS is_important BOOLEAN DEFAULT FALSE"))
+                conn.execute(text("ALTER TABLE processed_user_emails ADD COLUMN IF NOT EXISTS thread_id TEXT"))
+                conn.execute(text("ALTER TABLE processed_user_emails ADD COLUMN IF NOT EXISTS fingerprint TEXT"))
+                conn.execute(text("ALTER TABLE processed_user_emails ADD COLUMN IF NOT EXISTS alert_sent BOOLEAN DEFAULT FALSE"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_processed_user_emails ON processed_user_emails(chat_id, email_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_processed_user_emails_fp ON processed_user_emails(chat_id, fingerprint)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_processed_user_emails_tid ON processed_user_emails(chat_id, thread_id)"))
             else:
                 conn.execute(text("""
                     CREATE TABLE IF NOT EXISTS processed_user_emails (
@@ -3322,37 +3342,212 @@ def _init_processed_user_emails_table():
                         subject TEXT,
                         category TEXT,
                         is_important BOOLEAN DEFAULT 0,
+                        thread_id TEXT,
+                        fingerprint TEXT,
+                        alert_sent BOOLEAN DEFAULT 0,
                         processed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                         UNIQUE (chat_id, email_id)
                     )
                 """))
+                existing_cols = {
+                    row[1]
+                    for row in conn.execute(text("PRAGMA table_info(processed_user_emails)")).fetchall()
+                }
+                for col_name, col_ddl in (
+                    ("category", "TEXT"),
+                    ("is_important", "BOOLEAN DEFAULT 0"),
+                    ("thread_id", "TEXT"),
+                    ("fingerprint", "TEXT"),
+                    ("alert_sent", "BOOLEAN DEFAULT 0"),
+                ):
+                    if col_name not in existing_cols:
+                        conn.execute(text(f"ALTER TABLE processed_user_emails ADD COLUMN {col_name} {col_ddl}"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_processed_user_emails ON processed_user_emails(chat_id, email_id)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_processed_user_emails_fp ON processed_user_emails(chat_id, fingerprint)"))
+        _PROCESSED_EMAILS_SCHEMA_SYNCED_ID = cur_eng_id
     except Exception as exc:
-        print("init_processed_user_emails_table error:", repr(exc))
+        logger.error("init_processed_user_emails_table error: %r", exc)
 
 
-def is_user_email_processed(chat_id: int, email_id: str) -> bool:
-    """Check if a specific email ID has already been inspected for this user or any linked identities."""
+def compute_email_fingerprint(sender: str = "", subject: str = "", body: str = "") -> str:
+    """Compute a deterministic content fingerprint to catch duplicate alerts with distinct Gmail IDs."""
+    _, parsed_email = parseaddr(sender or "")
+    norm_sender = (parsed_email or sender or "").strip().lower()
+    norm_subj = re.sub(r"^(?:(?:re|fwd|fw)\s*:\s*)+", "", (subject or "").strip().lower())
+    norm_subj = re.sub(r"\s+", " ", norm_subj).strip()
+    norm_body = re.sub(r"\s+", " ", (body or "")[:240].strip().lower())
+    if not (norm_sender or norm_subj or norm_body):
+        return ""
+    raw = f"{norm_sender}||{norm_subj}||{norm_body}"
+    return hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:32]
+
+
+def get_processed_email_id_set(chat_id: int, email_ids: list[str]) -> set[str]:
+    """Batch-fetch already processed Gmail message IDs so polling skips redundant full/attachment fetches."""
+    if not chat_id or not email_ids:
+        return set()
+    _init_processed_user_emails_table()
+    try:
+        linked_ids = list(get_all_linked_chat_ids(chat_id))
+        is_pg = engine.dialect.name == "postgresql"
+        clean_ids = [str(eid) for eid in email_ids if eid]
+        if not clean_ids:
+            return set()
+        with engine.connect() as conn:
+            if is_pg:
+                rows = conn.execute(
+                    text("SELECT DISTINCT email_id FROM processed_user_emails WHERE chat_id = ANY(:cids) AND email_id = ANY(:eids)"),
+                    {"cids": linked_ids, "eids": clean_ids},
+                ).fetchall()
+            else:
+                cids_str = ",".join(str(int(i)) for i in linked_ids)
+                placeholders = ",".join(f":e{idx}" for idx in range(len(clean_ids)))
+                params = {f"e{idx}": eid for idx, eid in enumerate(clean_ids)}
+                rows = conn.execute(
+                    text(f"SELECT DISTINCT email_id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND email_id IN ({placeholders})"),
+                    params,
+                ).fetchall()
+            return {r[0] for r in rows if r and r[0]}
+    except Exception as exc:
+        logger.error("get_processed_email_id_set error: %r", exc)
+        return set()
+
+
+def is_user_email_processed(
+    chat_id: int,
+    email_id: str,
+    thread_id: str = "",
+    sender: str = "",
+    subject: str = "",
+    body: str = "",
+) -> bool:
+    """Check if a specific email ID or previously alerted duplicate fingerprint exists for linked identities."""
     if not chat_id or not email_id:
         return True
     _init_processed_user_emails_table()
     try:
         linked_ids = list(get_all_linked_chat_ids(chat_id))
+        fp = compute_email_fingerprint(sender, subject, body) if (sender or subject or body) else ""
         is_pg = engine.dialect.name == "postgresql"
         with engine.connect() as conn:
             if is_pg:
                 row = conn.execute(
-                    text("SELECT id FROM processed_user_emails WHERE chat_id = ANY(:cids) AND email_id = :e"),
-                    {"cids": linked_ids, "e": email_id}
+                    text("SELECT id FROM processed_user_emails WHERE chat_id = ANY(:cids) AND email_id = :e LIMIT 1"),
+                    {"cids": linked_ids, "e": email_id},
                 ).first()
+                if row is not None:
+                    return True
+                if fp:
+                    fp_row = conn.execute(
+                        text("SELECT id FROM processed_user_emails WHERE chat_id = ANY(:cids) AND fingerprint = :fp AND alert_sent = TRUE LIMIT 1"),
+                        {"cids": linked_ids, "fp": fp},
+                    ).first()
+                    if fp_row is not None:
+                        return True
             else:
                 cids_str = ",".join(str(int(i)) for i in linked_ids)
                 row = conn.execute(
-                    text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND email_id = :e"),
-                    {"e": email_id}
+                    text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND email_id = :e LIMIT 1"),
+                    {"e": email_id},
                 ).first()
-            return row is not None
+                if row is not None:
+                    return True
+                if fp:
+                    fp_row = conn.execute(
+                        text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND fingerprint = :fp AND alert_sent = 1 LIMIT 1"),
+                        {"fp": fp},
+                    ).first()
+                    if fp_row is not None:
+                        return True
+            return False
     except Exception as exc:
-        print("is_user_email_processed error:", repr(exc))
+        logger.error("is_user_email_processed error (failing closed): %r", exc)
+        return True
+
+
+def claim_user_email_for_processing(
+    chat_id: int,
+    email_id: str,
+    sender: str = "",
+    subject: str = "",
+    body: str = "",
+    thread_id: str = "",
+    category: str = "",
+    is_important: bool = False,
+    alert_sent: Optional[bool] = None,
+) -> bool:
+    """Atomically claim an email for notification/processing across workers & duplicate fingerprints.
+
+    Returns True ONLY for the single caller that won the atomic DB claim (and when no identical
+    email fingerprint has already triggered an alert). Returns False if already claimed/suppressed.
+    """
+    if not chat_id or not email_id:
+        return False
+    _init_processed_user_emails_table()
+    resolved_alert_sent = bool(is_important) if alert_sent is None else bool(alert_sent)
+    fp = compute_email_fingerprint(sender, subject, body)
+    try:
+        linked_ids = sorted(get_all_linked_chat_ids(chat_id))
+        is_pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            # 1. Check semantic fingerprint dedupe across linked identities before alerting
+            if resolved_alert_sent and fp:
+                if is_pg:
+                    dup = conn.execute(
+                        text("SELECT id FROM processed_user_emails WHERE chat_id = ANY(:cids) AND fingerprint = :fp AND alert_sent = TRUE LIMIT 1"),
+                        {"cids": linked_ids, "fp": fp},
+                    ).first()
+                else:
+                    cids_str = ",".join(str(int(i)) for i in linked_ids)
+                    dup = conn.execute(
+                        text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND fingerprint = :fp AND alert_sent = 1 LIMIT 1"),
+                        {"fp": fp},
+                    ).first()
+                if dup is not None:
+                    resolved_alert_sent = False
+                    category = "duplicate_suppressed"
+                    is_important = False
+
+            inserted_any = False
+            for cid in linked_ids:
+                params = {
+                    "c": cid,
+                    "e": email_id,
+                    "s": (sender or "")[:255],
+                    "sub": (subject or "")[:500],
+                    "cat": (category or "")[:50],
+                    "imp": is_important if is_pg else (1 if is_important else 0),
+                    "tid": (thread_id or "")[:120],
+                    "fp": fp,
+                    "asent": resolved_alert_sent if is_pg else (1 if resolved_alert_sent else 0),
+                }
+                if is_pg:
+                    res = conn.execute(
+                        text("""
+                            INSERT INTO processed_user_emails
+                                (chat_id, email_id, sender, subject, category, is_important, thread_id, fingerprint, alert_sent, processed_at)
+                            VALUES (:c, :e, :s, :sub, :cat, :imp, :tid, :fp, :asent, now())
+                            ON CONFLICT (chat_id, email_id) DO NOTHING
+                            RETURNING id
+                        """),
+                        params,
+                    ).first()
+                    if res is not None:
+                        inserted_any = True
+                else:
+                    cur = conn.execute(
+                        text("""
+                            INSERT OR IGNORE INTO processed_user_emails
+                                (chat_id, email_id, sender, subject, category, is_important, thread_id, fingerprint, alert_sent, processed_at)
+                            VALUES (:c, :e, :s, :sub, :cat, :imp, :tid, :fp, :asent, CURRENT_TIMESTAMP)
+                        """),
+                        params,
+                    )
+                    if getattr(cur, "rowcount", 0) > 0:
+                        inserted_any = True
+            return inserted_any and (category != "duplicate_suppressed")
+    except Exception as exc:
+        logger.error("claim_user_email_for_processing error: %r", exc)
         return False
 
 
@@ -3363,49 +3558,24 @@ def record_processed_user_email(
     subject: str = "",
     category: str = "",
     is_important: bool = False,
+    body: str = "",
+    thread_id: str = "",
+    alert_sent: Optional[bool] = None,
 ):
     """Mark an incoming email as processed across all linked accounts to prevent duplicate alerts."""
     if not chat_id or not email_id:
         return
-    _init_processed_user_emails_table()
-    try:
-        linked_ids = list(get_all_linked_chat_ids(chat_id))
-        is_pg = engine.dialect.name == "postgresql"
-        with engine.begin() as conn:
-            for cid in linked_ids:
-                if is_pg:
-                    conn.execute(
-                        text("""
-                            INSERT INTO processed_user_emails (chat_id, email_id, sender, subject, category, is_important, processed_at)
-                            VALUES (:c, :e, :s, :sub, :cat, :imp, now())
-                            ON CONFLICT (chat_id, email_id) DO NOTHING
-                        """),
-                        {
-                            "c": cid,
-                            "e": email_id,
-                            "s": (sender or "")[:255],
-                            "sub": (subject or "")[:500],
-                            "cat": (category or "")[:50],
-                            "imp": is_important,
-                        }
-                    )
-                else:
-                    conn.execute(
-                        text("""
-                            INSERT OR IGNORE INTO processed_user_emails (chat_id, email_id, sender, subject, category, is_important, processed_at)
-                            VALUES (:c, :e, :s, :sub, :cat, :imp, CURRENT_TIMESTAMP)
-                        """),
-                        {
-                            "c": cid,
-                            "e": email_id,
-                            "s": (sender or "")[:255],
-                            "sub": (subject or "")[:500],
-                            "cat": (category or "")[:50],
-                            "imp": 1 if is_important else 0,
-                        }
-                    )
-    except Exception as exc:
-        print("record_processed_user_email error:", repr(exc))
+    claim_user_email_for_processing(
+        chat_id=chat_id,
+        email_id=email_id,
+        sender=sender,
+        subject=subject,
+        body=body,
+        thread_id=thread_id,
+        category=category,
+        is_important=is_important,
+        alert_sent=alert_sent,
+    )
 
 
 def has_user_email_baseline(chat_id: int) -> bool:
@@ -3429,7 +3599,7 @@ def has_user_email_baseline(chat_id: int) -> bool:
                 ).first()
             return row is not None
     except Exception as exc:
-        print("has_user_email_baseline error:", repr(exc))
+        logger.error("has_user_email_baseline error: %r", exc)
         return False
 
 

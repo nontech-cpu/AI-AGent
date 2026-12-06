@@ -869,7 +869,12 @@ def _extract_body_from_gmail_payload(payload: dict) -> str:
     return ""
 
 
-async def fetch_user_inbox_messages(chat_id: int, max_results: int = 5, query: str = "is:unread") -> list[dict]:
+async def fetch_user_inbox_messages(
+    chat_id: int,
+    max_results: int = 5,
+    query: str = "is:unread",
+    skip_ids_checker=None,
+) -> list[dict]:
     """Fetch recent messages from the user's connected Gmail inbox."""
     if int(chat_id) in _CHAT_GMAIL_INSUFFICIENT_SCOPES:
         return []
@@ -896,10 +901,23 @@ async def fetch_user_inbox_messages(chat_id: int, max_results: int = 5, query: s
         return []
 
     msg_stubs = data.get('messages', [])
+    skip_ids: set[str] = set()
+    if skip_ids_checker and msg_stubs:
+        try:
+            candidate_ids = [s.get('id') for s in msg_stubs if s.get('id')]
+            if candidate_ids:
+                res_skip = skip_ids_checker(candidate_ids)
+                if asyncio.iscoroutine(res_skip):
+                    res_skip = await res_skip
+                if res_skip:
+                    skip_ids = set(res_skip)
+        except Exception:
+            skip_ids = set()
+
     messages = []
     for stub in msg_stubs:
         m_id = stub.get('id')
-        if not m_id:
+        if not m_id or m_id in skip_ids:
             continue
         try:
             full = await _request(

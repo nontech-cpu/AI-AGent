@@ -35,7 +35,9 @@ from db import (give_consent, has_consent, set_persona, get_persona,
                 log_chat_message, get_recent_chat_history, get_chat_turns_mentioning_keyword, save_user_fact, get_user_facts,
                 save_user_integration, get_user_integration, delete_user_integration, get_user_integrations_summary,
                 wipe_all_user_memories, get_all_connected_google_users,
-                is_user_email_processed, record_processed_user_email, has_user_email_baseline,
+                is_user_email_processed, record_processed_user_email,
+                claim_user_email_for_processing, get_processed_email_id_set,
+                has_user_email_baseline,
                 bump_user_sync_version, get_user_language)
 from integrations import (validate_notion_token, create_notion_page,
                           validate_github_token, list_github_issues, list_github_repos)
@@ -1619,6 +1621,44 @@ async def mailbox_loop():
         await asyncio.sleep(60)
 
 
+def _is_email_alert_suppressed_by_user(chat_id: int, sender: str, subject: str, category: str) -> bool:
+    """Respect user-configured email mute rules & learned corrections (e.g., muting a sender or job alerts)."""
+    try:
+        rule_texts: list[str] = []
+        for r in (db.get_user_rules(chat_id) or []):
+            rt = r.get("rule") if isinstance(r, dict) else str(r)
+            if rt:
+                rule_texts.append(rt.lower())
+        if hasattr(db, "get_user_corrections"):
+            for c in (db.get_user_corrections(chat_id, limit=20) or []):
+                if isinstance(c, dict):
+                    parts = f"{c.get('wrong_concept', '')} {c.get('correction_rule', '')}".strip().lower()
+                    if parts:
+                        rule_texts.append(parts)
+        if not rule_texts:
+            return False
+
+        combined_target = f"{sender or ''} {subject or ''} {category or ''}".lower()
+        target_tokens = {
+            tok for tok in re.findall(r"[a-z0-9]{4,}", combined_target)
+            if tok not in {"mail", "email", "gmail", "alert", "notification", "interview", "meeting", "from", "with", "team", "roles", "hiring", "full", "time", "noreply"}
+        }
+        for rt in rule_texts:
+            has_mute_verb = any(k in rt for k in ("stop", "mute", "disable", "never", "don't", "dont", "do not", "mat", "ignore", "band", "skip"))
+            if not has_mute_verb:
+                continue
+            if any(p in rt for p in ("stop all email", "mute all email", "disable email alert", "no email alert", "stop email alert", "stop email notifications", "no email notification")):
+                return True
+            if any(k in rt for k in ("mail", "email", "alert", "notify", "notification", "promo", "hiring", "job")):
+                if category == "promotional" and any(k in rt for k in ("promo", "marketing", "job", "hiring", "newsletter")):
+                    return True
+                if any(tok in rt for tok in target_tokens):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 async def connected_user_gmail_monitor_loop():
     """
     Autonomously monitors incoming unread emails in users' connected Google accounts.
@@ -1626,6 +1666,7 @@ async def connected_user_gmail_monitor_loop():
     ticket bookings with PNR, credit card / utility bills with due dates, and urgent deliveries),
     extracts key details, and instantly notifies the user on Telegram.
     """
+    import inspect as _inspect
     await asyncio.sleep(10)
     while True:
         try:
@@ -1659,7 +1700,17 @@ async def connected_user_gmail_monitor_loop():
                         pass
 
                 try:
-                    messages = await fetch_user_inbox_messages(chat_id, max_results=10, query="in:inbox")
+                    if "skip_ids_checker" in _inspect.signature(fetch_user_inbox_messages).parameters:
+                        messages = await fetch_user_inbox_messages(
+                            chat_id,
+                            max_results=10,
+                            query="in:inbox",
+                            skip_ids_checker=lambda c_ids, _dcid=delivery_chat_id: asyncio.to_thread(
+                                get_processed_email_id_set, _dcid, c_ids
+                            ),
+                        )
+                    else:
+                        messages = await fetch_user_inbox_messages(chat_id, max_results=10, query="in:inbox")
                 except Exception as fetch_err:
                     continue
 
@@ -1671,14 +1722,23 @@ async def connected_user_gmail_monitor_loop():
                     if not email_id:
                         continue
 
-                    # Check deduplication across all linked identities
-                    already_processed = await asyncio.to_thread(is_user_email_processed, delivery_chat_id, email_id)
-                    if already_processed:
-                        continue
-
                     sender = msg.get("sender", "")
                     subject = msg.get("subject", "")
                     body = msg.get("body", "")
+                    thread_id = msg.get("thread_id", "") or ""
+
+                    # Check deduplication across all linked identities (by ID + content fingerprint)
+                    already_processed = await asyncio.to_thread(
+                        is_user_email_processed,
+                        delivery_chat_id,
+                        email_id,
+                        thread_id=thread_id,
+                        sender=sender,
+                        subject=subject,
+                        body=body,
+                    )
+                    if already_processed:
+                        continue
 
                     # Check email arrival time vs account connection time
                     msg_ts = None
@@ -1711,7 +1771,10 @@ async def connected_user_gmail_monitor_loop():
                             sender=sender,
                             subject=subject,
                             category="pre_connection_email",
-                            is_important=False
+                            is_important=False,
+                            body=body,
+                            thread_id=thread_id,
+                            alert_sent=False,
                         )
                         continue
 
@@ -1721,16 +1784,40 @@ async def connected_user_gmail_monitor_loop():
                         print("analyze_incoming_email error:", repr(err))
                         analysis = None
 
+                    cat = (analysis or {}).get("category", "promotional")
                     if analysis and analysis.get("is_important") and analysis.get("alert_text"):
-                        await asyncio.to_thread(
-                            record_processed_user_email,
+                        is_muted = await asyncio.to_thread(_is_email_alert_suppressed_by_user, delivery_chat_id, sender, subject, cat)
+                        if is_muted:
+                            await asyncio.to_thread(
+                                record_processed_user_email,
+                                delivery_chat_id,
+                                email_id,
+                                sender=sender,
+                                subject=subject,
+                                category="muted_by_rule",
+                                is_important=False,
+                                body=body,
+                                thread_id=thread_id,
+                                alert_sent=False,
+                            )
+                            continue
+
+                        # Atomic claim prevents multi-worker / container races AND repeat identical email blasts
+                        claimed = await asyncio.to_thread(
+                            claim_user_email_for_processing,
                             delivery_chat_id,
                             email_id,
                             sender=sender,
                             subject=subject,
-                            category=analysis.get("category", ""),
-                            is_important=True
+                            body=body,
+                            thread_id=thread_id,
+                            category=cat,
+                            is_important=True,
+                            alert_sent=True,
                         )
+                        if not claimed:
+                            continue
+
                         alert_text = analysis["alert_text"]
 
                         # Save structured fact to user cognitive memory
@@ -1844,7 +1931,6 @@ async def connected_user_gmail_monitor_loop():
                         except Exception as send_err:
                             print(f"Failed to send email alert to {delivery_chat_id}:", send_err)
                     else:
-                        cat = (analysis or {}).get("category", "promotional")
                         await asyncio.to_thread(
                             record_processed_user_email,
                             delivery_chat_id,
@@ -1852,7 +1938,10 @@ async def connected_user_gmail_monitor_loop():
                             sender=sender,
                             subject=subject,
                             category=cat,
-                            is_important=False
+                            is_important=False,
+                            body=body,
+                            thread_id=thread_id,
+                            alert_sent=False,
                         )
         except Exception as loop_err:
             print("connected_user_gmail_monitor_loop error:", repr(loop_err))

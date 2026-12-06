@@ -285,6 +285,11 @@ DDL_STATEMENTS = [
         email_id TEXT NOT NULL,
         subject TEXT,
         sender TEXT,
+        category TEXT,
+        is_important BOOLEAN DEFAULT FALSE,
+        thread_id TEXT,
+        fingerprint TEXT,
+        alert_sent BOOLEAN DEFAULT FALSE,
         processed_at TIMESTAMPTZ DEFAULT now(),
         action_taken TEXT,
         CONSTRAINT unique_chat_email UNIQUE(chat_id, email_id)

@@ -50,11 +50,29 @@ DELIVERY_OTP_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-# Pure promotional / spam signals
+# Pure promotional / spam / job-board newsletter signals
 PROMOTIONAL_REGEX = re.compile(
     r"\b(?:unsubscribe|view\s*in\s*browser|opt\s*out|promotional|flash\s*sale|"
     r"discount\s*code|special\s*offer|exclusive\s*deal|50%\s*off|flat\s*\d+%\s*off|"
     r"newsletter|weekly\s*digest|shop\s*now|best\s*deals|clearance\s*sale)\b",
+    re.IGNORECASE,
+)
+
+JOB_BOARD_PROMO_REGEX = re.compile(
+    r"(?:unstop\.com|naukri\.com|internshala\.com|glassdoor\.|indeed\.com|foundit\.in|"
+    r"wellfound\.com|shine\.com|timesjobs\.com|hirist\.|cutshort\.io|instahyre\.com|"
+    r"superset|jobs-noreply@linkedin\.com|jobalerts-noreply@linkedin\.com|"
+    r"\bis\s+hiring(?:\s+for)?\b|\bhiring\s+for\s+(?:full[-\s]?time|intern|fresher|multiple)\s+roles?\b|"
+    r"\bjob\s+alert\b|\brecommended\s+jobs\b|\bnew\s+jobs\s+for\s+you\b|\bapply\s+now\b|"
+    r"\bhiring\s+challenge\b|\boff[-\s]?campus\b|\bcareer\s+opportunit(?:y|ies)\b|"
+    r"\bview\s+(?:all\s+)?jobs\b|\bjobs\s+you\s+may\s+be\s+interested\s+in\b)",
+    re.IGNORECASE,
+)
+
+PERSONAL_INTERVIEW_REGEX = re.compile(
+    r"\b(?:your\s+interview|interview\s+(?:scheduled|is\s+scheduled|invitation|invite|with|slot|round)|"
+    r"invitation\s+to\s+interview|shortlisted\s+(?:you\s+)?for\s+(?:an?\s+)?interview|"
+    r"technical\s+round|hr\s+round|screening\s+call|take-home\s+assignment|calendly\.com)\b",
     re.IGNORECASE,
 )
 
@@ -86,13 +104,24 @@ def _heuristic_analyze(sender: str, subject: str, body: str) -> Dict[str, Any]:
     meet_match = MEET_LINK_REGEX.search(combined)
     meet_url = meet_match.group(0) if meet_match else None
 
+    is_personal_interview = bool(PERSONAL_INTERVIEW_REGEX.search(combined))
+    is_job_board_blast = bool(JOB_BOARD_PROMO_REGEX.search(combined))
+
+    # Reject job-board newsletters & bulk hiring promos ("Team Unstop: Google is hiring!")
+    if (is_job_board_blast or PROMOTIONAL_REGEX.search(combined)) and meet_url is None and not is_personal_interview:
+        if not PNR_REGEX.search(combined) and not DUE_DATE_REGEX.search(combined) and "[attached document:" not in combined_lower:
+            return {
+                "is_important": False,
+                "category": "promotional",
+                "details": {"subject": subject},
+            }
+
     # 1. Job Interview / Meeting
-    interview_signals = any(
-        w in combined_lower
-        for w in (
-            "interview", "round 1", "round 2", "technical round", "hr round",
-            "screening call", "hiring team", "assessment", "interview scheduled",
-            "discussion with", "invitation to interview", "take-home assignment"
+    interview_signals = is_personal_interview or (
+        not is_job_board_blast
+        and any(
+            w in combined_lower
+            for w in ("interview scheduled", "invitation to interview", "interview invitation", "round 1", "round 2", "take-home assignment")
         )
     )
     meeting_signals = any(
@@ -218,7 +247,7 @@ def _heuristic_analyze(sender: str, subject: str, body: str) -> Dict[str, Any]:
         }
 
     # 5. Attached document / PDF / ticket received
-    if "[attached document:" in combined_lower or ".pdf" in combined_lower or "ticket" in combined_lower or "slip" in combined_lower:
+    if "[attached document:" in combined_lower or "[attached image:" in combined_lower or re.search(r"\b[\w.\-]+\.pdf\b", combined_lower):
         doc_name_m = re.search(r"\[attached document:\s*([^\]]+)\]", combined_lower)
         doc_name = doc_name_m.group(1).strip() if doc_name_m else "Document.pdf"
         if any(w in combined_lower for w in ("ticket", "train", "flight", "irctc", "pnr", "boarding", "station", "junction", "express")):
@@ -484,10 +513,18 @@ async def analyze_incoming_email(sender: str, subject: str, body: str) -> Dict[s
             "alert_text": None,
             "raw_data": {"subject": subject},
         }
+    # Reject bulk job-board promos ("Unstop: Google is hiring!", LinkedIn job alerts) before spending LLM tokens
+    if JOB_BOARD_PROMO_REGEX.search(combined_sample) and not MEET_LINK_REGEX.search(body) and not PERSONAL_INTERVIEW_REGEX.search(combined_sample) and not PNR_REGEX.search(body) and not DUE_DATE_REGEX.search(body):
+        return {
+            "is_important": False,
+            "category": "promotional",
+            "alert_text": None,
+            "raw_data": {"subject": subject},
+        }
     has_critical_token = any(
         k in combined_sample
-        for k in ("interview", "meet.google.com", "zoom.us", "teams.microsoft.com", "pnr", "booking confirmed", "due date", "statement", "out for delivery", "attached document", "ticket.pdf", "trial", "subscription", "recurring", "renewal")
-    )
+        for k in ("meet.google.com", "zoom.us", "teams.microsoft.com", "pnr", "booking confirmed", "due date", "statement", "out for delivery", "attached document", "ticket.pdf", "trial", "subscription", "recurring", "renewal")
+    ) or bool(PERSONAL_INTERVIEW_REGEX.search(combined_sample))
     if not has_critical_token and any(p in combined_sample for p in ("unsubscribe", "flash sale", "newsletter", "50% off", "promo code")):
         return {
             "is_important": False,
@@ -506,7 +543,7 @@ async def analyze_incoming_email(sender: str, subject: str, body: str) -> Dict[s
                 "You are an expert AI email intelligence assistant for a user's personal mailbox. "
                 "Analyze the email and attached documents, and determine if it is HIGH IMPORTANCE and requires an instant user notification.\n\n"
                 "Allowed categories:\n"
-                "- 'interview': Job interview, HR screening, technical interview, client video call with recruiter/company. Contains company name, date/time, and video link (Google Meet, Zoom, Teams).\n"
+                "- 'interview': Personal job interview, HR screening, technical interview, or scheduled video call invitation specifically addressed to the user (with scheduled time or Google Meet/Zoom/Teams link). NEVER mark bulk job-board blasts or hiring newsletters (e.g. 'Google is hiring for full-time roles!', Unstop/Naukri/LinkedIn job alerts, 'Apply now', hackathons) as 'interview' — mark those 'promotional' with is_important=false.\n"
                 "- 'ticket_booking': Flight, train (IRCTC / Indian Railways), bus, movie, or hotel booking confirmation with PNR, booking ID, train/flight number, route, travel date, passengers, seats, fare.\n"
                 "- 'document_received': Any important attached file or document (PDF, agreement, resume, certificate, invoice, medical report, admission letter) that the user should know about.\n"
                 "- 'bill_payment': Credit card statement, electricity bill, mobile recharge/utility bill with total amount due and due date.\n"
