@@ -613,9 +613,11 @@ class GroqProvider(BaseLLMProvider):
         )
         if kwargs.get("max_tokens"):
             mt = int(kwargs["max_tokens"])
-            if "gpt-oss" in target_model.lower() and mt < 256:
-                mt = 256
+            if "gpt-oss" in target_model.lower() and mt < 768:
+                mt = 768
             payload["max_tokens"] = mt
+        elif "gpt-oss" in target_model.lower():
+            payload["max_tokens"] = 768
         if "gpt-oss" in target_model.lower():
             payload["reasoning_effort"] = "low"
 
@@ -1277,9 +1279,8 @@ async def chat(
                             **kwargs
                         )
 
-                        # Reject empty non-tool completions so healthy fallback models take over (skip for single/fake providers)
-                        _has_next_candidate = (p_idx < len(all_providers) - 1) or (m_candidate != candidate_models[-1])
-                        if not resp.tool_calls and not (resp.text or "").strip() and _has_next_candidate and "fake" not in prov.name.lower():
+                        # Reject empty non-tool completions (even on final candidate) so fallbacks run and failures never return silent empty text
+                        if not resp.tool_calls and not (resp.text or "").strip() and "fake" not in prov.name.lower():
                             raise LLMError(
                                 f"{prov.name} {m_candidate} returned empty completion with no tool_calls",
                                 provider=prov.name,
@@ -1344,8 +1345,14 @@ async def chat(
                             skip_current_provider = True
                             break
 
-                        # Instant fast-failover on 5xx server errors (e.g. 503 high demand spike / 502 / 504)
-                        if status_code and status_code in (500, 502, 503, 504):
+                        # Fast-failover on 5xx server errors:
+                        # - 503 (high demand) can be model-specific, so cool the candidate briefly and try next model before leaving provider.
+                        # - 500/502/504 immediately fail over to next provider.
+                        if status_code and status_code == 503:
+                            logger.warning(f"{prov.name} model {m_candidate} returned 503: cooling candidate 45s and trying next model.")
+                            _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + 45.0
+                            break
+                        if status_code and status_code in (500, 502, 504):
                             logger.warning(f"{prov.name} server error {status_code}: fast-failing provider immediately to next provider.")
                             skip_current_provider = True
                             break

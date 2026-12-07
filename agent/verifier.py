@@ -9,6 +9,7 @@ import os
 import re
 import json
 import logging
+from urllib.parse import quote_plus
 from typing import Dict, Any, List, Tuple, Optional
 
 from connectors.guardrails import is_cancellation_or_decline, is_inquiry_or_read_query
@@ -157,6 +158,35 @@ def _has_hinglish_leak_in_english(draft_reply: str) -> bool:
     if not draft_reply:
         return False
     return bool(_HINGLISH_LEAK_RE.search(draft_reply))
+
+
+def _build_google_maps_directions_url(user_query: str) -> str:
+    """Dynamically constructs a URL-encoded Google Maps directions link when origin & destination appear in the query."""
+    base_url = "https://www.google.com/maps/dir/?api=1"
+    raw = re.sub(r"\s+", " ", (user_query or "").strip())
+    if not raw:
+        return base_url
+
+    clean = re.sub(
+        r"\b(?:please|pls|tell\s+me|the\s+best\s+route|best\s+route|directions?|route|how\s+to\s+go|how\s+can\s+i\s+go|kaise\s+jau[n]?)\b",
+        " ",
+        raw,
+        flags=re.IGNORECASE,
+    )
+    clean = re.sub(r"\s+", " ", clean).strip(" ?.,!")
+    patterns = (
+        r"(?:i\s+am(?:\s+the)?\s+(?:in|at)|currently\s+(?:in|at)|from)\s+([a-zA-Z0-9\s,.\-]{2,60}?)\s+(?:and\s+)?(?:i\s+(?:wanna|want\s+to|need\s+to)\s+go\s+to|going\s+to|to|se)\s+([a-zA-Z0-9\s,.\-]{2,60})$",
+        r"^([a-zA-Z0-9\s,.\-]{2,50}?)\s+(?:i\s+(?:wanna|want\s+to|need\s+to)\s+go\s+to|going\s+to|to|se)\s+([a-zA-Z0-9\s,.\-]{2,50})$",
+    )
+    for pat in patterns:
+        m = re.search(pat, clean, flags=re.IGNORECASE)
+        if m:
+            orig = re.sub(r"^(?:the|in|at|from)\s+", "", m.group(1).strip(" ,.-"), flags=re.IGNORECASE).strip()
+            orig = re.sub(r"\s+(?:i\s+(?:wanna|want\s+to|need\s+to)\s+go|going)$", "", orig, flags=re.IGNORECASE).strip()
+            dest = re.sub(r"^(?:the|to)\s+", "", m.group(2).strip(" ,.-"), flags=re.IGNORECASE).strip()
+            if len(orig) >= 2 and len(dest) >= 2 and orig.lower() != dest.lower():
+                return f"{base_url}&origin={quote_plus(orig)}&destination={quote_plus(dest)}"
+    return base_url
 
 
 def _has_verified_route_or_web_evidence(
@@ -393,7 +423,7 @@ def deterministic_verify(
         # Check fabricated highway for local transit
         if any(w in low_query for w in ('sardarpura', 'sardapura', 'ratanada', 'shastri nagar', 'paota')) and any(bad in low_rep for bad in ('nh-48', '35-40 km', '40 km', '45-50 min', '50 min', 'bypass')):
             violations.append('Fabricated highway & inflated distance for local city transit')
-            maps_link = "https://www.google.com/maps/dir/?api=1&origin=Sardarpura+Jodhpur&destination=Ratanada+Jodhpur"
+            maps_link = _build_google_maps_directions_url(user_query)
             revised = get_i18n_string("local_transit_fallback", lang=eff_lang, maps_link=maps_link)
             return False, revised, violations
 
@@ -801,13 +831,25 @@ async def verify_and_ground_reply(
     # Check 2B: Route / Travel Time Claimed Without Verified Navigation or Grounded Web Tool
     if audit.get("claims_route_or_travel_time") and not _has_verified_route_or_web_evidence(tool_results, audit=audit):
         violations.append("Ungrounded route or travel time claimed without verified maps tool")
+        maps_url = _build_google_maps_directions_url(user_query)
         rewritten = await rewrite_reply_with_grounding(
             draft_reply,
-            "Do not predict live road routes, street turns, or unverified travel duration without a navigation tool; mention Google Maps directions link (https://www.google.com/maps/dir/?api=1) if helpful and keep any relevant clarifying questions.",
+            (
+                f"Do not predict live road routes, street turns, or unverified travel duration without a navigation tool. "
+                f"Include this exact Google Maps link ({maps_url}) so the user can view live directions. "
+                f"STRICTLY DO NOT mention, guess, or suggest any unasked third-party business names, travel agencies, shops, or landmarks from search snippets. "
+                f"Keep the reply concise (1-2 sentences plus at most one short question about transport mode or exact drop-off point)."
+            ),
             evidence_text,
             user_query,
             eff_lang,
         )
+        if rewritten and maps_url != "https://www.google.com/maps/dir/?api=1":
+            rewritten = re.sub(
+                r"https://www\.google\.com/maps/dir/\?api=1(?![&a-zA-Z0-9_%+=])",
+                maps_url,
+                rewritten,
+            )
         revised = rewritten or get_i18n_string("route_gps_unavailable", lang=eff_lang)
         return False, revised, violations
 

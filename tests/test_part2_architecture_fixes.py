@@ -290,6 +290,87 @@ async def test_verifier_prioritizes_tool_evidence_ahead_of_long_history_and_memo
 
 
 @pytest.mark.asyncio
+async def test_503_tries_next_model_and_final_empty_completion_raises_error(monkeypatch):
+    """Single-model 503 cools that model and tries next model on same provider; final empty text never returns silently."""
+    import llm.provider as llm_provider
+    from llm.provider import BaseLLMProvider, LLMError, LLMResponse, reset_provider_cooldowns
+
+    reset_provider_cooldowns()
+    seen_models = []
+
+    class MultiModelProv(BaseLLMProvider):
+        def __init__(self):
+            super().__init__(name="MultiGemini")
+        def is_configured(self):
+            return True
+        def get_models(self):
+            return ["model-503", "model-healthy"]
+        async def chat(self, model=None, **kwargs):
+            seen_models.append(model)
+            if model == "model-503":
+                raise LLMError("high demand", provider="MultiGemini", model=model, status_code=503)
+            return LLMResponse(text="Recovered on model-healthy", provider="MultiGemini", model=model, usage={"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10})
+
+    monkeypatch.setattr(llm_provider, "get_available_providers", lambda: [MultiModelProv()])
+    res = await llm_provider.chat(messages=[{"role": "user", "content": "hi"}], max_retries_per_provider=0)
+    assert seen_models == ["model-503", "model-healthy"]
+    assert res.text == "Recovered on model-healthy"
+
+    # Final candidate returning empty text without tool calls must raise LLMError(502), never silent ""
+    class EmptyLastProv(BaseLLMProvider):
+        def __init__(self):
+            super().__init__(name="Groq")
+        def is_configured(self):
+            return True
+        def get_models(self):
+            return ["openai/gpt-oss-20b"]
+        async def chat(self, model=None, **kwargs):
+            return LLMResponse(text="", tool_calls=[], provider="Groq", model=model, usage={"prompt_tokens": 50, "completion_tokens": 0, "total_tokens": 50})
+
+    monkeypatch.setattr(llm_provider, "get_available_providers", lambda: [EmptyLastProv()])
+    with pytest.raises(LLMError) as exc_info:
+        await llm_provider.chat(messages=[{"role": "user", "content": "summarize"}], max_retries_per_provider=0)
+    assert exc_info.value.status_code == 502
+
+
+@pytest.mark.asyncio
+async def test_route_rewrite_guard_builds_prefilled_maps_url_and_strips_blank_url():
+    """Check 2B dynamically builds prefilled origin/destination Google Maps link and forbids third-party shop invention."""
+    from agent.verifier import _build_google_maps_directions_url, verify_and_ground_reply
+    import llm.provider as llm_provider
+
+    maps_url = _build_google_maps_directions_url("i am the in sradarpura c road i wanna go to ratanada")
+    assert "origin=sradarpura+c+road" in maps_url.lower()
+    assert "destination=ratanada" in maps_url.lower()
+
+    audit_route = '{"claims_action_done": false, "which_action": null, "claims_external_fact": true, "claims_route_or_travel_time": true, "claims_unavailable_capability": false, "sourced_by_tool": false, "reason": "No verified routing tool"}'
+    seen_rewrite_prompts = []
+
+    async def fake_route_chat(messages=None, stage=None, **kwargs):
+        if len(seen_rewrite_prompts) == 0:
+            seen_rewrite_prompts.append(messages[-1]["content"])
+            return llm_provider.LLMResponse(text=audit_route, tool_calls=[])
+        seen_rewrite_prompts.append(messages[0]["content"])
+        return llm_provider.LLMResponse(
+            text="Check live directions on [Google Maps](https://www.google.com/maps/dir/?api=1). Would you like cab or auto options?",
+            tool_calls=[],
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_route_chat):
+        ok, revised, viols = await verify_and_ground_reply(
+            draft_reply="Take Residency Road for 10 mins.",
+            tool_results=[],
+            user_query="i am the in sradarpura c road i wanna go to ratanada",
+            user_lang="english",
+            explicit_lang_lock=True,
+        )
+
+    assert ok is False and viols
+    assert "origin=" in revised and "destination=ratanada" in revised.lower()
+    assert "DO NOT mention, guess, or suggest any unasked third-party business" in seen_rewrite_prompts[1]
+
+
+@pytest.mark.asyncio
 async def test_tool_alias_find_nearby_place_normalization():
     """Singular 'find_nearby_place' emitted by smaller fallback models routes to 'find_nearby_places'."""
     with patch("utilities.search_web", new_callable=AsyncMock, return_value={"results": [{"title": "Burger Spot", "snippet": "Fresh burgers", "url": "https://example.com"}]}):
