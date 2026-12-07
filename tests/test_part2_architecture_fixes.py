@@ -156,6 +156,78 @@ def test_semantic_tool_budget_keeps_places_and_notion_lookup_tools():
     assert "list_notion_pages" in section_names
     assert "search_memory" in section_names
 
+    # Tight Groq budgets (max_tools=12 and max_tools=8 fallback on 413) must never evict discovery tools
+    from agent.tools import route_tools, narrow_tools_for_turn
+    for q_typo in (
+        "best south indian resturant in jodhpur",
+        "best south indian restunt in jodhpur",
+        "best south indian restont in jodhpur",
+    ):
+        narrowed = narrow_tools_for_turn(route_tools(q_typo), q_typo)
+        for cap in (12, 8):
+            kept = {
+                t["function"]["name"]
+                for t in select_semantic_tools_for_budget([{"role": "user", "content": q_typo}], narrowed, max_tools=cap)
+            }
+            assert ("find_nearby_places" in kept) or ("search_web" in kept), f"Discovery dropped for {q_typo!r} at max_tools={cap}"
+
+    # Fuzzy trigger matching catches 'resturant' without false-matching unrelated short words like 'please'
+    resturant_narrow = {t["function"]["name"] for t in narrow_tools_for_turn(route_tools("best south indian resturant in jodhpur"), "best south indian resturant in jodhpur")}
+    assert "find_nearby_places" in resturant_narrow
+    assert len(resturant_narrow) <= 4
+    please_routed = {t["function"]["name"] for t in route_tools("yes proceed please")}
+    assert "find_nearby_places" not in please_routed
+
+
+@pytest.mark.asyncio
+async def test_empty_search_memory_keeps_tools_enabled_for_web_fallback(monkeypatch):
+    """If Iteration 0 calls search_memory and gets empty matches, Iteration 1 must still keep tools to run search_web."""
+    monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
+    from agent.loop import run_agent_turn
+    import db
+    import llm.provider as llm_provider
+
+    chat_id = 99887744
+    db.ensure_user(chat_id)
+    db.give_consent(chat_id)
+    db.set_state(chat_id, "active")
+    db.set_user_language(chat_id, "english")
+
+    seen_stages = []
+
+    async def fake_chat(messages=None, tools=None, stage=None, **kwargs):
+        if stage not in ("main", "synthesis"):
+            return llm_provider.LLMResponse(text="{}", usage={"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}, provider="Gemini", model="gemini-3.5-flash-lite")
+        seen_stages.append({"stage": stage, "has_tools": bool(tools), "tool_names": [t["function"]["name"] for t in (tools or [])]})
+        if len(seen_stages) == 1:
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "m1", "type": "function", "function": {"name": "search_memory", "arguments": '{"query":"south indian jodhpur"}'}}],
+                usage={"prompt_tokens": 1200, "completion_tokens": 15, "total_tokens": 1215}, provider="Gemini", model="gemini-3.5-flash",
+            )
+        if len(seen_stages) == 2:
+            assert tools and any(t["function"]["name"] == "search_web" for t in tools)
+            return llm_provider.LLMResponse(
+                text="",
+                tool_calls=[{"id": "w1", "type": "function", "function": {"name": "search_web", "arguments": '{"query":"best south indian restaurant in jodhpur"}'}}],
+                usage={"prompt_tokens": 1300, "completion_tokens": 15, "total_tokens": 1315}, provider="Gemini", model="gemini-3.5-flash",
+            )
+        return llm_provider.LLMResponse(
+            text="Top South Indian spots in Jodhpur include Unaavu and VYANJANAM.",
+            tool_calls=[],
+            usage={"prompt_tokens": 300, "completion_tokens": 20, "total_tokens": 320}, provider="Gemini", model="gemini-3.5-flash-lite",
+        )
+
+    with patch("llm.provider.chat", side_effect=fake_chat), \
+         patch("agent.loop.execute_tool", new_callable=AsyncMock, side_effect=[
+             {"tool_name": "search_memory", "status": "success", "hybrid_memories": [], "recent_actions": [], "chat_matches": [], "fact_matches": []},
+             {"tool_name": "search_web", "status": "success", "count": 2, "results": [{"title": "Unaavu", "snippet": "South Indian in Jodhpur", "url": "http://unaavu.com"}], "message": "Found Unaavu and VYANJANAM in Jodhpur."},
+         ]):
+        res = await run_agent_turn(chat_id, "best south indian restunt in jodhpur", channel="web")
+
+    assert res["tool_calls_executed"] == ["search_memory", "search_web"]
+    assert "Unaavu" in res["reply"]
+
 
 @pytest.mark.asyncio
 async def test_tool_alias_find_nearby_place_normalization():

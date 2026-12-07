@@ -1012,13 +1012,25 @@ async def _run_agent_turn_impl(
             )
             _executed_unique = len(set(tool_calls_executed))
             _pending_more_tasks = bool(_is_multitask_turn and _executed_unique < _expected_task_count and iteration < 2)
+            _last_tool_name = tool_calls_executed[-1] if tool_calls_executed else ""
+            _last_tool_res = tool_results_list[-1] if tool_results_list else {}
+            _is_empty_memory_probe = (
+                _last_tool_name == "search_memory"
+                and isinstance(_last_tool_res, dict)
+                and not (
+                    _last_tool_res.get("hybrid_memories")
+                    or _last_tool_res.get("chat_matches")
+                    or _last_tool_res.get("fact_matches")
+                )
+            )
             is_terminal_synthesis = (
                 iteration >= 1
                 and bool(tool_calls_executed)
                 and not _pending_more_tasks
+                and not (_is_empty_memory_probe and iteration < 2)
                 and (
-                    tool_calls_executed[-1] in _TERMINAL_TOOLS
-                    or (tool_calls_executed[-1] == "get_contact" and not _has_followup_write_intent)
+                    _last_tool_name in _TERMINAL_TOOLS
+                    or (_last_tool_name == "get_contact" and not _has_followup_write_intent)
                 )
             )
             _wants_detail = any(w in _u_low for w in (

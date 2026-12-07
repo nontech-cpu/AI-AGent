@@ -6,6 +6,7 @@ Write actions implement the Two-Phase Confirmation Gate (return needs_confirmati
 import os
 import re
 import json
+import difflib
 import asyncio
 import logging
 from typing import Any, Optional, List, Dict
@@ -6473,6 +6474,14 @@ _BUDGET_ESSENTIAL_TOOLS = {
     "process_brain_dump", "manage_invites"
 }
 
+# Universal non-evictable discovery & clarification tools retained even under aggressive Groq TPM compaction
+_NON_EVICTABLE_DISCOVERY_TOOLS = (
+    "find_nearby_places",
+    "search_web",
+    "search_memory",
+    "ask_user",
+)
+
 
 def select_semantic_tools_for_budget(
     messages: List[Dict[str, Any]],
@@ -6518,22 +6527,23 @@ def select_semantic_tools_for_budget(
             try:
                 from memory.store import embed_text, embed_texts_batch
                 is_mocked = bool(getattr(embed_text, "assert_called", None) or getattr(embed_text, "side_effect", None))
-                batch_slice = missing_tools[:16]
-                if not is_mocked:
-                    vecs = embed_texts_batch([item[1] for item in batch_slice], is_query=False)
-                    for (t_name, _), vec in zip(batch_slice, vecs):
-                        if vec:
-                            _TOOL_SCHEMA_EMBEDDINGS[t_name] = vec
-                else:
-                    from concurrent.futures import ThreadPoolExecutor
+                for start_idx in range(0, min(len(missing_tools), 48), 16):
+                    batch_slice = missing_tools[start_idx:start_idx + 16]
+                    if not is_mocked:
+                        vecs = embed_texts_batch([item[1] for item in batch_slice], is_query=False)
+                        for (t_name, _), vec in zip(batch_slice, vecs):
+                            if vec:
+                                _TOOL_SCHEMA_EMBEDDINGS[t_name] = vec
+                    else:
+                        from concurrent.futures import ThreadPoolExecutor
 
-                    def _embed_tool(item):
-                        v = embed_text(item[1], is_query=False)
-                        if v:
-                            _TOOL_SCHEMA_EMBEDDINGS[item[0]] = v
+                        def _embed_tool(item):
+                            v = embed_text(item[1], is_query=False)
+                            if v:
+                                _TOOL_SCHEMA_EMBEDDINGS[item[0]] = v
 
-                    with ThreadPoolExecutor(max_workers=min(6, len(batch_slice))) as pool:
-                        list(pool.map(_embed_tool, batch_slice))
+                        with ThreadPoolExecutor(max_workers=min(6, len(batch_slice))) as pool:
+                            list(pool.map(_embed_tool, batch_slice))
             except Exception:
                 pass
 
@@ -6563,7 +6573,7 @@ def select_semantic_tools_for_budget(
     selected = []
     seen_names = set()
 
-    # Keep highest similarity matches first, guaranteeing essential read/write tools fit comfortably
+    # Keep highest similarity matches first, guaranteeing non-evictable discovery & essential lookup tools fit cleanly
     for _, _, t in scored:
         name = t.get("function", {}).get("name", "")
         if len(selected) >= max_tools:
@@ -6572,12 +6582,43 @@ def select_semantic_tools_for_budget(
             seen_names.add(name)
             selected.append(t)
 
-    # Backfill critical lookup tools into tail slots while protecting top query-relevant semantic hits
+    # First ensure non-evictable universal discovery tools (search_web, find_nearby_places, search_memory, ask_user)
+    # are never displaced by unrelated schedule/reminder schemas under tight budgets (e.g. Groq max_tools=8/12)
+    selected_names = {t.get("function", {}).get("name", "") for t in selected}
+    tools_by_name = {
+        t.get("function", {}).get("name", ""): t
+        for t in tools
+        if isinstance(t, dict) and t.get("function", {}).get("name")
+    }
     protected_top_k = (
         min(6, max(2, max_tools - len(_BUDGET_ESSENTIAL_TOOLS)))
         if max_tools >= 14
-        else max(4, max_tools // 2)
+        else max(3, max_tools // 2)
     )
+    missing_discovery = [
+        tools_by_name[d_name]
+        for d_name in _NON_EVICTABLE_DISCOVERY_TOOLS
+        if d_name in tools_by_name and d_name not in selected_names
+    ]
+    for d_tool in missing_discovery:
+        d_name = d_tool.get("function", {}).get("name", "")
+        replaced = False
+        for r_idx in range(len(selected) - 1, -1, -1):
+            r_name = selected[r_idx].get("function", {}).get("name", "")
+            if r_name not in _NON_EVICTABLE_DISCOVERY_TOOLS and (r_idx >= protected_top_k or r_name not in _BUDGET_ESSENTIAL_TOOLS):
+                selected[r_idx] = d_tool
+                selected_names.add(d_name)
+                replaced = True
+                break
+        if not replaced and selected:
+            for r_idx in range(len(selected) - 1, -1, -1):
+                r_name = selected[r_idx].get("function", {}).get("name", "")
+                if r_name not in _NON_EVICTABLE_DISCOVERY_TOOLS:
+                    selected[r_idx] = d_tool
+                    selected_names.add(d_name)
+                    break
+
+    # Backfill remaining essential lookup tools into tail slots while protecting top query-relevant & discovery tools
     essential_present = {t.get("function", {}).get("name", "") for t in selected}
     missing_essentials = [
         t for t in tools
@@ -6587,7 +6628,7 @@ def select_semantic_tools_for_budget(
     for m_tool in missing_essentials:
         for r_idx in range(len(selected) - 1, protected_top_k - 1, -1):
             r_name = selected[r_idx].get("function", {}).get("name", "")
-            if r_name not in _BUDGET_ESSENTIAL_TOOLS:
+            if r_name not in _BUDGET_ESSENTIAL_TOOLS and r_name not in _NON_EVICTABLE_DISCOVERY_TOOLS:
                 selected[r_idx] = m_tool
                 break
 
@@ -6874,6 +6915,27 @@ def narrow_tools_for_turn(
     return tools
 
 
+def _has_fuzzy_trigger_match(words: set, triggers: set) -> bool:
+    """
+    Principled similarity matcher (zero hardcoded typo lists) for long domain keywords.
+    Catches natural misspellings (e.g. 'resturant', 'calender') without matching unrelated short words.
+    """
+    long_triggers = [t for t in triggers if len(t) >= 7]
+    if not long_triggers:
+        return False
+    for w in words:
+        if len(w) < 7:
+            continue
+        w0 = w[0]
+        lw = len(w)
+        for trig in long_triggers:
+            if trig[0] != w0 or abs(lw - len(trig)) > 2:
+                continue
+            if difflib.SequenceMatcher(None, w, trig).ratio() >= 0.82:
+                return True
+    return False
+
+
 def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict[str, Any]]:
     """
     Phase 4+: Principled Word-Token + Semantic JIT Tool Group Routing.
@@ -6912,8 +6974,10 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
     for g_name, g_info in TOOL_GROUPS.items():
         triggers = set(g_info.get("triggers") or set())
         phrases = tuple(g_info.get("phrases") or ())
-        has_kw_match = bool(all_words & triggers) or any(
-            (p in low_lower or (ctx_lower and p in ctx_lower)) for p in phrases
+        has_kw_match = (
+            bool(all_words & triggers)
+            or any((p in low_lower or (ctx_lower and p in ctx_lower)) for p in phrases)
+            or _has_fuzzy_trigger_match(all_words, triggers)
         )
 
         # Compound guards for ambiguous nouns:
