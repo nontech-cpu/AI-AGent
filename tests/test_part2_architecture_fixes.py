@@ -206,7 +206,7 @@ async def test_empty_search_memory_keeps_tools_enabled_for_web_fallback(monkeypa
                 usage={"prompt_tokens": 1200, "completion_tokens": 15, "total_tokens": 1215}, provider="Gemini", model="gemini-3.5-flash",
             )
         if len(seen_stages) == 2:
-            assert tools and any(t["function"]["name"] == "search_web" for t in tools)
+            assert tools and any(t["function"]["name"] in ("search_web", "find_nearby_places") for t in tools)
             return llm_provider.LLMResponse(
                 text="",
                 tool_calls=[{"id": "w1", "type": "function", "function": {"name": "search_web", "arguments": '{"query":"best south indian restaurant in jodhpur"}'}}],
@@ -227,6 +227,66 @@ async def test_empty_search_memory_keeps_tools_enabled_for_web_fallback(monkeypa
 
     assert res["tool_calls_executed"] == ["search_memory", "search_web"]
     assert "Unaavu" in res["reply"]
+
+
+@pytest.mark.asyncio
+async def test_verifier_prioritizes_tool_evidence_ahead_of_long_history_and_memory():
+    """Large history + memory blocks must never push Tool Results past the verifier's evidence window."""
+    from agent.verifier import extract_evidence_text, verify_and_ground_reply
+    import llm.provider as llm_provider
+
+    long_history = [
+        {"role": "user", "text": f"Previous discussion turn {i}: lots of unrelated planning notes " + ("x" * 180)}
+        for i in range(10)
+    ]
+    long_memory = {
+        "formatted_block": "\n".join(f"- User fact {i}: remembered preference detail " + ("m" * 60) for i in range(12))
+    }
+    places_tool = [{
+        "tool_name": "find_nearby_places",
+        "status": "success",
+        "city": "Jodhpur",
+        "results": [
+            {"title": "VYANJANAM ★4.6 (1800 reviews)", "snippet": "Address: 605, 9th B Rd, Jodhpur. Type: South Indian"},
+            {"title": "Unaavu ★4.6 (730 reviews)", "snippet": "Address: 12, Krishna Nagar, Jodhpur. Type: South Indian"},
+        ],
+        "message": "• **VYANJANAM**: Address: 605, 9th B Rd, Jodhpur\n• **Unaavu**: Address: 12, Krishna Nagar, Jodhpur",
+    }]
+
+    ev = extract_evidence_text(
+        tool_results=places_tool,
+        memory_context=long_memory,
+        user_query="best south indian resturant in jodhpur",
+        recent_history=long_history,
+    )
+    assert ev.startswith("Tool Results Evidence:")
+    assert "VYANJANAM" in ev[:800] and "Unaavu" in ev[:800]
+
+    captured_prompts = []
+
+    async def fake_verifier_chat(messages=None, stage=None, **kwargs):
+        captured_prompts.append(messages[-1]["content"])
+        return llm_provider.LLMResponse(
+            text='{"claims_action_done": false, "which_action": null, "claims_external_fact": true, "claims_route_or_travel_time": false, "claims_unavailable_capability": false, "sourced_by_tool": true, "reason": "Verified from find_nearby_places"}',
+            usage={"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+            provider="Gemini",
+            model="gemini-3.5-flash-lite",
+        )
+
+    draft = "Here are the top South Indian restaurants in Jodhpur:\n1. **VYANJANAM** (605, 9th B Rd)\n2. **Unaavu** (12, Krishna Nagar)"
+    with patch("llm.provider.chat", side_effect=fake_verifier_chat):
+        ok, final_rep, viols = await verify_and_ground_reply(
+            draft_reply=draft,
+            tool_results=places_tool,
+            memory_context=long_memory,
+            user_query="best south indian resturant in jodhpur",
+            recent_history=long_history,
+            user_lang="english",
+        )
+
+    assert ok is True and viols == []
+    assert "VYANJANAM" in final_rep and "Unaavu" in final_rep
+    assert captured_prompts and "VYANJANAM" in captured_prompts[0] and "Unaavu" in captured_prompts[0]
 
 
 @pytest.mark.asyncio

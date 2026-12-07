@@ -80,28 +80,29 @@ def extract_evidence_text(
     user_query: str = "",
     recent_history: Optional[List[Dict[str, Any]]] = None
 ) -> str:
-    """Combines all tool outputs, memory context, recent conversation turns, and user inputs into an audit string."""
+    """Combines all tool outputs, memory context, recent conversation turns, and user inputs into an audit string.
+    Places primary Tool Results first so downstream verifier/rewrite character budgets never truncate live tool evidence behind history."""
     parts = []
-    if user_query:
-        parts.append(f"User Query & Details:\n{user_query}")
-
-    if recent_history:
-        hist_lines = []
-        for t in recent_history:
-            r = t.get("role", "turn")
-            txt = t.get("text", "")
-            if txt:
-                hist_lines.append(f"{r}: {txt}")
-        if hist_lines:
-            parts.append("Recent Conversation History:\n" + "\n".join(hist_lines))
-
-    if memory_context and memory_context.get("formatted_block"):
-        parts.append(f"Memory Evidence:\n{memory_context['formatted_block']}")
-
     if tool_results:
         parts.append("Tool Results Evidence:")
         for idx, tr in enumerate(tool_results, 1):
             parts.append(f"Tool {idx}: {safe_json_dumps(tr, ensure_ascii=False)}")
+
+    if user_query:
+        parts.append(f"User Query & Details:\n{user_query}")
+
+    if memory_context and memory_context.get("formatted_block"):
+        parts.append(f"Memory Evidence:\n{memory_context['formatted_block']}")
+
+    if recent_history:
+        hist_lines = []
+        for t in recent_history[-4:]:
+            r = t.get("role", "turn")
+            txt = str(t.get("text") or "").strip()
+            if txt:
+                hist_lines.append(f"{r}: {txt[:240]}")
+        if hist_lines:
+            parts.append("Recent Conversation History:\n" + "\n".join(hist_lines))
 
     return "\n\n".join(parts)
 
@@ -200,8 +201,8 @@ async def rewrite_reply_with_grounding(
         )
         rewrite_user = (
             f"User Message:\n{user_query[:350]}\n\n"
-            f"Verified Evidence:\n{(evidence_str or '[None]')[:1200]}\n\n"
-            f"Draft Reply to Fix:\n{draft_reply[:900]}"
+            f"Verified Evidence:\n{(evidence_str or '[None]')[:2800]}\n\n"
+            f"Draft Reply to Fix:\n{draft_reply[:1400]}"
         )
         resp = await llm_provider.chat(
             messages=[
@@ -211,7 +212,7 @@ async def rewrite_reply_with_grounding(
             temperature=0.2,
             timeout=8.0,
             tier="nano",
-            max_tokens=360,
+            max_tokens=520,
             stage="verifier",
         )
         candidate = (resp.text or "").strip() if resp else ""
@@ -467,9 +468,9 @@ async def audit_claims_with_llm(
     try:
         import llm.provider as llm_provider
         user_content = (
-            f"User Query:\n{user_query[:260]}\n\n"
-            f"Evidence (Tool Results & Memory):\n{(evidence_str or '[No tool or memory evidence]')[:800]}\n\n"
-            f"Draft Reply to Audit:\n{draft_reply[:650]}"
+            f"User Query:\n{user_query[:300]}\n\n"
+            f"Evidence (Tool Results & Memory):\n{(evidence_str or '[No tool or memory evidence]')[:2800]}\n\n"
+            f"Draft Reply to Audit:\n{draft_reply[:1200]}"
         )
         resp = await llm_provider.chat(
             messages=[
