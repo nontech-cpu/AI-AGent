@@ -109,14 +109,14 @@ def test_global_application_caches_are_bounded():
 
 
 def test_db_pool_free_tier_defaults_and_telemetry():
-    """Verify conservative free-tier DB pool defaults (5+5) and pool telemetry helper."""
-    assert db.DB_POOL_SIZE == 5
-    assert db.DB_MAX_OVERFLOW == 5
+    """Verify conservative free-tier DB pool defaults (3+2) and pool telemetry helper."""
+    assert db.DB_POOL_SIZE == 3
+    assert db.DB_MAX_OVERFLOW == 2
     assert db.DB_POOL_TIMEOUT == 15
     assert db.DB_POOL_PRE_PING is True
     pool_metrics = db.get_db_pool_metrics()
-    assert pool_metrics["configured_pool_size"] == 5
-    assert pool_metrics["configured_max_overflow"] == 5
+    assert pool_metrics["configured_pool_size"] == 3
+    assert pool_metrics["configured_max_overflow"] == 2
 
 
 def test_web_verification_otp_attempt_limits_and_one_time_verify(client):

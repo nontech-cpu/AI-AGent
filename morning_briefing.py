@@ -585,9 +585,11 @@ async def morning_briefing_job():
     Iterates through all registered active users and checks if they need their morning briefing.
     Uses bounded concurrency to avoid database pool saturation.
     """
+    from core.resource_profile import get_resource_profile, release_memory
+    prof = get_resource_profile()
     now_ist = timeutil.now(IST)
     users = db.get_all_active_telegram_users()
-    sem = asyncio.Semaphore(2)
+    sem = asyncio.Semaphore(max(1, prof.max_workers))
 
     async def _safe_process(cid, u):
         async with sem:
@@ -609,6 +611,7 @@ async def morning_briefing_job():
             tasks.append(_safe_process(cid, u))
     if tasks:
         await asyncio.gather(*tasks, return_exceptions=True)
+    release_memory()
 
 
 async def morning_briefing_loop():

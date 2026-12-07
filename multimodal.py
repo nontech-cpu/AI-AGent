@@ -3,13 +3,15 @@ import io
 import base64
 import httpx
 from dotenv import load_dotenv
+from core.cache import BoundedTTLCache
+from core.resource_profile import release_memory
 
 load_dotenv()
 
 GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
 VISION_MODEL = "qwen/qwen3.8-27b"
 
-LAST_DOWNLOADED_PHOTOS: dict[str, str] = {}
+LAST_DOWNLOADED_PHOTOS = BoundedTTLCache("multimodal.photos", maxsize=64, ttl=3600)
 
 
 async def download_telegram_file(file_id: str) -> tuple[bytes, str]:
@@ -155,33 +157,48 @@ async def analyze_image_with_groq(image_bytes: bytes, caption: str = "") -> str:
     raise RuntimeError(f"Vision analysis failed: {last_err or 'All vision providers exhausted'}")
 
 
-def extract_text_from_pdf(pdf_bytes: bytes, max_pages: int = 10) -> str:
+def extract_text_from_pdf(pdf_bytes: bytes, max_pages: int = 10, max_chars: int = 24000) -> str:
     """
-    Extracts text from PDF bytes in memory using pypdf.
-    Limits extraction to max_pages for efficiency.
+    Extracts text from PDF bytes in streaming page chunks using pypdf.
+    Enforces page and ~6,000-token character bounds and reclaims temporary heap memory.
     """
     try:
         import pypdf
-        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-        num_pages = len(reader.pages)
-        pages_to_read = min(num_pages, max_pages)
+        with io.BytesIO(pdf_bytes) as stream:
+            reader = pypdf.PdfReader(stream)
+            num_pages = len(reader.pages)
+            pages_to_read = min(num_pages, max_pages)
 
-        extracted = []
-        for i in range(pages_to_read):
-            text = reader.pages[i].extract_text()
-            if text and text.strip():
-                extracted.append(f"--- Page {i+1} ---\n{text.strip()}")
+            extracted = []
+            total_chars = 0
+            truncated_by_chars = False
+            for i in range(pages_to_read):
+                text = reader.pages[i].extract_text()
+                if text and text.strip():
+                    chunk = f"--- Page {i+1} ---\n{text.strip()}"
+                    if total_chars + len(chunk) > max_chars:
+                        remain = max(0, max_chars - total_chars)
+                        if remain > 120:
+                            extracted.append(chunk[:remain] + "\n...[truncated]")
+                        truncated_by_chars = True
+                        break
+                    extracted.append(chunk)
+                    total_chars += len(chunk)
 
-        if not extracted:
-            return ""
+            if not extracted:
+                return ""
 
-        result = "\n\n".join(extracted)
-        if num_pages > max_pages:
-            result += f"\n\n[Note: Document has {num_pages} pages; first {max_pages} pages extracted.]"
-        return result
+            result = "\n\n".join(extracted)
+            if truncated_by_chars:
+                result += "\n\n[Note: Extracted PDF text capped at ~6,000 tokens for speed & memory safety.]"
+            elif num_pages > max_pages:
+                result += f"\n\n[Note: Document has {num_pages} pages; first {max_pages} pages extracted.]"
+            return result
     except Exception as exc:
         print("[multimodal] PDF extraction error:", repr(exc))
         return ""
+    finally:
+        release_memory()
 
 
 async def process_telegram_photo(file_id: str, caption: str = "") -> str:
@@ -224,6 +241,8 @@ async def process_telegram_document(
     # Case 1: PDF Document
     if "pdf" in lower_mime or lower_name.endswith(".pdf"):
         text = extract_text_from_pdf(file_bytes)
+        del file_bytes
+        release_memory()
         if not text:
             return {
                 "file_name": file_name,

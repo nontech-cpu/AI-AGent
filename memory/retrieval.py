@@ -111,9 +111,12 @@ def _execute_retrieval(chat_id: int, user_text: str) -> Dict[str, Any]:
         entities_out = []
         seen_ids = set()
         uniq_cands = [c for c in dict.fromkeys(candidates) if len(c) >= 2][:4]
-        if db.engine.dialect.name == "postgresql" and len(uniq_cands) > 1:
+        from core.resource_profile import get_resource_profile
+        prof = get_resource_profile()
+        max_epool = max(1, min(len(uniq_cands), prof.max_workers))
+        if db.engine.dialect.name == "postgresql" and len(uniq_cands) > 1 and max_epool > 1:
             import concurrent.futures as _cf
-            with _cf.ThreadPoolExecutor(max_workers=len(uniq_cands)) as epool:
+            with _cf.ThreadPoolExecutor(max_workers=max_epool) as epool:
                 found_list = list(epool.map(lambda c: find_entity(user_id, c, threshold=0.28), uniq_cands))
         else:
             found_list = [find_entity(user_id, c, threshold=0.28) for c in uniq_cands]

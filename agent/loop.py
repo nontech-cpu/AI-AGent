@@ -735,18 +735,20 @@ async def _run_agent_turn_impl(
 
     context_hint_seed = ""
     try:
-        from state.active_context import get_active_context
+        from state.active_context import get_active_context, _is_doc_relevant_turn
         act_ctx = get_active_context(chat_id)
         if act_ctx:
-            ctx_items = [
-                c for c in [
-                    act_ctx.get("connector", ""),
-                    act_ctx.get("topic", ""),
-                    act_ctx.get("focus_topic", ""),
-                    " ".join(act_ctx.get("objects", [])[:5]) if isinstance(act_ctx.get("objects"), list) else "",
-                ] if c
-            ]
-            context_hint_seed = " ".join(ctx_items).strip()
+            skip_doc_hint = (act_ctx.get("connector") == "Document") and not _is_doc_relevant_turn(user_text)
+            if not skip_doc_hint:
+                ctx_items = [
+                    c for c in [
+                        act_ctx.get("connector", ""),
+                        act_ctx.get("topic", ""),
+                        act_ctx.get("focus_topic", ""),
+                        " ".join(act_ctx.get("objects", [])[:5]) if isinstance(act_ctx.get("objects"), list) else "",
+                    ] if c
+                ]
+                context_hint_seed = " ".join(ctx_items).strip()
     except Exception:
         pass
 
@@ -849,8 +851,8 @@ async def _run_agent_turn_impl(
             "content": f"[Earlier Conversation Background Summary]:\n{running_summary}"
         })
 
-    # Build clean previous conversation history
-    prior_turns = list(recent_turns)
+    # Build clean previous conversation history (max 6 turns, strip stale attachments & bulky raw tool payloads)
+    prior_turns = list(recent_turns)[-6:]
     if prior_turns and prior_turns[-1].get("role") == "user" and (prior_turns[-1].get("text") or "").strip() == user_text.strip():
         prior_turns.pop()
     while prior_turns and prior_turns[-1].get("role") == "user":
@@ -863,10 +865,18 @@ async def _run_agent_turn_impl(
         t_text = (turn.get("text") or "").strip()
         if not t_text or "Bataiye, main aapki kya madad karun" in t_text or "connection thoda slow" in t_text or "peak traffic" in t_text or "momentary high server traffic" in t_text:
             continue
-        if len(t_text) > 260:
-            t_text = t_text[:257] + "..."
+        # Strip embedded document dumps, attachment metadata tags & raw large JSON tool blocks from prior turns
+        t_text = re.sub(r"\[Attachment Available:[^\]]*\]\s*", "", t_text)
+        t_text = re.sub(r"--- Extracted Document Content.*?--- End Document Content ---\s*", "", t_text, flags=re.DOTALL)
+        t_text = re.sub(r"<untrusted_(?:content|web_evidence)[^>]*>.*?</untrusted_(?:content|web_evidence)>", "[evidence omitted]", t_text, flags=re.DOTALL)
+        t_text = re.sub(r"\{[^{}]{200,}\}", "[tool payload truncated]", t_text, flags=re.DOTALL)
+        t_text = re.sub(r"\n{3,}", "\n\n", t_text).strip()
+        if not t_text:
+            continue
+        if len(t_text) > 380:
+            t_text = t_text[:377] + "..."
         total_hist_chars += len(t_text)
-        if total_hist_chars > 2400:
+        if total_hist_chars > 2200:
             break
         if sanitized_history and sanitized_history[-1]["role"] == r:
             sanitized_history[-1]["content"] += f"\n{t_text}"
@@ -1380,7 +1390,7 @@ async def _run_agent_turn_impl(
                     print("Active context update error:", repr(ctx_err))
 
                 # Sanitize and compact untrusted tool content for synthesis / trace
-                raw_json = compact_tool_result_for_llm(tool_result, max_chars=2200)
+                raw_json = compact_tool_result_for_llm(tool_result, max_chars=1800, tool_name=fn_name)
                 clean_json = sanitize_untrusted_content(raw_json)
 
                 # Code Interpreter File Delivery Fast-Completion
@@ -2078,6 +2088,7 @@ async def _run_agent_turn_impl(
             allow_llm=(not bool(trace_error_type)),
             user_lang=user_pref_lang,
             explicit_lang_lock=has_explicit_lang_lock,
+            tools_active=bool(effective_tools),
         )
         if not is_grounded:
             logger.info(f"Grounding Verifier intercepted unsupported claims: {violations}")
@@ -2292,6 +2303,13 @@ async def _run_agent_turn_impl(
             logger.warning(f"Engagement tracking error: {inv_err}")
 
     asyncio.create_task(_post_turn_persist())
+
+    if tool_calls_executed or len(user_text or "") > 1500:
+        try:
+            from core.resource_profile import release_memory
+            release_memory()
+        except Exception:
+            pass
 
     attachments: List[Dict[str, Any]] = []
     for tr in tool_results_list:

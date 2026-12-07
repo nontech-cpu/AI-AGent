@@ -163,7 +163,7 @@ class DriveConnector(Connector):
                     query=args.get("query"),
                     folder_name=args.get("folder_name"),
                     mime_type=args.get("mime_type"),
-                    limit=args.get("limit", 10)
+                    limit=min(int(args.get("limit", 10) or 10), 10)
                 )
                 return ToolResult(
                     ok=True,
@@ -179,7 +179,7 @@ class DriveConnector(Connector):
                     user_or_chat_id,
                     file_id=args.get("file_id"),
                     filename=args.get("filename"),
-                    max_chars=args.get("max_chars", 8000)
+                    max_chars=min(int(args.get("max_chars", 2400) or 2400), 2400)
                 )
                 if not res.get("ok", True):
                     return ToolResult(ok=False, error={"type": ErrorType.API_ERROR.value, "message": res.get("error", "File not found")})

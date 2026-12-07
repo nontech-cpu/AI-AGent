@@ -3217,6 +3217,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             new_dur = _safe_int(args.duration_minutes, default=curr_dur) if args.duration_minutes is not None else curr_dur
 
+            _t_conflict = timeutil.check_time_contradiction_for_tool("update_reminder", user_context, explicit_time=new_time)
+            if _t_conflict:
+                return _t_conflict
+
             # Step 4: Strict Time validation check (tolerance configurable, default 0)
             now_user = timeutil.now(u_tz)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
@@ -3420,6 +3424,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             clean_title = args.title.strip()
             target_low = clean_title.lower()
+
+            _t_conflict = timeutil.check_time_contradiction_for_tool("create_reminder", user_context, explicit_time=t_val)
+            if _t_conflict:
+                return _t_conflict
 
             # Step 4: Strict Time-of-day Validation (tolerance configurable, default 0)
             now_user = timeutil.now(u_tz)
@@ -4254,6 +4262,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             dur_mins = _safe_int(args.duration_minutes, default=30)
             clean_title = args.title.strip() if args.title else "Event"
+            _t_conflict = timeutil.check_time_contradiction_for_tool("schedule_event", user_context, explicit_time=t_val)
+            if _t_conflict:
+                return _t_conflict
+
             recurrence = (args.recurrence or "none").strip().lower()
             if recurrence not in ("daily", "weekly", "weekdays", "monthly", "none"):
                 recurrence = "none"
@@ -4398,6 +4410,15 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             u_tz, _ = await _resolve_user_timezone(chat_id)
             cur_now = timeutil.now(u_tz)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
+            _parsed_mt_time = None
+            try:
+                _tmp_dt = datetime.fromisoformat(raw_start)
+                _parsed_mt_time = _tmp_dt.time()
+            except Exception:
+                pass
+            _t_conflict = timeutil.check_time_contradiction_for_tool("create_meeting", user_context, explicit_time=_parsed_mt_time)
+            if _t_conflict:
+                return _t_conflict
             try:
                 dt_start = datetime.fromisoformat(raw_start)
                 if dt_start.tzinfo is None:
@@ -4554,6 +4575,10 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "facts": {"title": args.title},
                     "next_options": ["specify_date_and_time"]
                 }
+
+            _t_conflict = timeutil.check_time_contradiction_for_tool("create_calendar_event", user_context, explicit_time=start_dt.time())
+            if _t_conflict:
+                return _t_conflict
 
             # Step 4: Strict Time validation check (tolerance configurable, default 0)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
@@ -4737,7 +4762,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 chat_id,
                 file_id=args.file_id,
                 filename=args.filename,
-                max_chars=args.max_chars or 8000
+                max_chars=min(args.max_chars or 2400, 2400)
             )
             return res
 
@@ -5448,12 +5473,15 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             ok, content, pg_url = await integrations.get_notion_page_content(api_key, page_id_or_title)
             if ok:
+                trimmed_content = (content or "")[:1800]
+                if len(content or "") > 1800:
+                    trimmed_content += "\n...[truncated]"
                 link_str = f"\n\n🔗 Link: {pg_url}" if pg_url else ""
                 return {
                     "status": "success",
-                    "content": content,
+                    "content": trimmed_content,
                     "url": pg_url or "",
-                    "message": f"{content}{link_str}"
+                    "message": f"{trimmed_content}{link_str}"
                 }
             else:
                 return {"status": "error", "message": content}
@@ -5589,6 +5617,8 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 }
 
             file_data["status"] = "success"
+            if isinstance(file_data.get("content"), str) and len(file_data["content"]) > 1800:
+                file_data["content"] = file_data["content"][:1800] + "\n...[truncated]"
             return file_data
 
         elif tool_name == "update_github_file":
@@ -5938,7 +5968,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             results = []
             from email_intelligence import analyze_incoming_email
             from connectors.guardrails import wrap_untrusted_content
-            for m in messages:
+            for m in messages[:5]:
                 analysis = await analyze_incoming_email(m.get("sender", ""), m.get("subject", ""), m.get("body", ""))
                 results.append({
                     "id": m.get("id"),
@@ -5949,7 +5979,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "category": analysis.get("category", "general"),
                     "alert_text": analysis.get("alert_text"),
                     "details": analysis.get("raw_data") or {},
-                    "body_snippet": wrap_untrusted_content(m.get("body", "")[:1000], source="gmail")
+                    "body_snippet": wrap_untrusted_content(m.get("body", "")[:280], source="gmail")
                 })
 
                 if analysis.get("is_important") and analysis.get("category") == "ticket_booking":
@@ -6789,6 +6819,20 @@ def narrow_tools_for_turn(
     if not words:
         return tools
 
+    # Pure uploaded-document summarization / Q&A turns need ZERO tools (Tools: none)
+    raw_u = user_text or ""
+    has_doc_payload = ("--- Extracted Document Content" in raw_u) or ("[Attachment Available:" in raw_u)
+    if has_doc_payload:
+        intent_words = set(re.findall(r"[a-z0-9]+", low))
+        _DOC_ACTION_VERBS = {
+            "send", "email", "mail", "gmail", "forward", "remind", "reminder", "schedule",
+            "meeting", "calendar", "drive", "gdrive", "upload", "notion", "github", "repo",
+            "export", "delete", "save", "expense", "create", "generate", "bhejo", "bhej",
+            "weather", "mausam", "search", "web",
+        }
+        if "@" not in low and not (intent_words & _DOC_ACTION_VERBS):
+            return []
+
     routed_names = {t.get("function", {}).get("name") for t in tools if isinstance(t, dict)}
     extras = routed_names - CORE_TOOL_NAMES
 
@@ -6895,22 +6939,23 @@ def narrow_tools_for_turn(
     ):
         is_status_inquiry = bool(
             re.search(
-                r"\b(have\s+(?:u|you)\s+set|did\s+(?:u|you)\s+set|have\s+(?:u|you)\s+created|is\s+my\s+reminder|what\s+(?:are|about)\s+my\s+reminder|show\s+my\s+reminder|list\s+.*reminder|check\s+.*reminder|kya\s+.*set\s+(?:kar|ho|kiya)|batao\s+.*reminder|bta\s+.*reminder)\b",
+                r"\b(have\s+(?:u|you)\s+set|did\s+(?:u|you)\s+set|have\s+(?:u|you)\s+created|is\s+my\s+reminder|what\s+(?:are|about)\s+my\s+reminder|show\s+(?:my\s+)?reminder|list\s+(?:my\s+|all\s+)?reminder|check\s+(?:my\s+)?reminder|(?:mere|aaj\s+ke|kal\s+ke)\s+reminders?|reminders?\s+dikhao|kya\s+.*set\s+(?:kar|ho|kiya)|batao\s+.*reminder|bta\s+.*reminder)\b",
                 low,
             )
             or (low.endswith("?") and bool(re.match(r"^\s*(?:have|did|is|are|kya|what|when|show|list)\b", low)))
         )
+        has_person_cue = bool(
+            (words & {"contact", "contacts", "call", "msg", "message", "number", "phone"})
+            or re.search(r"\b(?:to|for|with|ko|se)\s+[A-Z][a-z]{2,}\b", (user_text or "").strip())
+        )
+        clean_extras = extras if has_person_cue else (extras - {"get_contact", "save_contact", "list_contacts"})
         if is_status_inquiry:
-            rem_set = {"list_reminders", "get_schedule"} | extras | keep_essentials
+            rem_set = {"list_reminders", "get_schedule"} | clean_extras | (keep_essentials - {"get_contact", "save_contact"})
         else:
             rem_set = {
                 "create_reminder", "list_reminders", "update_reminder", "delete_reminder",
                 "get_schedule",
-            } | extras | keep_essentials
-            has_person_cue = bool(
-                (words & {"contact", "contacts", "call", "msg", "message", "number", "phone"})
-                or re.search(r"\b(?:to|for|with|ko|se)\s+[A-Z][a-z]{2,}\b", (user_text or "").strip())
-            )
+            } | clean_extras | keep_essentials
             if has_person_cue:
                 rem_set |= {"get_contact", "save_contact"}
         narrowed = [t for t in tools if t.get("function", {}).get("name") in rem_set]

@@ -4,7 +4,7 @@ services:
     runtime: python
     region: ohio
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers ${WEB_CONCURRENCY:-1}
     healthCheckPath: /health
     plan: free
     autoDeploy: true
@@ -12,4 +12,10 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: DISABLE_LOCAL_EMBEDDINGS
+        value: "1"
+      - key: MALLOC_TRIM_THRESHOLD_
+        value: "65536"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: WEB_CONCURRENCY
         value: "1"

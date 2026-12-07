@@ -4259,6 +4259,11 @@ async def process_document(chat_id, doc, caption=""):
                 f"User instruction: {caption.strip()}"
             )
             await handle_active(chat_id, agent_prompt)
+            try:
+                from core.resource_profile import release_memory
+                release_memory()
+            except Exception:
+                pass
             return
 
         # Clean acknowledgment when user sends document without a caption (no unsolicited text dumps)
@@ -4617,19 +4622,23 @@ async def lifespan(app):
             from memory.retrieval import assemble_memory_context
             from agent.prompt import build_runtime_system_prompt
             from agent.tools import _warm_tool_group_embeddings
-            await asyncio.to_thread(_warm_tool_group_embeddings)
-            warmup_cids = []
-            try:
-                with db.engine.connect() as _wconn:
-                    _wrows = _wconn.execute(
-                        db.text("SELECT telegram_chat_id FROM users WHERE consented_at IS NOT NULL ORDER BY id DESC LIMIT 2")
-                    ).fetchall()
-                    warmup_cids = [int(r[0]) for r in _wrows if r[0]]
-            except Exception:
+            from core.resource_profile import get_resource_profile, release_memory
+            _prof = get_resource_profile()
+            if not _prof.is_free_tier:
+                await asyncio.to_thread(_warm_tool_group_embeddings)
                 warmup_cids = []
-            for cid in warmup_cids:
-                m_ctx = await asyncio.to_thread(assemble_memory_context, cid, "ping")
-                await build_runtime_system_prompt(cid, "ping", mem_ctx=m_ctx)
+                try:
+                    with db.engine.connect() as _wconn:
+                        _wrows = _wconn.execute(
+                            db.text("SELECT telegram_chat_id FROM users WHERE consented_at IS NOT NULL ORDER BY id DESC LIMIT 2")
+                        ).fetchall()
+                        warmup_cids = [int(r[0]) for r in _wrows if r[0]]
+                except Exception:
+                    warmup_cids = []
+                for cid in warmup_cids:
+                    m_ctx = await asyncio.to_thread(assemble_memory_context, cid, "ping")
+                    await build_runtime_system_prompt(cid, "ping", mem_ctx=m_ctx)
+            release_memory()
         except Exception as prompt_err:
             logging.getLogger("uvicorn").warning(f"Startup prompt warmup notice: {prompt_err}")
 
@@ -6747,13 +6756,14 @@ async def web_chat(request: Request):
         ),
     }]
     if isinstance(history, list):
-        for item in history[-8:]:
+        for item in history[-6:]:
             if not isinstance(item, dict):
                 continue
             role = item.get("role")
             content = item.get("content")
             if role in ("user", "assistant") and isinstance(content, str):
-                messages.append({"role": role, "content": content[:4000]})
+                clean_h = content.strip()
+                messages.append({"role": role, "content": clean_h[:400]})
     messages.append({"role": "user", "content": message})
 
     try:

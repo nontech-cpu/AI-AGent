@@ -145,9 +145,31 @@ def clear_active_context(chat_id: int):
     except Exception as exc:
         logger.debug(f"Active context DB delete notice for {chat_id}: {exc}")
 
-def format_active_context(chat_id: int, recent_history: Optional[List[Dict[str, Any]]] = None) -> str:
+_DOC_QUERY_CUES = (
+    "pdf", "document", "doc", "file", "summary", "summarize", "summarise",
+    "explain", "attached", "attachment", "upload", "uploaded", "read", "page",
+    "pages", "report", "excerpt", "content", "translated", "translate",
+    "--- extracted document content", "[attachment available:",
+)
+
+
+def _is_doc_relevant_turn(user_text: Optional[str]) -> bool:
+    if user_text is None:
+        return True
+    low = user_text.strip().lower()
+    if not low:
+        return False
+    return any(cue in low for cue in _DOC_QUERY_CUES)
+
+
+def format_active_context(
+    chat_id: int,
+    recent_history: Optional[List[Dict[str, Any]]] = None,
+    user_text: Optional[str] = None,
+) -> str:
     """Formats active context into a concise string for runtime system prompt injection."""
     ctx = dict(get_active_context(chat_id))
+    doc_relevant = _is_doc_relevant_turn(user_text)
     # If in-memory context has no connector or topic, check recent in-memory turns
     if not ctx.get("connector") or not ctx.get("topic"):
         if recent_history:
@@ -164,13 +186,13 @@ def format_active_context(chat_id: int, recent_history: Optional[List[Dict[str, 
                 pass
 
     parts = []
-    if ctx.get("connector"):
+    if ctx.get("connector") and not (ctx.get("connector") == "Document" and not doc_relevant):
         parts.append(f"Last Connector: {ctx['connector']}")
-    if ctx.get("topic"):
+    if ctx.get("topic") and not (str(ctx.get("topic", "")).startswith("Document:") and not doc_relevant):
         parts.append(f"Focus Topic/Person: {ctx['topic']}")
     if ctx.get("last_url"):
         parts.append(f"Last Created URL/Link: {ctx['last_url']}")
-    if ctx.get("objects"):
+    if ctx.get("objects") and not (ctx.get("connector") == "Document" and not doc_relevant):
         obj_list = ", ".join([f"[{i+1}] {obj}" for i, obj in enumerate(ctx["objects"])])
         parts.append(f"Last Displayed Objects: {obj_list}")
 
@@ -181,11 +203,11 @@ def format_active_context(chat_id: int, recent_history: Optional[List[Dict[str, 
         ev_date = ev.get("date_str") or ev.get("due_date") or ""
         parts.append(f"Recent Active Event/Meeting: '{ev_title}' ({ev_time} {ev_date})".strip())
 
-    if ctx.get("last_document"):
+    if ctx.get("last_document") and doc_relevant:
         doc = ctx["last_document"]
         fname = doc.get("filename", "Uploaded File")
-        sample = doc.get("content", "")[:2500].replace("\n", " ").strip()
-        parts.append(f"Recent Uploaded Document: '{fname}' (Content excerpt: {sample})")
+        sample = doc.get("content", "")[:400].replace("\n", " ").strip()
+        parts.append(f"Recent Uploaded Document: '{fname}' (Excerpt: {sample})")
 
     if not parts:
         return "None (fresh topic/turn)"

@@ -1111,19 +1111,26 @@ async def search_web(
             break
 
     if payload and payload.get("results"):
-        results = payload["results"][:max_results]
+        results = payload["results"][:min(max_results, 3)]
         answer = payload.get("answer")
 
-        # Clean formatting without raw markdown clutter
+        # Clean formatting within strict 1,200 char budget
         formatted_items = []
+        compact_results = []
         for r in results:
-            formatted_items.append(f"• {r['title']}\n{r['snippet']}\nLink: {r['url']}")
+            title_s = str(r.get("title") or "")[:90]
+            snip_s = str(r.get("snippet") or "")[:220]
+            url_s = str(r.get("url") or "")
+            compact_results.append({"title": title_s, "snippet": snip_s, "url": url_s})
+            formatted_items.append(f"• {title_s}\n{snip_s}\nLink: {url_s}")
         formatted = "\n\n".join(formatted_items)
 
         if answer:
-            raw_summary = f"💡 Summary: {answer}\n\nSources:\n{formatted}"
+            raw_summary = f"💡 Summary: {str(answer)[:300]}\n\nSources:\n{formatted}"
         else:
-            raw_summary = f"Found {len(results)} live web search result(s) via {engine_used} for '{clean_q}':\n\n{formatted}"
+            raw_summary = f"Found {len(compact_results)} live web search result(s) via {engine_used} for '{clean_q}':\n\n{formatted}"
+        if len(raw_summary) > 1200:
+            raw_summary = raw_summary[:1197] + "..."
 
         message_content = sanitize_untrusted_evidence(raw_summary, source_label=f"search_web:{engine_used}")
 
@@ -1131,12 +1138,12 @@ async def search_web(
             "status": "success",
             "success": True,
             "query": clean_q,
-            "count": len(results),
-            "results": results,
-            "answer": answer,
+            "count": len(compact_results),
+            "results": compact_results,
+            "answer": str(answer)[:300] if answer else None,
             "engine": engine_used,
             "intent": intent,
-            "message": message_content
+            "message": message_content[:1200]
         }
 
     return {
@@ -1156,7 +1163,7 @@ async def search_web(
 # 6. WEBPAGE & ARTICLE READER (Live URL Inspection & Summarization)
 # ==============================================================================
 
-async def read_webpage(url: str, max_chars: int = 4000) -> Dict[str, Any]:
+async def read_webpage(url: str, max_chars: int = 2400) -> Dict[str, Any]:
     """
     Fetches and extracts clean readable text from any public webpage, blog, or article URL.
     Strips scripts, styles, navigation, and boilerplate HTML.

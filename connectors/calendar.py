@@ -207,9 +207,9 @@ class CalendarConnector(Connector):
                 ok_d, d_obj, _ = timeutil.resolve_date(t_date, tz=IST, allow_past=True)
                 d_obj = d_obj or timeutil.today(IST)
                 sched = await get_unified_schedule(user_or_chat_id, d_obj)
-                events = to_json_safe(sched.get("calendar_events", []))
-                rems = to_json_safe(sched.get("reminders", []))
-                comms = to_json_safe(sched.get("commitments", []))
+                events = to_json_safe(sched.get("calendar_events", []))[:10]
+                rems = to_json_safe(sched.get("reminders", []))[:10]
+                comms = to_json_safe(sched.get("commitments", []))[:8]
                 return ToolResult(
                     ok=True,
                     data={"date": d_obj.isoformat(), "calendar_events": events, "reminders": rems, "commitments": comms},

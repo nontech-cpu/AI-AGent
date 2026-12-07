@@ -44,9 +44,9 @@ def test_resource_profiles_and_env_overrides(monkeypatch):
     # Default is free_512mb
     free_p = get_resource_profile()
     assert free_p.name == "free_512mb"
-    assert free_p.memory_budget_mb == 450
-    assert free_p.db_pool_size == 5
-    assert free_p.db_max_overflow == 5
+    assert free_p.memory_budget_mb == 340
+    assert free_p.db_pool_size == 3
+    assert free_p.db_max_overflow == 2
     assert free_p.disable_local_embeddings is True
     assert free_p.max_workers == 1
     assert free_p.is_free_tier is True
@@ -101,8 +101,8 @@ def test_health_and_readiness_endpoints(monkeypatch):
     assert body["status"] == "healthy"
     assert body["database"]["status"] == "connected"
     assert body["resources"]["profile"] == "free_512mb"
-    assert body["resources"]["memory_budget_mb"] == 450
-    assert body["db_pool"]["configured_pool_size"] == 5
+    assert body["resources"]["memory_budget_mb"] == 340
+    assert body["db_pool"]["configured_pool_size"] == 3
     assert body["caches"]["total_caches"] >= 28
 
     ready = tc.get("/health/ready")

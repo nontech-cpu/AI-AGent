@@ -63,28 +63,32 @@ async def run_deep_research(topic: str, goal: Optional[str] = None) -> Dict[str,
     except Exception as exc:
         print("[DeepResearch.Decomposer] fallback to single query:", exc)
 
-    # Pass 2: Harvester Sub-Agent (Concurrent Web Search)
-    gathered_data = []
+    # Pass 2: Harvester Sub-Agent (Resource-adaptive Web Search concurrency)
+    from core.resource_profile import get_resource_profile
+    prof = get_resource_profile()
+    sem = asyncio.Semaphore(max(1, prof.max_workers))
+
     async def _fetch(q):
-        try:
-            res = await search_web(q, max_results=3, prefer_engine="tavily", search_depth="advanced")
-            return {"query": q, "results": res.get("results", []), "answer": res.get("answer")}
-        except Exception:
-            return {"query": q, "results": [], "answer": None}
+        async with sem:
+            try:
+                res = await search_web(q, max_results=3, prefer_engine="tavily", search_depth="advanced")
+                return {"query": q, "results": res.get("results", []), "answer": res.get("answer")}
+            except Exception:
+                return {"query": q, "results": [], "answer": None}
 
     search_tasks = [_fetch(q) for q in search_queries]
     harvested = await asyncio.gather(*search_tasks)
 
-    # Flatten harvested knowledge
+    # Flatten harvested knowledge within compact token budget
     evidence_blocks = []
     for item in harvested:
         evidence_blocks.append(f"### Search Angle: '{item['query']}'")
         if item.get("answer"):
-            evidence_blocks.append(f"**Synthesized Insight**: {item['answer']}")
-        for r in item["results"]:
-            evidence_blocks.append(f"- **{r.get('title')}**: {r.get('snippet')} (Source: {r.get('url')})")
+            evidence_blocks.append(f"**Synthesized Insight**: {str(item['answer'])[:350]}")
+        for r in item["results"][:3]:
+            evidence_blocks.append(f"- **{r.get('title')}**: {str(r.get('snippet') or '')[:220]} (Source: {r.get('url')})")
 
-    combined_evidence = "\n".join(evidence_blocks)
+    combined_evidence = "\n".join(evidence_blocks)[:2400]
 
     # Pass 3: Critic & Synthesizer Sub-Agent (Phase 2 LLM Adapter)
     final_dossier = ""

@@ -113,7 +113,7 @@ def test_512mb_local_ml_hard_guard(monkeypatch):
     monkeypatch.setattr(emb_svc, "_EMBED_MODEL", None)
     assert emb_svc.get_embedding_model() is None
     assert "fastembed" not in sys.modules
-    assert emb_svc._EMBED_CACHE.maxsize == 1000
+    assert emb_svc._EMBED_CACHE.maxsize <= 100
 
 
 @pytest.mark.asyncio

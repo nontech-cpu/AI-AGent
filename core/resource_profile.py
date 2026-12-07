@@ -14,6 +14,7 @@ always take precedence over profile defaults.
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import sys
@@ -43,14 +44,14 @@ class ResourceProfile:
 RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
     "free_512mb": ResourceProfile(
         name="free_512mb",
-        memory_budget_mb=450,
-        db_pool_size=5,
-        db_max_overflow=5,
+        memory_budget_mb=340,
+        db_pool_size=3,
+        db_max_overflow=2,
         db_pool_timeout=15,
         db_pool_recycle=180,
         disable_local_embeddings=True,
         max_workers=1,
-        cache_scale=1.0,
+        cache_scale=0.39,
         enable_local_reranker=False,
         is_free_tier=True,
     ),
@@ -125,12 +126,64 @@ def _bool_override(env_name: str, default: bool) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def detect_container_memory_mb() -> Optional[int]:
+    """
+    Detect container RAM limit (MB) via RENDER_MEMORY_MB or Linux cgroup v2/v1 files.
+    Returns None when running unrestricted or unreadable.
+    """
+    raw_render = os.getenv("RENDER_MEMORY_MB", "").strip()
+    if raw_render:
+        try:
+            mb = int(float(raw_render))
+            if 128 <= mb <= 262144:
+                return mb
+        except Exception:
+            pass
+
+    for cg_path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            if not os.path.exists(cg_path):
+                continue
+            with open(cg_path, "r", encoding="utf-8") as fh:
+                raw_val = fh.read().strip()
+            if not raw_val or raw_val.lower() == "max":
+                continue
+            bytes_val = int(raw_val)
+            # Filter sentinel unlimited cgroup values (>= 512 GB)
+            if 64 * 1024 * 1024 <= bytes_val < 512 * 1024 * 1024 * 1024:
+                return int(bytes_val // (1024 * 1024))
+        except Exception:
+            pass
+    return None
+
+
+def _auto_select_profile_name() -> str:
+    """Choose the matching ResourceProfile tier from detected container RAM."""
+    mem_mb = detect_container_memory_mb()
+    if mem_mb is None:
+        return DEFAULT_RESOURCE_PROFILE
+    if mem_mb <= 768:
+        return "free_512mb"
+    if mem_mb <= 2800:
+        return "starter_2gb"
+    if mem_mb <= 5600:
+        return "standard_4gb"
+    return "worker_pro"
+
+
 def get_resource_profile(profile_name: Optional[str] = None) -> ResourceProfile:
     """
-    Resolve active ResourceProfile with explicit env var overrides applied on top.
+    Resolve active ResourceProfile with hardware auto-detection & explicit env var overrides.
     Unknown profile names safely fall back to `free_512mb`.
     """
-    raw_name = (profile_name if profile_name is not None else os.getenv("RESOURCE_PROFILE", DEFAULT_RESOURCE_PROFILE)).strip().lower()
+    explicit_env = os.getenv("RESOURCE_PROFILE")
+    if profile_name is not None:
+        raw_name = profile_name.strip().lower()
+    elif explicit_env is not None and explicit_env.strip():
+        raw_name = explicit_env.strip().lower()
+    else:
+        raw_name = _auto_select_profile_name()
+
     if raw_name not in RESOURCE_PROFILES:
         if raw_name:
             logger.warning("Unknown RESOURCE_PROFILE '%s'; falling back safely to '%s'.", raw_name, DEFAULT_RESOURCE_PROFILE)
@@ -151,6 +204,32 @@ def get_resource_profile(profile_name: Optional[str] = None) -> ResourceProfile:
         enable_local_reranker=_bool_override("ENABLE_LOCAL_RERANKER", base.enable_local_reranker),
         is_free_tier=base.is_free_tier,
     )
+
+
+def release_memory() -> int:
+    """
+    Reclaim unreferenced Python objects and return freed glibc heap arenas to the OS
+    via malloc_trim(0) on Linux containers so RSS stays under 350 MB.
+    """
+    collected = 0
+    try:
+        collected = gc.collect()
+    except Exception:
+        pass
+    if sys.platform.startswith("linux"):
+        try:
+            import ctypes
+            libc = ctypes.CDLL("libc.so.6")
+            libc.malloc_trim(0)
+        except Exception:
+            pass
+    return collected
+
+
+def get_recommended_uvicorn_workers(profile: Optional[ResourceProfile] = None) -> int:
+    """Return hardware-adaptive worker count (1 on 512 MB, 2 on 2 GB, 4 on 4 GB+)."""
+    prof = profile or get_resource_profile()
+    return max(1, int(prof.max_workers))
 
 
 def get_process_memory_mb() -> Optional[float]:
@@ -254,4 +333,6 @@ def get_resource_snapshot() -> Dict[str, Any]:
     snap["rss_mb"] = rss_mb
     snap["memory_utilization_pct"] = utilization_pct
     snap["memory_pressure"] = pressure
+    snap["recommended_workers"] = get_recommended_uvicorn_workers(prof)
+    snap["detected_container_mb"] = detect_container_memory_mb()
     return snap

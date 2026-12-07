@@ -590,7 +590,8 @@ async def verify_and_ground_reply(
     recent_history: Optional[List[Dict[str, Any]]] = None,
     allow_llm: bool = True,
     user_lang: str = "english",
-    explicit_lang_lock: bool = False
+    explicit_lang_lock: bool = False,
+    tools_active: Optional[bool] = None,
 ) -> Tuple[bool, str, List[str]]:
     """
     Phase 5 Unified Verification & Grounding:
@@ -664,20 +665,70 @@ async def verify_and_ground_reply(
         or has_route_or_booking_words
         or any(w in low_d for w in ("km ", "minute"))
     )
-    has_clean_mutating_tool = bool(tool_results) and not any(
-        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
-    ) and any(
-        isinstance(tr, dict)
-        and str(tr.get("tool_name") or tr.get("action") or "").lower() not in READ_ONLY_TOOL_NAMES
-        and (tr.get("status") in ("success", "ok", "needs_confirmation", "conflict_detected", "quota_unavailable") or tr.get("ok") is True or tr.get("found") is True)
-        for tr in tool_results
-    )
+    # Zero-Waste Grounding Skip:
+    # 1) All read-only tools whose URLs/emails/numeric facts match tool_results
+    # 2) Low-risk internal mutations (create_reminder, save_note_or_fact, set_user_preference, etc.) with clean status
+    # 3) Pure document summarization / Q&A turns (Tools: none)
+    # Keep LLM verifier active ONLY for high-stakes external side effects (send_email, create_meeting w/ external attendees, delete_*, update_*) or errors.
+    _LOW_RISK_INTERNAL_MUTATIONS = {
+        "create_reminder", "add_reminder", "save_note_or_fact", "create_note",
+        "set_user_preference", "set_user_language", "set_user_timezone",
+        "log_expense", "manage_smart_list", "create_packing_list",
+        "save_contact", "learn_user_correction",
+        "connect_integration", "disconnect_integration", "manage_invites",
+    }
+    _HIGH_STAKES_EXTERNAL_TOOLS = {
+        "send_email", "delete_reminder", "delete_meeting", "delete_note_or_fact",
+        "delete_notion_page", "update_reminder", "update_github_file",
+        "update_notion_page", "reschedule_calendar_event", "request_master_privacy_wipe",
+        "upload_to_drive", "send_targeted_mention_message", "create_notion_page",
+        "find_nearby_places",
+    }
     _executed_names = [
         str(tr.get("tool_name") or tr.get("action") or "").lower()
         for tr in (tool_results or []) if isinstance(tr, dict)
     ]
-    _has_read_in_batch = any(n in READ_ONLY_TOOL_NAMES for n in _executed_names)
-    if not has_risky_surface and has_clean_mutating_tool and not _has_read_in_batch and len(clean_reply_stripped.split()) <= 75:
+    has_external_meeting = any(
+        isinstance(tr, dict)
+        and str(tr.get("tool_name") or tr.get("action") or "").lower() == "create_meeting"
+        and bool(tr.get("attendees"))
+        for tr in (tool_results or [])
+    )
+    _all_tools_ok = bool(_executed_names) and not any(
+        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
+    )
+    _only_safe_or_low_risk = (
+        _all_tools_ok
+        and not has_external_meeting
+        and all(
+            ((n in READ_ONLY_TOOL_NAMES or n in _LOW_RISK_INTERNAL_MUTATIONS) and n not in _HIGH_STAKES_EXTERNAL_TOOLS)
+            for n in _executed_names if n
+        )
+    )
+    _unexecuted_write_claims = (
+        "all set", "is set", "reminder set", "has been set", "has been scheduled",
+        "has been created", "has been deleted", "has been updated", "has been sent",
+        "successfully created", "successfully scheduled", "successfully sent", "successfully deleted",
+        "kar diya", "bhej diya", "set kar diya", "delete kar diya", "save kar diya", "wiped", "erased",
+    )
+    _has_mutating_success = bool(_executed_names) and _all_tools_ok and any(
+        n not in READ_ONLY_TOOL_NAMES for n in _executed_names
+    )
+    _claims_unexecuted_write = (not _has_mutating_success) and any(tok in low_d for tok in _unexecuted_write_claims)
+
+    # Pure Document Summarization / Q&A (Tools: none): skip LLM verifier unless risky/hallucinated claims appear
+    _is_pure_doc_qa = (
+        not tool_results
+        and ("--- Extracted Document Content" in (user_query or "") or "[Attachment Available:" in (user_query or "") or tools_active is False)
+    )
+    if (
+        _is_pure_doc_qa
+        and not has_hinglish_leak
+        and not has_route_or_booking_words
+        and not _claims_unexecuted_write
+        and "(Source:" not in clean_reply_stripped
+        and not EMAIL_PATTERN.search(clean_reply_stripped)
+    ):
         try:
             from core.token_budget import get_active_token_tracker
             trk = get_active_token_tracker()
@@ -687,33 +738,10 @@ async def verify_and_ground_reply(
             pass
         return True, sanitize_regional_scripts(draft_reply), list(violations_det)
 
-    # B) Deterministic Structured Read / URL Grounding Verification (skips redundant LLM audit cleanly)
-    _STRUCTURED_READ_SKIP_TOOLS = {
-        "get_weather", "convert_currency", "get_market_price", "calculate",
-        "connect_integration", "disconnect_integration", "manage_invites",
-        "check_integrations_status", "list_reminders", "get_schedule",
-        "get_measurements", "get_memory_health_radar", "get_travel_status",
-        "get_expense_summary", "list_payment_requests", "get_meet_link",
-        "check_availability", "list_github_repos", "list_notion_pages",
-        "list_contacts", "get_contact", "get_commitments",
-    }
-    _all_tools_ok = bool(_executed_names) and not any(
-        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
-    )
-    _only_safe_structured = _all_tools_ok and all(
-        (n in _STRUCTURED_READ_SKIP_TOOLS or n not in READ_ONLY_TOOL_NAMES)
-        for n in _executed_names if n
-    )
-    _unexecuted_write_claims = (
-        "all set", "is set", "reminder set", "has been set", "has been scheduled",
-        "has been created", "has been deleted", "has been updated", "has been sent",
-        "successfully created", "successfully scheduled", "successfully sent", "successfully deleted",
-        "kar diya", "bhej diya", "set kar diya", "delete kar diya", "save kar diya", "wiped", "erased",
-    )
-    _claims_unexecuted_write = (not has_clean_mutating_tool) and any(tok in low_d for tok in _unexecuted_write_claims)
-    _max_structured_words = 120 if len(_executed_names) <= 1 else 220
+    # Structured Read-Only OR Low-Risk Internal Mutation Deterministic Skip (zero wasted verifier LLM call)
+    _max_structured_words = 450 if any(n in {"search_web", "web_search", "read_webpage", "fetch_url", "deep_research", "get_notion_page_content", "search_user_emails"} for n in _executed_names) else (120 if len(_executed_names) <= 1 else 220)
     if (
-        _only_safe_structured
+        _only_safe_or_low_risk
         and not has_hinglish_leak
         and not has_route_or_booking_words
         and not _claims_unexecuted_write
@@ -723,13 +751,10 @@ async def verify_and_ground_reply(
         tr_blob = safe_json_dumps(tool_results, ensure_ascii=False)
         tr_blob_low = tr_blob.lower()
         q_low_blob = (user_query or "").lower()
-        # Every URL & email in draft must literally appear in tool_results
         draft_urls = [u.rstrip(".,;:!?)") for u in re.findall(r"https?://[^\s)\]>\"']+", clean_reply_stripped)]
         draft_emails = EMAIL_PATTERN.findall(clean_reply_stripped)
         urls_ok = all(u in tr_blob for u in draft_urls)
         emails_ok = all(em.lower() in tr_blob_low for em in draft_emails)
-        # For strict numeric tools (weather, currency, market price, calculate, measurements),
-        # every multi-digit/decimal number in draft must appear verbatim in tool_results or user_query
         _NUMERIC_STRICT_TOOLS = {"get_weather", "convert_currency", "get_market_price", "calculate", "get_measurements"}
         nums_ok = True
         if any(n in _NUMERIC_STRICT_TOOLS for n in _executed_names):

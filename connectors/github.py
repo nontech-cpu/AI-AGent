@@ -166,7 +166,7 @@ class GitHubConnector(Connector):
                     error={"type": ErrorType.EMPTY_RESULT.value, "message": "No repositories found.", "retryable": False}
                 )
 
-            names = [r["name"] for r in repos_data if isinstance(r, dict)]
+            names = [r["name"] for r in repos_data if isinstance(r, dict)][:15]
             urls = [r.get("html_url", "") for r in repos_data if isinstance(r, dict) and r.get("html_url")]
             return ToolResult(
                 ok=True,
@@ -215,7 +215,7 @@ class GitHubConnector(Connector):
                     "title": iss.get("title"),
                     "url": iss.get("html_url")
                 }
-                for iss in issues_data if isinstance(iss, dict)
+                for iss in issues_data[:10] if isinstance(iss, dict)
             ]
             ids = [str(iss.get("number")) for iss in issue_list if iss.get("number")]
             urls = [iss.get("url") for iss in issue_list if iss.get("url")]
@@ -263,6 +263,8 @@ class GitHubConnector(Connector):
                     }
                 )
             file_data["status"] = "success"
+            if isinstance(file_data.get("content"), str) and len(file_data["content"]) > 1800:
+                file_data["content"] = file_data["content"][:1800] + "\n...[truncated]"
             return ToolResult(
                 ok=True,
                 data=file_data,

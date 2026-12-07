@@ -124,7 +124,7 @@ class NotionConnector(Connector):
             if not api_key:
                 api_key = os.getenv("NOTION_API_KEY")
 
-            pages = await integrations.list_notion_pages(token=api_key, query=query)
+            pages = (await integrations.list_notion_pages(token=api_key, query=query))[:10]
             formatted_lines = []
             for p in pages:
                 formatted_lines.append(f"• **{p['title']}** - {p['url']}")

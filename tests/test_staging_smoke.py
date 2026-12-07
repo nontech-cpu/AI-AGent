@@ -49,7 +49,7 @@ def test_staging_smoke_health_readiness_and_no_secret_leak(monkeypatch):
     data = r_health.json()
     assert data["resources"]["profile"] == "free_512mb"
     assert data["embeddings"]["local_disabled"] is True
-    assert data["db_pool"]["configured_pool_size"] == 5
+    assert data["db_pool"]["configured_pool_size"] == 3
     assert data["caches"]["total_caches"] >= 30
     assert "fastembed" not in sys.modules
 

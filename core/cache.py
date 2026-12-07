@@ -16,12 +16,26 @@ _REGISTRY_LOCK = threading.Lock()
 class BoundedTTLCache:
     """Thread-safe bounded LRU cache with optional per-entry TTL and observability metrics."""
 
-    def __init__(self, name: str, maxsize: int = 256, ttl: Optional[float] = None):
+    def __init__(self, name: str, maxsize: int = 256, ttl: Optional[float] = None, adaptive: bool = True):
         if maxsize <= 0:
             raise ValueError("maxsize must be positive")
         self.name = str(name)
-        self.maxsize = int(maxsize)
-        self.ttl = float(ttl) if ttl is not None and ttl > 0 else None
+        eff_maxsize = int(maxsize)
+        eff_ttl = float(ttl) if ttl is not None and ttl > 0 else None
+        if adaptive and eff_maxsize > 64:
+            try:
+                from core.resource_profile import get_resource_profile
+                prof = get_resource_profile()
+                if prof.is_free_tier or prof.cache_scale < 1.0:
+                    eff_maxsize = min(eff_maxsize, 100)
+                    if eff_ttl is not None and eff_ttl > 300.0:
+                        eff_ttl = 300.0
+                elif prof.cache_scale > 1.0:
+                    eff_maxsize = min(4096, max(eff_maxsize, int(round(eff_maxsize * prof.cache_scale))))
+            except Exception:
+                eff_maxsize = min(eff_maxsize, 100)
+        self.maxsize = eff_maxsize
+        self.ttl = eff_ttl
         self._data: OrderedDict[Any, Tuple[Optional[float], Any]] = OrderedDict()
         self._lock = threading.RLock()
         self.hits = 0

@@ -725,7 +725,7 @@ async def _execute_user_action(chat_id: int, text_content: str, history: List[Di
     if history:
         for turn in history[-6:]:
             if isinstance(turn, dict) and turn.get("role") and turn.get("content"):
-                messages.append({"role": turn["role"], "content": turn["content"][:2000]})
+                messages.append({"role": turn["role"], "content": str(turn["content"])[:400]})
 
     messages.append({"role": "user", "content": clean})
 
@@ -955,6 +955,12 @@ async def upload_document(
             text_content = content.decode("utf-8", errors="ignore")
         except Exception:
             text_content = ""
+    del content
+    try:
+        from core.resource_profile import release_memory
+        release_memory()
+    except Exception:
+        pass
 
     if not text_content:
         raise HTTPException(status_code=400, detail="Could not extract readable text from this document")

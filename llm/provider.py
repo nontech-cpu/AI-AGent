@@ -913,7 +913,7 @@ class AnthropicProvider(BaseLLMProvider):
         if system_blocks:
             payload["system"] = system_blocks
 
-        # Transform tools to Anthropic format
+        # Transform tools to Anthropic format (pin cache_control on last tool for prompt caching)
         if tools:
             anthropic_tools = []
             for t in tools:
@@ -923,6 +923,8 @@ class AnthropicProvider(BaseLLMProvider):
                     "description": fn.get("description", ""),
                     "input_schema": fn.get("parameters", {"type": "object", "properties": {}})
                 })
+            if anthropic_tools:
+                anthropic_tools[-1]["cache_control"] = {"type": "ephemeral"}
             payload["tools"] = anthropic_tools
 
         headers = {

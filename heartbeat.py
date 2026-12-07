@@ -14,12 +14,13 @@ import httpx
 from timing import IST
 import core.timeutil as timeutil
 import db
+from core.cache import BoundedTTLCache
 from utilities import get_weather
 
 logger = logging.getLogger("peculiar_heartbeat")
 
-# In-memory tracking of dispatched alerts to avoid repeats within the same day
-_EVENING_WRAPUP_SENT = set()
+# Bounded in-memory tracking of dispatched alerts (512 MB safe)
+_EVENING_WRAPUP_SENT = BoundedTTLCache("heartbeat.evening_wrapup", maxsize=100, ttl=86400)
 
 def _configured_fallback_chat_ids() -> list:
     raw = os.getenv("HEARTBEAT_FALLBACK_CHAT_IDS", "").strip()
@@ -288,10 +289,10 @@ async def roll_daily_recurring_reminders(now_ist: datetime):
     await asyncio.to_thread(_do_roll_sync)
 
 
-_SUB_WATCHDOG_SENT = set()
-_BDAY_WATCHDOG_SENT = set()
-_FOLLOWUP_SENT = set()
-_WARMTH_SENT = set()
+_SUB_WATCHDOG_SENT = BoundedTTLCache("heartbeat.sub_watchdog", maxsize=100, ttl=86400)
+_BDAY_WATCHDOG_SENT = BoundedTTLCache("heartbeat.bday_watchdog", maxsize=100, ttl=86400)
+_FOLLOWUP_SENT = BoundedTTLCache("heartbeat.followup", maxsize=100, ttl=86400)
+_WARMTH_SENT = BoundedTTLCache("heartbeat.warmth", maxsize=100, ttl=604800)
 
 async def check_subscription_watchdog_daily(now_ist: datetime):
     """Daily check for free-trials and subscriptions expiring in the next 3 days."""
@@ -302,7 +303,7 @@ async def check_subscription_watchdog_daily(now_ist: datetime):
             key = f"{today_str}_{cid}_sub"
             if key in _SUB_WATCHDOG_SENT:
                 continue
-            _SUB_WATCHDOG_SENT.add(key)
+            _SUB_WATCHDOG_SENT[key] = True
             try:
                 expiring = await asyncio.to_thread(check_expiring_subscriptions, cid, 3)
                 if expiring:
@@ -331,7 +332,7 @@ async def check_birthday_watchdog_daily(now_ist: datetime):
             key = f"{today_str}_{cid}_bday"
             if key in _BDAY_WATCHDOG_SENT:
                 continue
-            _BDAY_WATCHDOG_SENT.add(key)
+            _BDAY_WATCHDOG_SENT[key] = True
             try:
                 bdays = await asyncio.to_thread(get_upcoming_birthdays, cid, 2)
                 if bdays:
@@ -354,7 +355,7 @@ async def check_pending_followups_daily(now_ist: datetime):
             key = f"{today_str}_{cid}_followup"
             if key in _FOLLOWUP_SENT:
                 continue
-            _FOLLOWUP_SENT.add(key)
+            _FOLLOWUP_SENT[key] = True
             try:
                 due = await asyncio.to_thread(get_due_followups, cid)
                 if due:
@@ -376,7 +377,7 @@ async def check_relationship_warmth_weekly(now_ist: datetime):
             key = f"{week_str}_{cid}_warmth"
             if key in _WARMTH_SENT:
                 continue
-            _WARMTH_SENT.add(key)
+            _WARMTH_SENT[key] = True
             try:
                 dormant = await asyncio.to_thread(get_dormant_relationships, cid, 30)
                 if dormant:
