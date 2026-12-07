@@ -12,7 +12,11 @@ import logging
 from urllib.parse import quote_plus
 from typing import Dict, Any, List, Tuple, Optional
 
-from connectors.guardrails import is_cancellation_or_decline, is_inquiry_or_read_query
+from connectors.guardrails import (
+    extract_user_intent_text,
+    is_cancellation_or_decline,
+    is_inquiry_or_read_query,
+)
 from core.json_safe import safe_json_dumps
 
 logger = logging.getLogger("peculiar_verifier")
@@ -134,7 +138,7 @@ def _resolve_effective_user_lang(
         return clean_lang
     try:
         from lang import detect_text_language
-        det = (detect_text_language(user_query or "") or "").strip().lower()
+        det = (detect_text_language(extract_user_intent_text(user_query) or "") or "").strip().lower()
         if "hindi" in det and "hinglish" not in det:
             return "hindi"
         if det == "hinglish":
@@ -253,6 +257,16 @@ async def rewrite_reply_with_grounding(
     except Exception as exc:
         logger.warning(f"Grounded rewrite pass error: {exc}")
         return None
+
+
+_ROUTE_QUERY_RE = re.compile(
+    r"\b(?:route|rasta|directions?|kaise\s+jaye|best\s+route)\b",
+    re.IGNORECASE,
+)
+_UNGROUNDED_TRANSIT_RE = re.compile(
+    r"\b(?:\d+(?:\s*-\s*\d+)?\s*(?:min|mins|minute|minutes)|hote\s+hue|circle\s+se|road\s+se|time:)",
+    re.IGNORECASE,
+)
 
 
 def deterministic_verify(
@@ -399,7 +413,8 @@ def deterministic_verify(
                     violations.append(f"Fabricated GitHub repository: {item}")
 
     # 4. Fabricated Malls & Unverified Business Entities Check
-    low_query = (user_query or "").lower()
+    intent_query = extract_user_intent_text(user_query)
+    low_query = intent_query.lower()
     low_rep = draft_reply.lower()
     if any(w in low_query for w in ('mall', 'malls', 'shopping complex')):
         fake_mall_tokens = ['mohan mall', 'madhav mall', 'madhav shopping', 'ratan mall', 'jodhpur city mall', 'gurgaon mall (jodhpur)']
@@ -419,16 +434,16 @@ def deterministic_verify(
 
     # 5. Route & Travel Time Grounding without Navigation Tool
     has_nav_tool = any(isinstance(tr, dict) and tr.get("tool_name") in ("google_maps", "get_directions", "navigation") for tr in tool_results)
-    if not has_nav_tool and any(w in low_query for w in ('route', 'rasta', 'directions', 'kaise jaye', 'best route')):
+    if not has_nav_tool and _ROUTE_QUERY_RE.search(intent_query):
         # Check fabricated highway for local transit
         if any(w in low_query for w in ('sardarpura', 'sardapura', 'ratanada', 'shastri nagar', 'paota')) and any(bad in low_rep for bad in ('nh-48', '35-40 km', '40 km', '45-50 min', '50 min', 'bypass')):
             violations.append('Fabricated highway & inflated distance for local city transit')
-            maps_link = _build_google_maps_directions_url(user_query)
+            maps_link = _build_google_maps_directions_url(intent_query)
             revised = get_i18n_string("local_transit_fallback", lang=eff_lang, maps_link=maps_link)
             return False, revised, violations
 
         # Check ungrounded route or travel time prediction
-        if any(w in low_rep for w in ('minute', 'min', 'hote hue', 'circle se', 'road se', 'time:')) and not any(isinstance(tr, dict) and "route" in tr for tr in tool_results):
+        if _UNGROUNDED_TRANSIT_RE.search(draft_reply) and not any(isinstance(tr, dict) and "route" in tr for tr in tool_results):
             violations.append("Ungrounded route or travel time claimed without verified maps tool")
             revised = get_i18n_string("route_gps_unavailable", lang=eff_lang)
             return False, revised, violations
@@ -831,7 +846,7 @@ async def verify_and_ground_reply(
     # Check 2B: Route / Travel Time Claimed Without Verified Navigation or Grounded Web Tool
     if audit.get("claims_route_or_travel_time") and not _has_verified_route_or_web_evidence(tool_results, audit=audit):
         violations.append("Ungrounded route or travel time claimed without verified maps tool")
-        maps_url = _build_google_maps_directions_url(user_query)
+        maps_url = _build_google_maps_directions_url(extract_user_intent_text(user_query))
         rewritten = await rewrite_reply_with_grounding(
             draft_reply,
             (

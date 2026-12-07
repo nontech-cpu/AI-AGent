@@ -6739,7 +6739,9 @@ def detect_multitask_profile(user_text: str, context_text: Optional[str] = None)
     Detect if the user query asks for 2+ independent domains/tasks in one turn
     and compute exact domain tool union so multitasking stays token-efficient & lossless.
     """
-    low = (user_text or "").strip().lower()
+    from connectors.guardrails import extract_user_intent_text
+
+    low = extract_user_intent_text(user_text).strip().lower()
     words = set(re.findall(r"[a-z0-9]+", low))
     matched_buckets: List[str] = []
     bucket_tools: set = set()
@@ -6778,7 +6780,10 @@ def narrow_tools_for_turn(
     """
     if not tools:
         return tools
-    low = (user_text or "").strip().lower()
+    from connectors.guardrails import extract_user_intent_text
+
+    intent_text = extract_user_intent_text(user_text)
+    low = intent_text.strip().lower()
     ctx = (context_text or "").strip().lower()
     words = set(re.findall(r"[a-z0-9]+", f"{low} {ctx}".strip()))
     if not words:
@@ -6944,7 +6949,9 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
       (e.g. 'document' in meeting subject no longer pulls Drive/PDF schemas).
     """
     core_tools = [t for t in TOOL_DEFINITIONS if t["function"]["name"] in CORE_TOOL_NAMES]
-    low = (user_text or "").strip()
+    from connectors.guardrails import extract_user_intent_text
+
+    low = extract_user_intent_text(user_text).strip()
     ctx_clean = (context_text or "").strip()
     combined = f"{low} (Context: {ctx_clean[:200]})".strip() if ctx_clean else low
 

@@ -29,6 +29,7 @@ from memory.retrieval import assemble_memory_context
 from memory.extractor import extract_and_persist_turn, schedule_extraction_task
 from agent.verifier import verify_and_ground_reply
 from connectors.guardrails import (
+    extract_user_intent_text,
     sanitize_untrusted_content,
     check_fake_success_guard,
     check_repeat_guard,
@@ -822,7 +823,7 @@ async def _run_agent_turn_impl(
         user_pref_lang = raw_pref_lang
     else:
         from lang import detect_text_language
-        det_turn = (detect_text_language(user_text or "") or "").strip().lower()
+        det_turn = (detect_text_language(extract_user_intent_text(user_text) or "") or "").strip().lower()
         if "hindi" in det_turn and "hinglish" not in det_turn:
             user_pref_lang = "hindi"
         elif det_turn == "hinglish":
@@ -1937,7 +1938,18 @@ async def _run_agent_turn_impl(
 
     if not final_reply:
         from core.i18n import pick_lang_text
-        u_clean_lower = (user_text or "").strip().lower()
+        u_intent = extract_user_intent_text(user_text)
+        u_clean_lower = u_intent.strip().lower()
+        u_clean_words = re.findall(r"[a-z0-9]+", u_clean_lower)
+        is_short_greeting_fallback = (
+            len(u_clean_words) <= 5
+            and "--- Extracted Document Content" not in (user_text or "")
+            and "[Attachment Available:" not in (user_text or "")
+            and bool(re.search(
+                r"\b(?:aur\s+bhy|aur\s+bhai|aur\s+btao|kya\s+haal|kaise\s+ho|kaisa\s+hai|sup|hi|hello|hey|hlo|good\s+morning|gm)\b",
+                u_clean_lower,
+            ))
+        )
         if tool_results_list:
             valid_msgs = [
                 tr.get("message") for tr in tool_results_list
@@ -1956,7 +1968,7 @@ async def _run_agent_turn_impl(
             else:
                 last_res = tool_results_list[-1]
                 final_reply = last_res.get("message") or default_fb_msg
-        elif _is_pure_ack_turn or any(w in u_clean_lower for w in ("aur bhy", "aur bhai", "aur btao", "kya haal", "kaise ho", "kaisa hai", "sup", "hi", "hello", "hey", "hlo", "good morning", "gm")):
+        elif _is_pure_ack_turn or is_short_greeting_fallback:
             if u_clean_lower in ("ok", "okay", "k", "kk", "done", "got it", "hmm", "hmmm", "haan", "theek h", "theek hai", "thik hai", "sahi h", "badhiya"):
                 final_reply = pick_lang_text(
                     user_pref_lang,

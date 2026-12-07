@@ -60,12 +60,40 @@ def safe_error_reply(error_type: str, connector_name: str = "Service", instructi
         lang=user_lang
     )
 
+_DOC_WRAPPER_RE = re.compile(
+    r"---\s*Extracted Document Content.*?---\s*End Document Content\s*---",
+    re.DOTALL | re.IGNORECASE,
+)
+_USER_INSTR_MARKER = "User instruction:"
+
+
+def extract_user_intent_text(user_text: str) -> str:
+    """
+    Extract only the user's explicit instruction/query from attachment wrappers so
+    extracted PDF/document body text never hijacks keyword routing, language detection,
+    greeting fallback, or deterministic verifier guards.
+    """
+    raw = (user_text or "").strip()
+    if not raw:
+        return ""
+    if ("--- Extracted Document Content" in raw or "[Attachment Available:" in raw) and _USER_INSTR_MARKER in raw:
+        idx = raw.rfind(_USER_INSTR_MARKER)
+        instr = raw[idx + len(_USER_INSTR_MARKER):].strip()
+        if instr:
+            return instr
+    if "--- Extracted Document Content" in raw:
+        stripped = _DOC_WRAPPER_RE.sub(" ", raw)
+        stripped = re.sub(r"\[Attachment Available:[^\]]*\]", " ", stripped).strip()
+        return stripped
+    return raw
+
+
 def is_cancellation_or_decline(user_query: str = "", reply_text: str = "") -> bool:
     """
     Unified check for whether the user query declined/cancelled an action,
     or the assistant reply is acknowledging cancellation/dismissal.
     """
-    uq_low = (user_query or "").lower()
+    uq_low = extract_user_intent_text(user_query).lower()
     rep_low = (reply_text or "").lower()
     user_declined = any(w in uq_low for w in (
         "rhne de", "rehne de", "cancel", "no", "chhod do", "nahi chahiye",
@@ -83,9 +111,10 @@ def is_inquiry_or_read_query(user_query: str) -> bool:
     Identifies whether the user is asking an informational query, looking up schedule/reminders,
     or reading data (without requiring a strict question mark, supporting mobile typing & Hinglish).
     """
-    if not user_query:
+    intent_text = extract_user_intent_text(user_query)
+    if not intent_text:
         return False
-    uq = user_query.strip().lower()
+    uq = intent_text.strip().lower()
     if "?" in uq:
         return True
     # Imperative write/delete commands (e.g. 'delete reminder', 'reminder laga do') are NOT read inquiries
