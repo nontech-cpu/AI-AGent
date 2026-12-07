@@ -10,6 +10,7 @@ from typing import Optional, List, Dict, Any, Union
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from core.json_safe import safe_json_dumps
+from core.cache import BoundedTTLCache
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,23 @@ if not raw_db_url:
 if raw_db_url.startswith("postgres://"):
     raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
 
+def _int_env(name: str, default: int, min_val: int = 1, max_val: int = 50) -> int:
+    try:
+        v = int(os.getenv(name, str(default)).strip())
+        return max(min_val, min(max_val, v))
+    except Exception:
+        return default
+
+
+from core.resource_profile import get_resource_profile as _get_resource_profile
+_RESOURCE_PROFILE = _get_resource_profile()
+
+DB_POOL_SIZE = _int_env("DB_POOL_SIZE", _RESOURCE_PROFILE.db_pool_size, min_val=1, max_val=50)
+DB_MAX_OVERFLOW = _int_env("DB_MAX_OVERFLOW", _RESOURCE_PROFILE.db_max_overflow, min_val=0, max_val=50)
+DB_POOL_TIMEOUT = _int_env("DB_POOL_TIMEOUT", _RESOURCE_PROFILE.db_pool_timeout, min_val=3, max_val=120)
+DB_POOL_RECYCLE = _int_env("DB_POOL_RECYCLE", _RESOURCE_PROFILE.db_pool_recycle, min_val=30, max_val=3600)
+DB_POOL_PRE_PING = os.getenv("DB_POOL_PRE_PING", "true").strip().lower() in ("1", "true", "yes", "on")
+
 if raw_db_url.startswith("sqlite"):
     from sqlalchemy.pool import StaticPool
     engine = create_engine(
@@ -49,12 +67,34 @@ if raw_db_url.startswith("sqlite"):
 else:
     engine = create_engine(
         raw_db_url,
-        pool_size=15,
-        max_overflow=25,
-        pool_timeout=20,
-        pool_recycle=90,
-        pool_pre_ping=False
+        pool_size=DB_POOL_SIZE,
+        max_overflow=DB_MAX_OVERFLOW,
+        pool_timeout=DB_POOL_TIMEOUT,
+        pool_recycle=DB_POOL_RECYCLE,
+        pool_pre_ping=DB_POOL_PRE_PING,
     )
+
+
+def get_db_pool_metrics() -> Dict[str, Any]:
+    """Return current SQLAlchemy pool telemetry without exposing DB credentials."""
+    pool = engine.pool
+    metrics: Dict[str, Any] = {
+        "resource_profile": _RESOURCE_PROFILE.name,
+        "dialect": engine.dialect.name,
+        "configured_pool_size": DB_POOL_SIZE,
+        "configured_max_overflow": DB_MAX_OVERFLOW,
+        "pool_timeout_s": DB_POOL_TIMEOUT,
+        "pool_recycle_s": DB_POOL_RECYCLE,
+        "pool_pre_ping": DB_POOL_PRE_PING,
+    }
+    for attr in ("size", "checkedin", "checkedout", "overflow"):
+        fn = getattr(pool, attr, None)
+        if callable(fn):
+            try:
+                metrics[attr] = fn()
+            except Exception:
+                pass
+    return metrics
 
 
 def give_consent(chat_id):
@@ -83,7 +123,7 @@ def give_consent(chat_id):
         pass
 
 
-_CONSENTED_CHAT_IDS_CACHE: set = {1758056012, 1234828592}
+_CONSENTED_CHAT_IDS_CACHE: set = set()
 
 
 def has_consent(chat_id):
@@ -167,7 +207,7 @@ def normalize_language_code(lang: Optional[str]) -> str:
     return c
 
 
-_USER_LANG_CACHE: dict = {}
+_USER_LANG_CACHE = BoundedTTLCache("db.user_lang", maxsize=512, ttl=600)
 
 def get_user_language(chat_id):
     chat_id = canonical_chat_id(chat_id)
@@ -191,7 +231,7 @@ def get_user_language(chat_id):
     return None
 
 
-_USER_PREF_CACHE: dict = {}
+_USER_PREF_CACHE = BoundedTTLCache("db.user_pref", maxsize=512, ttl=600)
 
 
 def set_user_language(chat_id, lang: str):
@@ -575,15 +615,16 @@ def wipe_all_user_memories(chat_id: int):
     except Exception:
         pass
 
-    try:
-        import sqlite3
-        v_db = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
-        if os.path.exists(v_db):
-            with sqlite3.connect(v_db) as v_conn:
-                v_conn.execute("DELETE FROM web_verifications WHERE telegram_chat_id = ?", (str(chat_id),))
-                v_conn.commit()
-    except Exception:
-        pass
+    if engine.dialect.name != "postgresql":
+        try:
+            import sqlite3
+            v_db = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+            if os.path.exists(v_db):
+                with sqlite3.connect(v_db) as v_conn:
+                    v_conn.execute("DELETE FROM web_verifications WHERE telegram_chat_id = ?", (str(chat_id),))
+                    v_conn.commit()
+        except Exception:
+            pass
 
     bump_user_sync_version(chat_id, source="privacy_wipe")
     try:
@@ -820,6 +861,7 @@ def _init_reminders_scheduler_columns():
         with engine.begin() as conn:
             if is_pg:
                 conn.execute(text("""
+                    ALTER TABLE reminders ADD COLUMN IF NOT EXISTS sent BOOLEAN DEFAULT false;
                     ALTER TABLE reminders ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ;
                     ALTER TABLE reminders ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
                     ALTER TABLE reminders ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(64);
@@ -1162,10 +1204,6 @@ def get_identity_links() -> dict:
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     )
                 """))
-                conn.execute(text("""
-                    INSERT OR IGNORE INTO identity_links (source_chat_id, canonical_chat_id, label)
-                    VALUES (1234828592, 1758056012, 'Neerav secondary account')
-                """))
         with engine.connect() as conn:
             rows = conn.execute(text("SELECT source_chat_id, canonical_chat_id FROM identity_links")).fetchall()
             for r in rows:
@@ -1336,7 +1374,7 @@ def ensure_user(chat_id):
             pass
 
 
-_IN_MEMORY_STATE_CACHE: dict = {}
+_IN_MEMORY_STATE_CACHE = BoundedTTLCache("db.in_memory_state", maxsize=512, ttl=1800)
 
 
 def get_state(chat_id):
@@ -1983,7 +2021,7 @@ def find_or_create_smart_list(chat_id, name, category="general"):
 
 # ---------- Phase 2: Behavioral Rules ----------
 
-_USER_RULES_CACHE: dict = {}
+_USER_RULES_CACHE = BoundedTTLCache("db.user_rules", maxsize=512, ttl=300)
 
 def get_user_rules(chat_id):
     chat_id = canonical_chat_id(chat_id)
@@ -2232,7 +2270,7 @@ def get_user_timezone(chat_id: int) -> Optional[str]:
     return None
 
 
-_CHAT_HISTORY_CACHE: dict = {}
+_CHAT_HISTORY_CACHE = BoundedTTLCache("db.chat_history", maxsize=512, ttl=300)
 _chat_logs_channel_checked = False
 
 
@@ -2255,7 +2293,7 @@ def _ensure_chat_logs_channel_column():
         pass
 
 
-_OPTIMISTIC_CHAT_BUFFER = {}
+_OPTIMISTIC_CHAT_BUFFER = BoundedTTLCache("db.optimistic_chat", maxsize=512, ttl=120)
 
 
 def _chat_buffer_key(chat_id: int, channel: Optional[str]) -> tuple:
@@ -2961,13 +2999,14 @@ def check_device_authorization(user_id: int, device_id: str, max_days: int = 365
     }
 
 
-_WEB_VERIFICATIONS_TABLE_READY = False
+_WEB_VERIF_SYNCED_ENGINE_ID = None
 
 
 def _init_web_verifications_tables():
     """Ensure persistent web_verifications and web_email_link_sources tables exist in main DB (PostgreSQL/SQLite)."""
-    global _WEB_VERIFICATIONS_TABLE_READY
-    if _WEB_VERIFICATIONS_TABLE_READY:
+    global _WEB_VERIF_SYNCED_ENGINE_ID
+    cur_eng_id = id(engine)
+    if _WEB_VERIF_SYNCED_ENGINE_ID == cur_eng_id:
         return
     try:
         is_pg = engine.dialect.name == "postgresql"
@@ -3017,7 +3056,7 @@ def _init_web_verifications_tables():
                         PRIMARY KEY (email, telegram_chat_id)
                     )
                 """))
-        _WEB_VERIFICATIONS_TABLE_READY = True
+        _WEB_VERIF_SYNCED_ENGINE_ID = cur_eng_id
     except Exception as exc:
         print("init_web_verifications_tables error:", repr(exc))
 
@@ -3126,7 +3165,7 @@ def get_chat_id_by_phone(phone_number: Optional[str]) -> Optional[int]:
     return None
 
 
-_SESSION_VERSION_CACHE: Dict[int, tuple] = {}
+_SESSION_VERSION_CACHE = BoundedTTLCache("db.session_version", maxsize=512, ttl=60)
 
 
 def get_user_session_version(chat_id: int) -> int:
@@ -3180,7 +3219,9 @@ def bump_user_session_version(chat_id: int) -> int:
 
 
 def revoke_web_verifications_for_chat(chat_id: int) -> None:
-    """Also invalidate local SQLite mirror verifications during logout."""
+    """Also invalidate local SQLite mirror verifications during non-Postgres local tests."""
+    if engine.dialect.name == "postgresql":
+        return
     try:
         import os, sqlite3
         db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
@@ -4013,7 +4054,7 @@ def _init_user_corrections_table():
         print("init_user_corrections_table error:", repr(exc))
 
 
-_USER_CORRECTIONS_CACHE: dict = {}
+_USER_CORRECTIONS_CACHE = BoundedTTLCache("db.user_corrections", maxsize=512, ttl=300)
 
 
 def save_user_correction(chat_id: int, wrong_concept: str, correction_rule: str = "", category: str = "general", correct_rule: str = None) -> bool:
@@ -4179,15 +4220,19 @@ def get_all_active_telegram_users() -> list[dict]:
     except Exception as exc:
         logger.warning(f"get_all_active_telegram_users error: {repr(exc)}")
 
-    # Resilient fallback: return known active target chat IDs so critical briefings & alerts are never silently skipped
-    # even when cloud DB connections are degraded or quota-exhausted
-    fallback_cids = [1758056012, 1234828592]
+    # Fail closed by default when DB is unavailable; optionally honor explicit DEFAULT_ALERT_CHAT_IDS env config
+    raw_fallback = os.getenv("DEFAULT_ALERT_CHAT_IDS", "").strip()
+    fallback_cids = []
+    for part in raw_fallback.split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit() and int(part) > 0:
+            fallback_cids.append(int(part))
     return [
         {
             "user_id": cid,
             "chat_id": cid,
             "first_name": "",
-            "username": ""
+            "username": "",
         }
         for cid in fallback_cids
     ]
@@ -5941,8 +5986,8 @@ def get_user_travel_bookings(
 
 _SYNC_STATE_TABLE_READY = False
 _SECURITY_VAULT_TABLE_READY = False
-_SYNC_VERSION_MEMORY: Dict[int, Dict[str, Any]] = {}
-_SECURITY_CODE_MEMORY: Dict[int, Dict[str, Any]] = {}
+_SYNC_VERSION_MEMORY = BoundedTTLCache("db.sync_version", maxsize=1024)
+_SECURITY_CODE_MEMORY = BoundedTTLCache("db.security_code", maxsize=512, ttl=900)
 
 
 def _init_user_sync_state_table():

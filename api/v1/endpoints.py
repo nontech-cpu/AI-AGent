@@ -42,10 +42,12 @@ from google_auth import build_auth_url
 
 router = APIRouter(prefix="/api/v1", tags=["Mobile App API v1"])
 
-# In-memory document trunk storage for fast mobile Q&A
+from core.cache import BoundedTTLCache
+
+# In-memory document trunk storage for fast mobile Q&A (bounded for 512MB safety)
 # doc_id -> {"filename": str, "content": str, "summary": str, "chat_id": int, "created_at": datetime}
-DOCUMENT_TRUNK: Dict[str, Dict[str, Any]] = {}
-_CALENDAR_EVENTS_CACHE: Dict[Any, Any] = {}
+DOCUMENT_TRUNK = BoundedTTLCache("api.doc_trunk", maxsize=128, ttl=3600)
+_CALENDAR_EVENTS_CACHE = BoundedTTLCache("api.calendar_events", maxsize=256, ttl=120)
 def _invalidate_all_app_caches(chat_id: Optional[int] = None):
     _CALENDAR_EVENTS_CACHE.clear()
     _DASHBOARD_CACHE.clear()
@@ -64,14 +66,14 @@ def _invalidate_all_app_caches(chat_id: Optional[int] = None):
     except Exception:
         pass
 
-_DASHBOARD_CACHE: Dict[Any, Any] = {}
-_TASKS_CACHE: Dict[Any, Any] = {}
-_LISTS_CACHE: Dict[Any, Any] = {}
-_REMINDERS_CACHE: Dict[Any, Any] = {}
-_SNAPSHOT_CACHE: Dict[Any, Any] = {}
+_DASHBOARD_CACHE = BoundedTTLCache("api.dashboard", maxsize=256, ttl=60)
+_TASKS_CACHE = BoundedTTLCache("api.tasks", maxsize=256, ttl=60)
+_LISTS_CACHE = BoundedTTLCache("api.lists", maxsize=256, ttl=60)
+_REMINDERS_CACHE = BoundedTTLCache("api.reminders", maxsize=256, ttl=60)
+_SNAPSHOT_CACHE = BoundedTTLCache("api.snapshot", maxsize=256, ttl=60)
 _ENSURED_USERS_CACHE: set = set()
 _SECURITY_CODE_EXISTS_CACHE: set = set()
-_VERIFIED_TOKEN_CACHE: Dict[str, int] = {}
+_VERIFIED_TOKEN_CACHE = BoundedTTLCache("api.verified_token", maxsize=512, ttl=600)
 
 
 # ---------- Authentication & User Helper ----------
@@ -110,21 +112,22 @@ async def _resolve_verified_token_chat_id(raw_token: str) -> Optional[int]:
     except Exception:
         pass
 
-    try:
-        import sqlite3
-        db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
-        if os.path.exists(db_path):
-            with sqlite3.connect(db_path) as conn:
-                row = conn.execute(
-                    "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
-                    (raw_token,)
-                ).fetchone()
-                if row and row[0]:
-                    cid_val = int(row[0])
-                    _VERIFIED_TOKEN_CACHE[raw_token] = cid_val
-                    return cid_val
-    except Exception:
-        pass
+    if db.engine.dialect.name != "postgresql":
+        try:
+            import sqlite3
+            db_path = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
+            if os.path.exists(db_path):
+                with sqlite3.connect(db_path) as conn:
+                    row = conn.execute(
+                        "SELECT telegram_chat_id FROM web_verifications WHERE token = ? AND verified = 1",
+                        (raw_token,)
+                    ).fetchone()
+                    if row and row[0]:
+                        cid_val = int(row[0])
+                        _VERIFIED_TOKEN_CACHE[raw_token] = cid_val
+                        return cid_val
+        except Exception:
+            pass
     return None
 
 

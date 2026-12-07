@@ -2156,20 +2156,129 @@ async def _resolve_smart_reminder_category_and_bubble(
     return (matched_bubble_slug or "personal"), matched_bubble_slug
 
 
+def _collect_grounded_recipient_sources(chat_id: int, user_context: Optional[dict] = None) -> tuple[set[str], dict[str, dict]]:
+    """Collect all recipient emails verified for chat_id (explicit user text, contacts DB, entities, turn lookups)."""
+    grounded: set[str] = set()
+    evidence_map: dict[str, dict] = {}
+    email_pat = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+    def _add(addr: str, source: str, ref_name: str = "") -> None:
+        clean = (addr or "").strip().lower()
+        if clean and "@" in clean:
+            grounded.add(clean)
+            evidence_map.setdefault(clean, {"source": source, "ref": ref_name, "owner_chat_id": int(chat_id)})
+
+    if isinstance(user_context, dict):
+        u_txt = user_context.get("user_text") or ""
+        for m in email_pat.findall(str(u_txt)):
+            _add(m, "user_message")
+        for hist_u in (user_context.get("recent_user_texts") or []):
+            for m in email_pat.findall(str(hist_u or "")):
+                _add(m, "recent_user_message")
+        for ve in (user_context.get("verified_emails") or []):
+            _add(str(ve), "turn_tool_lookup")
+
+    try:
+        for c in (db.get_contact_memories(chat_id) or []):
+            if isinstance(c, dict) and c.get("email"):
+                _add(c["email"], "contacts_db", str(c.get("name") or ""))
+    except Exception:
+        pass
+
+    try:
+        from memory.store import resolve_user_id, find_entity
+        uid = resolve_user_id(chat_id)
+        if isinstance(user_context, dict):
+            for ve_ref in (user_context.get("contact_entities") or []):
+                ent = find_entity(uid, str(ve_ref))
+                if ent and isinstance(ent.get("attributes"), dict) and ent["attributes"].get("email"):
+                    _add(ent["attributes"]["email"], "entity_memory", str(ent.get("name") or ""))
+    except Exception:
+        pass
+
+    return grounded, evidence_map
+
+
+def _verify_recipients_provenance(
+    chat_id: int,
+    recipients: list[str],
+    user_context: Optional[dict],
+) -> tuple[bool, list[str], dict[str, dict]]:
+    """Ensure every contact-derived recipient has verified provenance owned by chat_id."""
+    clean_recips = [str(r).strip() for r in (recipients or []) if str(r or "").strip()]
+    if not clean_recips:
+        return True, [], {}
+    enforce = isinstance(user_context, dict) and (
+        bool(user_context.get("enforce_recipient_provenance"))
+        or ("verified_emails" in user_context)
+    )
+    grounded, ev_map = _collect_grounded_recipient_sources(chat_id, user_context)
+    unverified: list[str] = []
+    provenance_used: dict[str, dict] = {}
+    for rec in clean_recips:
+        low_rec = rec.lower()
+        if "@" not in low_rec:
+            unverified.append(rec)
+            continue
+        if low_rec in grounded:
+            provenance_used[low_rec] = ev_map.get(low_rec, {"source": "grounded"})
+        elif enforce:
+            unverified.append(rec)
+        else:
+            provenance_used[low_rec] = {"source": "direct_tool_call"}
+    if unverified:
+        return False, unverified, provenance_used
+    return True, [], provenance_used
+
+
 async def execute_tool(chat_id: int, tool_name: str, arguments: dict, user_context: Optional[dict] = None) -> dict:
     """
-    Executes a tool call asynchronously with Write Action Idempotency Shield
-    (Layer 3 Glass Tower Standard) and returns structured JSON output.
+    Executes a tool call asynchronously with durable PostgreSQL-backed Write Idempotency Shield
+    and fail-closed unknown tool protection.
     """
-    from core.idempotency import check_idempotency, record_idempotency
-    cached_replay = check_idempotency(chat_id, tool_name, arguments)
-    if cached_replay is not None:
-        return cached_replay
+    from core.idempotency import (
+        claim_execution_slot,
+        record_idempotency,
+        mark_idempotency_unknown,
+        release_idempotency_slot,
+        IDEMPOTENT_WRITE_TOOLS,
+        EXTERNAL_WRITE_TOOLS,
+    )
+    from agent.tool_metadata import get_tool_metadata
 
-    res = await _execute_tool_inner(chat_id, tool_name, arguments, user_context)
+    resolved_name = _TOOL_NAME_ALIASES.get(tool_name, tool_name)
+    if get_tool_metadata(resolved_name).get("unlisted"):
+        return {
+            "status": "error",
+            "error": "unlisted_tool_blocked",
+            "action": tool_name,
+            "tool_name": tool_name,
+            "message": f"Tool '{tool_name}' is not registered in TOOL_METADATA and cannot execute.",
+        }
+
+    is_idem_tool = resolved_name in IDEMPOTENT_WRITE_TOOLS or resolved_name in EXTERNAL_WRITE_TOOLS
+    idem_key = None
+    claimed = False
+    if is_idem_tool:
+        slot_state, existing_outcome, idem_key = claim_execution_slot(chat_id, resolved_name, arguments)
+        if slot_state in ("replay", "in_flight", "unknown_outcome") and existing_outcome is not None:
+            return existing_outcome
+        claimed = (slot_state == "acquired")
+
+    try:
+        res = await _execute_tool_inner(chat_id, tool_name, arguments, user_context)
+    except Exception as exc:
+        if claimed:
+            err_low = str(exc).lower()
+            if resolved_name in EXTERNAL_WRITE_TOOLS and any(k in err_low for k in ("timeout", "timed out", "connection", "502", "503", "504")):
+                mark_idempotency_unknown(chat_id, resolved_name, arguments, reason=str(exc)[:120], explicit_key=idem_key)
+            else:
+                release_idempotency_slot(chat_id, resolved_name, arguments, explicit_key=idem_key)
+        raise
+
     res = to_json_safe(res)
-    if isinstance(res, dict):
-        record_idempotency(chat_id, tool_name, arguments, res)
+    if isinstance(res, dict) and is_idem_tool:
+        record_idempotency(chat_id, resolved_name, arguments, res, explicit_key=idem_key)
     return res
 
 _TOOL_NAME_ALIASES = {
@@ -2284,6 +2393,26 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     },
                     "next_options": ["answer_read_only", "ask_user_for_confirmation"]
                 }
+        # 0. Pre-Connector Contact & Recipient Provenance Enforcement
+        _pre_recipient_prov = {}
+        if tool_name == "send_email" and isinstance(arguments, dict) and arguments.get("to"):
+            prov_ok, unverified_recips, _pre_recipient_prov = _verify_recipients_provenance(
+                chat_id, [str(arguments["to"])], user_context
+            )
+            if not prov_ok:
+                return {
+                    "status": "needs_info",
+                    "action": "send_email",
+                    "error": "unverified_recipient_email",
+                    "missing": ["to"],
+                    "to": arguments.get("to"),
+                    "unverified_recipients": unverified_recips,
+                    "facts": {
+                        "reason": f"Recipient email '{arguments.get('to')}' was not explicitly given by the user and not found in your saved contacts."
+                    },
+                    "next_options": ["get_contact", "ask_user"]
+                }
+
         # 1. Unified Connector Architecture Dispatch
         from connectors.registry import get_connector_by_tool
         from connectors.errors import format_connector_error
@@ -2313,6 +2442,8 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             if isinstance(tool_res.data, dict):
                 if "status" not in tool_res.data:
                     tool_res.data["status"] = "success"
+                if _pre_recipient_prov and "recipient_provenance" not in tool_res.data:
+                    tool_res.data["recipient_provenance"] = _pre_recipient_prov
                 return tool_res.data
             return {"status": "success", "result": tool_res.data}
 
@@ -2495,7 +2626,14 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "email": email,
                     "phone": phone,
                     "commitments": commitments,
-                    "context_notes": (match.get("context_notes") if match else "") or cognitive_data.get("context_notes", "")
+                    "context_notes": (match.get("context_notes") if match else "") or cognitive_data.get("context_notes", ""),
+                    "provenance": {
+                        "verified": True,
+                        "owner_chat_id": int(chat_id),
+                        "has_email": bool((email or "").strip()),
+                        "has_phone": bool((phone or "").strip()),
+                        "source": "contacts_db" if match else "entity_memory",
+                    },
                 }
             return {"status": "not_found", "found": False, "message": f"Contact '{args.name_or_alias}' not found in saved memories."}
 
@@ -4295,6 +4433,38 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 except Exception:
                     pass
 
+            raw_attendees = args.attendees or []
+            if raw_attendees:
+                from core.email_verifier import verify_email as _verify_att_email
+                for att in raw_attendees:
+                    val_att = await _verify_att_email(str(att))
+                    if not val_att.is_valid:
+                        return {
+                            "status": "needs_info",
+                            "action": "create_meeting",
+                            "error": "invalid_attendee_email",
+                            "missing": ["attendees_email"],
+                            "facts": {
+                                "reason": f"Attendee '{att}' is not a valid email address. Look up their saved contact email or ask the user for it."
+                            },
+                            "next_options": ["get_contact", "ask_user"],
+                        }
+                prov_ok, unverified_recips, att_provenance = _verify_recipients_provenance(chat_id, raw_attendees, user_context)
+                if not prov_ok:
+                    return {
+                        "status": "needs_info",
+                        "action": "create_meeting",
+                        "error": "unverified_recipient_email",
+                        "missing": ["attendees_email"],
+                        "unverified_recipients": unverified_recips,
+                        "facts": {
+                            "reason": f"Attendee email(s) {unverified_recips} could not be verified from user message or saved contacts for this user."
+                        },
+                        "next_options": ["get_contact", "ask_user"],
+                    }
+            else:
+                att_provenance = {}
+
             time_conflicts, day_commitments = await detect_meeting_conflicts(chat_id, args.start_iso, args.duration_minutes or 30)
 
             try:
@@ -4314,7 +4484,8 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 "title": final_title,
                 "start_iso": args.start_iso,
                 "duration_minutes": args.duration_minutes or 30,
-                "attendees": args.attendees or [],
+                "attendees": raw_attendees,
+                "recipient_provenance": att_provenance,
                 "is_video_meeting": True,
                 "has_video_link": True,
                 "conflicts": time_conflicts,
@@ -4463,6 +4634,20 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
         elif tool_name == "send_email":
             args = SendEmailArgs(**arguments)
+            prov_ok, unverified_recips, recip_prov = _verify_recipients_provenance(chat_id, [args.to], user_context)
+            if not prov_ok:
+                return {
+                    "status": "needs_info",
+                    "action": "send_email",
+                    "error": "unverified_recipient_email",
+                    "missing": ["to"],
+                    "to": args.to,
+                    "unverified_recipients": unverified_recips,
+                    "facts": {
+                        "reason": f"Recipient email '{args.to}' was not explicitly given by the user and not found in your saved contacts."
+                    },
+                    "next_options": ["get_contact", "ask_user"]
+                }
             from core.email_verifier import verify_email
             val_res = await verify_email(args.to)
             if not val_res.is_valid:
@@ -4481,6 +4666,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 "to": args.to,
                 "subject": args.subject,
                 "body": args.body,
+                "recipient_provenance": recip_prov,
                 "has_typo": val_res.has_typo,
                 "suggested_email": val_res.suggested_email,
                 "warning": val_res.warning_message

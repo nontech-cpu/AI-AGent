@@ -190,8 +190,10 @@ def detect_email_typo(local_part: str, domain: str) -> Tuple[bool, Optional[str]
     return False, None, None
 
 
+from core.cache import BoundedTTLCache
+
 # In-memory LRU / TTL cache for MX lookups: {domain: (is_valid, reason, mx_records, expires_at)}
-_MX_CACHE: Dict[str, Tuple[bool, str, List[str], float]] = {}
+_MX_CACHE = BoundedTTLCache("core.mx_cache", maxsize=1024)
 
 # Pre-seed guaranteed major global providers so they resolve in 0ms with 0 network calls
 for _dom in POPULAR_EMAIL_DOMAINS:

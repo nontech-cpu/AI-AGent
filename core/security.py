@@ -75,15 +75,96 @@ def is_admin_ip_allowed(request: Optional[Request]) -> bool:
     return get_client_ip(request) in allowed
 
 
+def is_production_env() -> bool:
+    """True when running in a deployed production environment (Render or explicit prod env)."""
+    return (
+        os.getenv("ENV", "").strip().lower() == "production"
+        or os.getenv("RENDER", "").strip().lower() == "true"
+        or os.getenv("ENVIRONMENT", "").strip().lower() == "production"
+        or os.getenv("APP_ENV", "").strip().lower() == "production"
+    )
+
+
+def get_allowed_cors_origins() -> list:
+    """Build explicit CORS origin allowlist from configuration without wildcard hosting domains."""
+    from urllib.parse import urlparse
+
+    origins: list[str] = []
+
+    def _add(origin_or_url: str) -> None:
+        raw = (origin_or_url or "").strip().rstrip("/")
+        if not raw:
+            return
+        parsed = urlparse(raw)
+        if parsed.scheme in {"http", "https"} and parsed.netloc:
+            norm = f"{parsed.scheme}://{parsed.netloc}"
+        else:
+            norm = raw
+        if norm and norm not in origins:
+            origins.append(norm)
+
+    if not is_production_env() or _truthy_env("ALLOW_LOCALHOST_CORS", default=False):
+        for local in (
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+        ):
+            _add(local)
+
+    for env_key in ("PUBLIC_BASE_URL", "RENDER_EXTERNAL_URL", "FRONTEND_URL", "FRONTEND_CONNECT_URL"):
+        _add(os.getenv(env_key, ""))
+
+    _add("https://sapticai.shapebytes.com")
+
+    for item in os.getenv("ALLOWED_ORIGINS", "").split(","):
+        _add(item)
+
+    return origins
+
+
+def get_allowed_cors_origin_regex() -> Optional[str]:
+    """
+    Never enable wildcard hosting platform regexes (*.netlify.app, *.vercel.app, etc.) by default.
+    Allows localhost/127.0.0.1 in non-production unless overridden by ALLOWED_ORIGIN_REGEX.
+    """
+    explicit = os.getenv("ALLOWED_ORIGIN_REGEX", "").strip()
+    if explicit:
+        return explicit
+    if not is_production_env():
+        return r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+    return None
+
+
+def get_frontend_connect_url() -> str:
+    """Resolve the connect page URL purely from configured environment variables."""
+    explicit = os.getenv("FRONTEND_CONNECT_URL", "").strip()
+    if explicit:
+        return explicit
+    frontend = os.getenv("FRONTEND_URL", "").strip().rstrip("/")
+    if frontend:
+        return f"{frontend}/connect.html"
+    public_base = (os.getenv("RENDER_EXTERNAL_URL") or os.getenv("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if public_base:
+        return f"{public_base}/connect.html"
+    return "/connect.html"
+
+
 def _app_signing_secret() -> bytes:
     sec = (
         os.getenv("APP_SESSION_SECRET")
         or os.getenv("ADMIN_JWT_SECRET")
         or os.getenv("AES_SECRET_KEY")
         or os.getenv("WEBHOOK_SECRET")
-        or _EPHEMERAL_APP_SECRET
     )
-    return sec.encode("utf-8")
+    if sec and sec.strip():
+        return sec.strip().encode("utf-8")
+    if is_production_env():
+        raise RuntimeError(
+            "Production security requirement: signing secret missing "
+            "(set APP_SESSION_SECRET, ADMIN_JWT_SECRET, AES_SECRET_KEY, or WEBHOOK_SECRET)."
+        )
+    return _EPHEMERAL_APP_SECRET.encode("utf-8")
 
 
 def issue_user_token(chat_id: int, scope: str = "app", ttl_seconds: int = 2592000, session_version: int = 1) -> str:

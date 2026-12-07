@@ -578,6 +578,9 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
     except Exception:
         pass
 
+    from core.resource_profile import get_resource_snapshot
+    from core.cache import get_all_cache_metrics
+
     return {
         "status": "healthy",
         "timestamp": timeutil.now(IST).isoformat(),
@@ -586,6 +589,9 @@ async def admin_overview(admin: Dict[str, Any] = Depends(require_admin)):
         "metrics": metrics,
         "token_telemetry": token_telemetry,
         "llm": llm_info,
+        "resources": get_resource_snapshot(),
+        "db_pool": db.get_db_pool_metrics(),
+        "caches": get_all_cache_metrics(),
     }
 
 
@@ -996,3 +1002,34 @@ async def admin_invites_user_action(body: AdminInviteUserActionReq, request: Req
         ip_address=request.client.host if request.client else None,
     )
     return {"status": "ok", "message": msg}
+
+
+@router.get("/system/health")
+async def admin_system_health(admin: Dict[str, Any] = Depends(require_admin)):
+    """Detailed runtime resource profile, DB pool, bounded cache, pending queue, and idempotency observability."""
+    from core.resource_profile import get_resource_snapshot
+    from core.cache import get_all_cache_metrics
+
+    pending_counts: Dict[str, int] = {}
+    idem_counts: Dict[str, int] = {}
+    with db.engine.connect() as conn:
+        try:
+            for st, cnt in conn.execute(text("SELECT status, COUNT(*) FROM pending_actions GROUP BY status")).fetchall():
+                pending_counts[str(st or "unknown")] = int(cnt)
+        except Exception:
+            pass
+        try:
+            for st, cnt in conn.execute(text("SELECT status, COUNT(*) FROM action_idempotency_keys GROUP BY status")).fetchall():
+                idem_counts[str(st or "unknown")] = int(cnt)
+        except Exception:
+            pass
+
+    return {
+        "status": "ok",
+        "timestamp": timeutil.now(IST).isoformat(),
+        "resources": get_resource_snapshot(),
+        "db_pool": db.get_db_pool_metrics(),
+        "caches": get_all_cache_metrics(),
+        "pending_actions_by_status": pending_counts,
+        "idempotency_keys_by_status": idem_counts,
+    }

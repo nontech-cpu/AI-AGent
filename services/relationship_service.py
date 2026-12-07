@@ -13,8 +13,10 @@ import db
 from timing import IST
 import core.timeutil as timeutil
 
+from core.cache import BoundedTTLCache
+
 logger = logging.getLogger("saptic_relationship")
-_REL_CACHE: Dict[int, Dict[str, Any]] = {}
+_REL_CACHE = BoundedTTLCache("service.relationships", maxsize=512, ttl=300)
 
 COMMON_RELATIONSHIP_ALIASES = {
     "father": ["father", "papa", "pitaji", "dad", "daddy", "bapuji"],

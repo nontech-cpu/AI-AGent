@@ -17,8 +17,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-NOTION_CLIENT_ID = os.getenv("NOTION_CLIENT_ID", "").strip() or "403d872b-594c-812f-b76e-00379795d784"
-NOTION_CLIENT_SECRET = os.getenv("NOTION_CLIENT_SECRET", "").strip() or "secret_aiYGwhBhQ5fQkaaZSIfprulF3z3KlNaB0IhWgwm4lhB"
+NOTION_CLIENT_ID = os.getenv("NOTION_CLIENT_ID", "").strip()
+NOTION_CLIENT_SECRET = os.getenv("NOTION_CLIENT_SECRET", "").strip()
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "").rstrip("/")
 
@@ -36,9 +36,9 @@ def is_notion_oauth_configured() -> bool:
 
 
 def clean_public_base_url(url: Optional[str] = None) -> str:
-    raw = (url or os.getenv("RENDER_EXTERNAL_URL", "") or os.getenv("PUBLIC_BASE_URL", "") or PUBLIC_BASE_URL or "https://peculiar-ai-backend.onrender.com").strip()
+    raw = (url or os.getenv("RENDER_EXTERNAL_URL", "") or os.getenv("PUBLIC_BASE_URL", "") or PUBLIC_BASE_URL).strip()
     if not raw:
-        return "https://peculiar-ai-backend.onrender.com"
+        return ""
     if not raw.startswith(("http://", "https://")):
         raw = "https://" + raw
 
@@ -57,16 +57,26 @@ def clean_public_base_url(url: Optional[str] = None) -> str:
 def notion_callback_url() -> str:
     base = clean_public_base_url()
     if not base:
-        return "http://localhost:8001/auth/notion/callback"
+        raise RuntimeError("Notion OAuth configuration error: PUBLIC_BASE_URL is required for callback URI.")
+    parsed = urlparse(base)
+    if os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("ENVIRONMENT", "").strip().lower() == "production" or os.getenv("ENV", "").strip().lower() == "production":
+        if parsed.scheme != "https":
+            raise RuntimeError("Notion OAuth security error: HTTPS PUBLIC_BASE_URL is required in production.")
     return f"{base}/auth/notion/callback"
 
 
 def _state_signature(payload: str) -> str:
-    secret = (WEBHOOK_SECRET or os.getenv("WEBHOOK_SECRET", "") or "peculiar_notion_oauth_fallback_secret").encode("utf-8")
+    raw_secret = (
+        os.getenv("NOTION_STATE_SECRET", "").strip()
+        or os.getenv("WEBHOOK_SECRET", "").strip()
+        or WEBHOOK_SECRET
+    )
+    if not raw_secret:
+        raise RuntimeError("Notion OAuth security error: WEBHOOK_SECRET or NOTION_STATE_SECRET is required.")
     return hmac.new(
-        secret,
+        raw_secret.encode("utf-8"),
         payload.encode("utf-8"),
-        hashlib.sha256
+        hashlib.sha256,
     ).hexdigest()
 
 

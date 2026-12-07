@@ -19,9 +19,6 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 from zoneinfo import ZoneInfo
 
-import qrcode
-from PIL import Image, ImageDraw, ImageFont
-
 import db
 from core import timeutil
 from core.timeutil import IST
@@ -62,6 +59,9 @@ def generate_styled_qr_card(
     Renders an executive-styled UPI payment card PNG using Pillow.
     Includes banner, high-contrast QR code, amount badge, payee details, and reference ID.
     """
+    import qrcode
+    from PIL import Image, ImageDraw, ImageFont
+
     qr = qrcode.QRCode(
         version=None,
         error_correction=qrcode.constants.ERROR_CORRECT_M,

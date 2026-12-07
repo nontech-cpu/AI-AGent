@@ -95,17 +95,39 @@ class CreateFollowupRequest(BaseModel):
 
 
 def resolve_chat_id(request: Request, body_chat_id: Optional[int] = None) -> int:
-    """Extracts chat_id from query, header, or body, falling back to default user."""
-    if body_chat_id:
-        return db.canonical_chat_id(body_chat_id)
+    """Extracts verified chat_id from signed Bearer token, or header/body in explicit dev/test mode."""
+    from fastapi import HTTPException
+    from core.security import decode_user_token, is_unverified_chat_id_allowed
+
     header_cid = request.headers.get("X-Chat-Id") or request.headers.get("X-Telegram-Chat-Id")
-    if header_cid:
-        try:
-            return db.canonical_chat_id(int(header_cid))
-        except Exception:
-            pass
-    # Fallback to configured primary user
-    return 1234828592
+    query_cid = request.query_params.get("chat_id")
+    candidate_cid: Optional[int] = None
+    for raw_cid in (body_chat_id, header_cid, query_cid):
+        if raw_cid is not None and str(raw_cid).strip() != "":
+            try:
+                parsed_cid = int(raw_cid)
+                if parsed_cid > 0:
+                    candidate_cid = parsed_cid
+                    break
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Invalid chat_id parameter.")
+
+    auth_hdr = request.headers.get("Authorization", "").strip()
+    if auth_hdr.lower().startswith("bearer "):
+        tok = auth_hdr.split(" ", 1)[1].strip()
+        payload = decode_user_token(tok)
+        if payload and payload.get("cid"):
+            tok_cid = db.canonical_chat_id(int(payload["cid"]))
+            if candidate_cid and db.canonical_chat_id(candidate_cid) != tok_cid:
+                raise HTTPException(status_code=403, detail="Cross-account chat_id access denied.")
+            return tok_cid
+        if not is_unverified_chat_id_allowed():
+            raise HTTPException(status_code=401, detail="Invalid or expired authorization token.")
+
+    if candidate_cid and is_unverified_chat_id_allowed():
+        return db.canonical_chat_id(candidate_cid)
+
+    raise HTTPException(status_code=401, detail="Authentication or valid chat_id required.")
 
 
 # ---------------------------------------------------------------------------

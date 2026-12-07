@@ -31,8 +31,10 @@ MIME_MAP: Dict[str, str] = {
 
 _ARTIFACT_TTL_SECONDS = 3600.0
 _MAX_ARTIFACTS = 200
+from core.cache import BoundedTTLCache
+
 # artifact_id -> (created_ts, owner_chat_id, filename, mime_type, content_bytes)
-_ARTIFACT_STORE: Dict[str, Tuple[float, int, str, str, bytes]] = {}
+_ARTIFACT_STORE = BoundedTTLCache("core.artifact_store", maxsize=128, ttl=3600)
 
 
 def sanitize_filename(raw_name: str, default_name: str = "document", ext: str = "") -> str:

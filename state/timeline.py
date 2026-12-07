@@ -413,7 +413,9 @@ def check_timeline_collision(
     return None
 
 
-_TIMELINE_BLOCK_CACHE: Dict[int, Dict[str, Any]] = {}
+from core.cache import BoundedTTLCache
+
+_TIMELINE_BLOCK_CACHE = BoundedTTLCache("state.timeline", maxsize=512, ttl=180)
 
 
 def invalidate_timeline_cache(chat_id: Optional[int] = None) -> None:

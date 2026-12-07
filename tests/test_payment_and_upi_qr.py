@@ -164,13 +164,18 @@ async def test_future_scheduled_payment_does_not_disturb_payer_today():
     with patch("main.send_file", new_callable=AsyncMock) as mock_send_file:
         mock_send_file.return_value = {"ok": True}
 
-        # Request payment collection for a future date (2026-12-01)
+        from datetime import timedelta
+        from core import timeutil
+        from timing import IST
+        future_due = (timeutil.today(IST) + timedelta(days=5)).isoformat()
+
+        # Request payment collection for a future date
         res = await create_and_dispatch_payment_request(
             sender_chat_id=sender_chat,
             amount=750.0,
             note="Dinner Bill",
             payer_handle="@devender_friend",
-            due_date="2026-12-01"
+            due_date=future_due
         )
 
         assert res["status"] == "success"
@@ -182,7 +187,7 @@ async def test_future_scheduled_payment_does_not_disturb_payer_today():
         # Check DB state
         req = db.get_payment_request(res["ref_id"])
         assert req["status"] == "scheduled"
-        assert req["due_date"] == "2026-12-01"
+        assert req["due_date"] == future_due
 
 
 

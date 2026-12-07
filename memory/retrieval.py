@@ -26,7 +26,9 @@ from memory.store import (
 
 logger = logging.getLogger("memory.retrieval")
 
-_MEM_CTX_CACHE: Dict[tuple, Dict[str, Any]] = {}
+from core.cache import BoundedTTLCache
+
+_MEM_CTX_CACHE = BoundedTTLCache("memory.retrieval_ctx", maxsize=256, ttl=120)
 RETRIEVAL_TIMEOUT_SECONDS = 7.0
 
 

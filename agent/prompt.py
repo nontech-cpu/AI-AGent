@@ -116,9 +116,11 @@ def get_jit_domain_rules(activated_tool_names: Optional[set] = None) -> str:
         return ""
     return "ACTIVE DOMAIN RULES:\n" + "\n".join(blocks)
 
-_USER_META_CACHE: dict = {}
+from core.cache import BoundedTTLCache
 
-_UNIFIED_PROMPT_CACHE: Dict[int, Dict[str, Any]] = {}
+_USER_META_CACHE = BoundedTTLCache("prompt.user_meta", maxsize=512, ttl=300)
+
+_UNIFIED_PROMPT_CACHE = BoundedTTLCache("prompt.unified", maxsize=512, ttl=120)
 
 def get_unified_prompt_context(chat_id: int) -> Dict[str, Any]:
     now_ts = time.time()
@@ -298,10 +300,15 @@ async def _render_dynamic_context(
 
     async def _get_pending_str():
         try:
-            from state.pending import get_pending_action
-            p_act = await asyncio.to_thread(get_pending_action, chat_id)
-            if p_act:
-                return f"Awaiting confirmation for '{p_act.get('action_kind', 'action')}': {safe_json_dumps(p_act.get('payload', {}), ensure_ascii=False)}"
+            from state.pending import get_pending_actions
+            p_acts = await asyncio.to_thread(get_pending_actions, chat_id)
+            if p_acts:
+                items_desc = []
+                for idx, pa in enumerate(p_acts, 1):
+                    p_pay = pa.get("payload") or {}
+                    p_lbl = p_pay.get("title") or p_pay.get("to") or p_pay.get("subject") or p_pay.get("filename") or "pending"
+                    items_desc.append(f"#{idx} {pa.get('action_kind', 'action')} ({p_lbl})")
+                return f"Awaiting confirmation ({len(p_acts)}): " + " | ".join(items_desc)
         except Exception:
             pass
         return "None"

@@ -6,11 +6,12 @@ Uses ONNX Runtime under the hood (zero PyTorch overhead, ~20MB RAM).
 import os
 import logging
 from typing import List, Optional
+from core.cache import BoundedTTLCache
 
 logger = logging.getLogger("peculiar_embeddings")
 
 _EMBED_MODEL = None
-_EMBED_CACHE: dict = {}
+_EMBED_CACHE = BoundedTTLCache("services.embeddings", maxsize=1000)
 CACHE_MAX_SIZE = 1000
 
 def get_embedding_model():
@@ -19,9 +20,10 @@ def get_embedding_model():
     if _EMBED_MODEL is not None:
         return _EMBED_MODEL if _EMBED_MODEL is not False else None
 
-    # Check if local embeddings are forcefully disabled
-    if os.getenv("DISABLE_LOCAL_EMBEDDINGS", "1").lower() in ("1", "true", "yes"):
-        logger.info("Local embeddings disabled by env var DISABLE_LOCAL_EMBEDDINGS")
+    # Enforce strict 512 MB guard: require explicit opt-in AND >= 2 GB resource tier
+    from core.resource_profile import is_local_ml_allowed
+    if not is_local_ml_allowed():
+        logger.info("Local embeddings disabled (cloud-only or insufficient memory profile)")
         _EMBED_MODEL = False
         return None
 
@@ -55,8 +57,6 @@ def embed_text(text: str, is_query: bool = False) -> Optional[List[float]]:
         from memory.store import embed_text as store_embed
         vec = store_embed(clean, is_query=is_query)
         if vec and len(vec) == 384:
-            if len(_EMBED_CACHE) >= CACHE_MAX_SIZE:
-                _EMBED_CACHE.clear()
             _EMBED_CACHE[cache_key] = vec
             return vec
     except Exception:
@@ -74,8 +74,6 @@ def embed_text(text: str, is_query: bool = False) -> Optional[List[float]]:
         embeddings = list(model.embed([text_to_embed]))
         if embeddings:
             vec = embeddings[0].tolist()
-            if len(_EMBED_CACHE) >= CACHE_MAX_SIZE:
-                _EMBED_CACHE.clear()
             _EMBED_CACHE[cache_key] = vec
             return vec
     except Exception as exc:

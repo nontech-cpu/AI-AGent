@@ -264,7 +264,8 @@ async def test_multi_account_identity_unification_and_places_grounding():
     from agent.tools import TOOL_DEFINITIONS
     from utilities import find_nearby_places
 
-    # 1. Canonical Account Mapping
+    # 1. Canonical Account Mapping (must come from database link, never hardcoded)
+    db.link_user_identities(1234828592, 1758056012, "Test secondary account")
     assert db.canonical_chat_id(1234828592) == 1758056012
     linked = db.get_all_linked_chat_ids(1234828592)
     assert 1758056012 in linked
@@ -281,10 +282,13 @@ async def test_multi_account_identity_unification_and_places_grounding():
     assert "null" in props["area"]["type"]
     assert "null" in props["city"]["type"]
 
-    # 4. Domain-smart Queries
+    # 4. Domain-smart Google Places Queries
     kmall_res = await find_nearby_places("kmall", city="Jodhpur")
-    assert "kmall" in kmall_res["search_query"].lower()
-    assert "location address website" in kmall_res["search_query"].lower()
+    assert kmall_res["status"] == "success"
+    assert kmall_res["search_query"].lower() == "kmall in jodhpur"
+    mall_res = await find_nearby_places("mall", city="Jodhpur")
+    assert mall_res["status"] == "success"
+    assert mall_res["search_query"].lower() == "shopping malls in jodhpur"
 
 
 @pytest.mark.asyncio

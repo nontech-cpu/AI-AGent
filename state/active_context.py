@@ -14,8 +14,10 @@ import core.timeutil as timeutil
 
 logger = logging.getLogger(__name__)
 
-# Thread-safe in-memory cache of active conversational context per chat
-_ACTIVE_CONTEXT_STORE: Dict[int, Dict[str, Any]] = {}
+from core.cache import BoundedTTLCache
+
+# Thread-safe bounded cache of active conversational context per chat
+_ACTIVE_CONTEXT_STORE = BoundedTTLCache("state.active_context", maxsize=512, ttl=3600)
 _ACTIVE_CONTEXT_TABLE_INITIALIZED = False
 
 def _ensure_active_context_table():
@@ -358,7 +360,7 @@ def parse_ticket_datetime(dt_str: Optional[str]) -> Optional[datetime]:
 # Cross-Session Working Memory & Episodic Context Cache
 # Tracks entity memory across sessions (locations, recent orders, ongoing topics)
 # =====================================================================
-_EPISODIC_MEMORY_STORE: Dict[int, Dict[str, Any]] = {}
+_EPISODIC_MEMORY_STORE = BoundedTTLCache("state.episodic_memory", maxsize=512, ttl=3600)
 
 def get_episodic_context(chat_id: int) -> Dict[str, Any]:
     """Retrieves long-term episodic working memory (locations, recent tasks, ongoing activities)."""

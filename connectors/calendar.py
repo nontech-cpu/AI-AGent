@@ -50,8 +50,8 @@ class CalendarConnector(Connector):
             url = build_auth_url(int(user_or_chat_id), source="tg")
             return f"Google Calendar connect karne ke liye is link par authorize karein:\n{url}"
         except Exception:
-            base_url = os.getenv("PUBLIC_BASE_URL", "https://tightly-barbell-creamed.ngrok-free.dev")
-            return f"Google Calendar connect karne ke liye is link par authorize karein: {base_url}/connect.html"
+            from core.security import get_frontend_connect_url
+            return f"Google Calendar connect karne ke liye is link par authorize karein: {get_frontend_connect_url()}"
 
     def tools(self) -> List[ToolSpec]:
         return [

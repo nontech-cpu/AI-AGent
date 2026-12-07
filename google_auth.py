@@ -64,13 +64,13 @@ def clean_public_base_url(url: str | None = None) -> str:
 def _check_config():
     missing = []
 
-    if not GOOGLE_CLIENT_ID:
+    if not (os.getenv("GOOGLE_CLIENT_ID", "").strip() or GOOGLE_CLIENT_ID):
         missing.append("GOOGLE_CLIENT_ID")
-    if not GOOGLE_CLIENT_SECRET:
+    if not (os.getenv("GOOGLE_CLIENT_SECRET", "").strip() or GOOGLE_CLIENT_SECRET):
         missing.append("GOOGLE_CLIENT_SECRET")
-    if not GOOGLE_TOKEN_KEY:
+    if not (os.getenv("GOOGLE_TOKEN_KEY", "").strip() or GOOGLE_TOKEN_KEY):
         missing.append("GOOGLE_TOKEN_KEY")
-    if not WEBHOOK_SECRET:
+    if not (os.getenv("WEBHOOK_SECRET", "").strip() or WEBHOOK_SECRET):
         missing.append("WEBHOOK_SECRET")
     if not clean_public_base_url():
         missing.append("PUBLIC_BASE_URL")
@@ -141,8 +141,11 @@ def callback_url() -> str:
 
 
 def _state_signature(payload: str) -> str:
+    secret = os.getenv("WEBHOOK_SECRET", "").strip() or WEBHOOK_SECRET
+    if not secret:
+        raise RuntimeError("Google OAuth security error: WEBHOOK_SECRET is required.")
     return hmac.new(
-        WEBHOOK_SECRET.encode("utf-8"),
+        secret.encode("utf-8"),
         payload.encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()

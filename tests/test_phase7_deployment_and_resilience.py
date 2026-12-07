@@ -271,13 +271,16 @@ async def test_evening_wrapup_persistence_and_catchup_pass():
         assert len(dispatched) == 1
 
 
-def test_morning_briefing_resilience_when_db_down():
-    """Verify get_all_active_telegram_users falls back to target chat IDs when DB raises connection error."""
+def test_morning_briefing_resilience_when_db_down(monkeypatch):
+    """Verify get_all_active_telegram_users fails closed (no hardcoded developer IDs) unless DEFAULT_ALERT_CHAT_IDS is configured."""
     from unittest.mock import patch
     from sqlalchemy.exc import OperationalError
 
+    monkeypatch.delenv("DEFAULT_ALERT_CHAT_IDS", raising=False)
     with patch.object(db.engine, "connect", side_effect=OperationalError("connection failed", None, Exception("quota exceeded"))):
         users = db.get_all_active_telegram_users()
-        assert len(users) >= 1
-        chat_ids = [u["chat_id"] for u in users]
-        assert 1758056012 in chat_ids or 1234828592 in chat_ids
+        assert users == []
+
+        monkeypatch.setenv("DEFAULT_ALERT_CHAT_IDS", "555111222")
+        configured_users = db.get_all_active_telegram_users()
+        assert [u["chat_id"] for u in configured_users] == [555111222]

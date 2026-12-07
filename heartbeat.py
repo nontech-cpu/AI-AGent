@@ -21,6 +21,16 @@ logger = logging.getLogger("peculiar_heartbeat")
 # In-memory tracking of dispatched alerts to avoid repeats within the same day
 _EVENING_WRAPUP_SENT = set()
 
+def _configured_fallback_chat_ids() -> list:
+    raw = os.getenv("HEARTBEAT_FALLBACK_CHAT_IDS", "").strip()
+    out = []
+    for part in raw.split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit() and int(part) > 0:
+            out.append(int(part))
+    return out
+
+
 def get_active_target_chat_ids() -> list:
     """Dynamically fetches all registered Telegram chat IDs so all users receive briefings & reminders."""
     try:
@@ -31,9 +41,10 @@ def get_active_target_chat_ids() -> list:
                 return ids
     except Exception:
         pass
-    return [1758056012]
+    return _configured_fallback_chat_ids()
 
-TARGET_CHAT_IDS = [1234828592, 1758056012]
+
+TARGET_CHAT_IDS: list = _configured_fallback_chat_ids()
 
 async def send_proactive_telegram(chat_id: int, message: str) -> bool:
     """Dispatches proactive message directly to user's Telegram with clean HTML rendering."""
@@ -387,7 +398,9 @@ async def _ping_keep_alive(now_ist):
     curr_ts = time.time()
     if 7 <= now_ist.hour < 23 and (curr_ts - _LAST_KEEP_ALIVE_TS >= 600):
         _LAST_KEEP_ALIVE_TS = curr_ts
-        base_url = os.getenv("RENDER_EXTERNAL_URL") or os.getenv("PUBLIC_BASE_URL") or "https://peculiar-ai-backend.onrender.com"
+        base_url = (os.getenv("RENDER_EXTERNAL_URL") or os.getenv("PUBLIC_BASE_URL") or "").strip()
+        if not base_url:
+            return
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
                 await client.get(f"{base_url.rstrip('/')}/health")

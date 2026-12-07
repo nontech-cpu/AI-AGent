@@ -257,6 +257,11 @@ async def test_auto_sync_google_services_unbound_local_fixed():
     async def mock_get_conn(cid):
         return True, "mock_token"
 
+    from core import timeutil
+    from timing import IST
+    from datetime import timedelta
+    future_date = (timeutil.today(IST) + timedelta(days=5)).isoformat()
+
     with patch("main.get_valid_google_connection_by_chat_id", side_effect=mock_get_conn), \
          patch("google_services.create_calendar_event", side_effect=mock_create_event):
         res = await execute_tool(
@@ -264,7 +269,7 @@ async def test_auto_sync_google_services_unbound_local_fixed():
             "create_reminder",
             {
                 "title": "Meeting with Devender",
-                "due_date": "2026-11-12",
+                "due_date": future_date,
                 "due_time": "10:00",
                 "duration_minutes": 30,
                 "request_quote": "Meeting with Devender"
@@ -304,6 +309,11 @@ async def test_verifier_does_not_clobber_when_action_succeeded():
 @pytest.mark.asyncio
 async def test_mind_changer_inplace_update_replaces_entity():
     """Verifies that update_reminder replaces Devender with Rahul in-place when user says 'Devender nahi Rahul'."""
+    from core import timeutil
+    from timing import IST
+    from datetime import timedelta
+    future_date = (timeutil.today(IST) + timedelta(days=5)).isoformat()
+
     chat_id = 998877993
     db.ensure_user(chat_id)
 
@@ -311,8 +321,8 @@ async def test_mind_changer_inplace_update_replaces_entity():
     with db.engine.begin() as conn:
         res = conn.execute(db.text("""
             INSERT INTO memory_items (user_id, category, title, due_date, due_time, duration_minutes, status)
-            VALUES ((SELECT id FROM users WHERE telegram_chat_id = :cid), 'appointments', 'Meeting with Devender', '2026-11-12', '10:00:00', 30, 'active')
-        """), {"cid": chat_id})
+            VALUES ((SELECT id FROM users WHERE telegram_chat_id = :cid), 'appointments', 'Meeting with Devender', :d, '10:00:00', 30, 'active')
+        """), {"cid": chat_id, "d": future_date})
         rem_id = res.lastrowid
 
     # User modifies: "are nahi Devender nahi Rahul ke saath 11 baje kar do"
@@ -321,7 +331,7 @@ async def test_mind_changer_inplace_update_replaces_entity():
         "update_reminder",
         {
             "title": "Meeting with Rahul",
-            "due_date": "2026-11-12",
+            "due_date": future_date,
             "due_time": "11:00",
             "request_quote": "Rahul ke saath 11 baje kar do"
         },
@@ -582,6 +592,38 @@ def test_verifier_language_localization_english():
     assert passed is False
     assert "I tried, but could not complete the action" in revised
     assert "Maine koshish ki" not in revised
+
+
+@pytest.mark.asyncio
+async def test_verifier_still_rejects_cross_domain_error_when_unrelated_action_succeeded():
+    """Negative regression guard: saving a note does NOT allow claiming a failed send_email succeeded."""
+    from agent.verifier import verify_and_ground_reply
+
+    with patch(
+        "agent.verifier.audit_claims_with_llm",
+        new_callable=AsyncMock,
+        return_value={
+            "claims_action_done": True,
+            "which_action": "send_email",
+            "claims_external_fact": False,
+            "claims_route_or_travel_time": False,
+            "claims_unavailable_capability": False,
+            "sourced_by_tool": True,
+            "reason": "Draft claims email sent",
+        },
+    ), patch("agent.verifier.rewrite_reply_with_grounding", new_callable=AsyncMock, return_value=None):
+        is_grounded, revised, viols = await verify_and_ground_reply(
+            draft_reply="I have sent the email successfully.",
+            tool_results=[
+                {"status": "error", "error": "gmail_not_connected", "tool_name": "send_email"},
+                {"status": "success", "action": "save_note_or_fact", "tool_name": "save_note_or_fact"},
+            ],
+            user_query="send email to Aman and save a memo",
+            user_lang="english",
+        )
+    assert is_grounded is False
+    assert any("send_email" in v for v in viols)
+    assert "successfully" not in revised.lower() or "could not" in revised.lower()
 
 
 

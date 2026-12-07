@@ -220,10 +220,11 @@ async def test_google_callback_routes_notification_to_originating_chat():
         assert "Google account connected successfully!" in tg_post["json"]["text"]
         assert "ho gaya" not in tg_post["json"]["text"].lower()
 
-        # Verify Hinglish preference also still renders localized Hinglish cleanly
+        # Verify Hinglish preference also still renders localized Hinglish cleanly via DB-backed link
         captured_tg_posts.clear()
         import db
         db.ensure_user(canonical_chat)
+        db.link_user_identities(delivery_chat, canonical_chat, "Test linked account")
         db.set_user_language(canonical_chat, "hinglish")
         state_hi = google_auth.create_state(delivery_chat, source="tg")
         res_hi = client.get(f"/google/callback?code=mock_code_123&state={state_hi}")

@@ -13,20 +13,23 @@ from google_auth import decrypt_token, refresh_access_token
 
 logger = logging.getLogger("google_services")
 
+from core.cache import BoundedTTLCache
+
 GOOGLE = 'https://www.googleapis.com'
 
-_ACCESS_TOKEN_CACHE: dict = {}
+_ACCESS_TOKEN_CACHE = BoundedTTLCache("google.access_token", maxsize=256, ttl=3000)
 _CHAT_GMAIL_INSUFFICIENT_SCOPES: set[int] = set()
-_CALENDAR_CACHE: dict = {}
+_CALENDAR_CACHE = BoundedTTLCache("google.calendar_events", maxsize=256, ttl=120)
 
 def invalidate_calendar_cache(chat_id: int = None):
     """Invalidate in-memory Google Calendar event cache."""
-    global _CALENDAR_CACHE
     if chat_id is None:
         _CALENDAR_CACHE.clear()
     else:
         prefix = f"{chat_id}_"
-        _CALENDAR_CACHE = {k: v for k, v in _CALENDAR_CACHE.items() if not k.startswith(prefix)}
+        for k in list(_CALENDAR_CACHE.keys()):
+            if str(k).startswith(prefix):
+                _CALENDAR_CACHE.pop(k, None)
 
 def clear_gmail_insufficient_scope_cache(chat_id: int):
     """Clear cached insufficient scope flag when user reconnects Google."""
@@ -351,7 +354,7 @@ async def read_drive_document(
         "webViewLink": meta.get("webViewLink", "")
     }
 
-_USER_TZ_CACHE: dict = {}
+_USER_TZ_CACHE = BoundedTTLCache("google.user_tz", maxsize=512, ttl=3600)
 
 async def get_user_calendar_timezone(chat_id: int) -> str:
     """

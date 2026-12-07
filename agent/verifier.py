@@ -718,8 +718,17 @@ async def verify_and_ground_reply(
     audit = await audit_claims_with_llm(draft_reply, evidence_text, user_query)
 
     # Check 2A: Action Claimed Without Successful Tool Result
+    _EQUIVALENT_MUTATING_ACTIONS = {
+        "update_reminder": {"update_reminder", "create_reminder", "schedule_reminder"},
+        "create_reminder": {"create_reminder", "update_reminder", "schedule_reminder"},
+        "schedule_reminder": {"schedule_reminder", "create_reminder", "update_reminder"},
+        "update_calendar_event": {"update_calendar_event", "create_calendar_event", "create_meeting"},
+        "create_calendar_event": {"create_calendar_event", "update_calendar_event", "create_meeting"},
+        "create_meeting": {"create_meeting", "create_calendar_event"},
+    }
     if audit.get("claims_action_done"):
         which_act = (audit.get("which_action") or "").lower()
+        allowed_equiv = _EQUIVALENT_MUTATING_ACTIONS.get(which_act, set())
         # Look for matching successful mutating tool execution in tool_results
         has_tool_success = False
         for tr in tool_results:
@@ -738,8 +747,14 @@ async def verify_and_ground_reply(
                 if has_delivered_file:
                     has_tool_success = True
                     break
-                # If specific action was named, match it; else any mutating success
-                if not which_act or not tr_name or which_act in tr_name or tr_name in which_act:
+                # If specific action was named, match exact/substring OR same-domain fallback equivalent
+                if (
+                    not which_act
+                    or not tr_name
+                    or which_act in tr_name
+                    or tr_name in which_act
+                    or tr_name in allowed_equiv
+                ):
                     has_tool_success = True
                     break
 

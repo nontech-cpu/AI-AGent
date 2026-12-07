@@ -48,14 +48,17 @@ import multimodal
 
 @pytest.fixture(autouse=True)
 def reset_provider_cooldowns_fixture():
-    """Ensure LLM provider cooldowns and auth rate limiters are cleared before and after each test."""
+    """Ensure LLM provider cooldowns, frozen test clocks, and auth rate limiters are cleared before and after each test."""
     from llm.provider import reset_provider_cooldowns
     from core.security import admin_login_limiter, otp_start_limiter, otp_verify_limiter
+    from core import timeutil
+    timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
     admin_login_limiter.reset()
     otp_start_limiter.reset()
     otp_verify_limiter.reset()
     yield
+    timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
     admin_login_limiter.reset()
     otp_start_limiter.reset()

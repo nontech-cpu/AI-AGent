@@ -11,18 +11,13 @@ import core.timeutil as timeutil
 from core.file_dispatch import MIME_MAP, sanitize_filename
 from core.json_safe import safe_json_dumps
 from timing import IST
-import openpyxl
-from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
-
-from reportlab.lib.pagesizes import letter, landscape
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib import colors
 
 
 def build_contacts_excel(contacts, tasks=None) -> bytes:
     """Builds a formatted multi-sheet Excel spreadsheet containing contacts and tasks."""
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
     wb = openpyxl.Workbook()
     # Sheet 1: Contacts & Networking
     ws = wb.active
@@ -138,6 +133,11 @@ def build_styled_pdf(title: str, sections: list[dict], author: str = "SapticAI")
     Builds an executive PDF document with title, timestamp, and styled sections.
     Supports 'heading', 'text', 'paragraphs', 'bullets'/'items', and 'table' keys.
     """
+    from reportlab.lib.pagesizes import letter, landscape
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib import colors
+
     max_table_cols = max(
         (max((len(r) for r in (sec.get("table") or []) if isinstance(r, (list, tuple))), default=0)
          for sec in (sections or []) if isinstance(sec, dict)),
@@ -280,6 +280,8 @@ def build_styled_pdf(title: str, sections: list[dict], author: str = "SapticAI")
 
 
 def _style_worksheet(ws, headers: List[str], header_color: str = "1F4E79") -> None:
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
     header_fill = PatternFill(start_color=header_color, end_color=header_color, fill_type="solid")
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     thin_border = Border(
@@ -309,6 +311,7 @@ def _style_worksheet(ws, headers: List[str], header_color: str = "1F4E79") -> No
 
 def build_excel_workbook(sheets: List[Dict[str, Any]], title: str = "Export") -> bytes:
     """Build a cleanly styled multi-sheet Excel (.xlsx) workbook for arbitrary structured tables."""
+    import openpyxl
     wb = openpyxl.Workbook()
     used_names = set()
 

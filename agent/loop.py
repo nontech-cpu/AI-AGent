@@ -7,6 +7,7 @@ import os
 import re
 import json
 import time
+import uuid
 import asyncio
 import logging
 import httpx
@@ -158,9 +159,9 @@ def parse_xml_tool_calls(text: str) -> List[Dict[str, Any]]:
 
 def format_companion_tool_receipts(tool_results: list) -> str:
     """
-    Format concise companion receipts for any mutation tools that already
-    executed successfully in this turn prior to a pending confirmation action.
-    Pure structured metadata — zero brittle regexes.
+    Deterministically format receipts for all non-confirmation tool outcomes in a turn:
+    succeeded writes, failed/errored actions, missing-info blocks, uncertain outcomes,
+    and failed/incomplete contact lookups when companion writes depend on them.
     """
     if not tool_results:
         return ""
@@ -174,13 +175,54 @@ def format_companion_tool_receipts(tool_results: list) -> str:
     }
 
     receipts = []
+    has_other_non_read_or_failed = any(
+        isinstance(r, dict) and (
+            (r.get("action") or r.get("tool_name") or "") not in read_only_tools
+            or r.get("status") in ("error", "failed", "needs_info", "unknown_outcome")
+        )
+        for r in tool_results
+    )
+
     for tr in tool_results:
         if not isinstance(tr, dict):
             continue
-        if tr.get("status") not in ("success", "ok"):
+        st = tr.get("status")
+        action = tr.get("action") or tr.get("tool_name", "")
+
+        if st in ("error", "failed", "unknown_outcome", "needs_info", "ambiguous"):
+            label = action.replace("_", " ").title() if action else "Action"
+            err_code = str(tr.get("error") or "").strip()
+            if st == "unknown_outcome":
+                receipts.append(f"⚠️ **{label}**: {tr.get('message') or 'Uncertain external outcome — please verify before retrying.'}")
+            elif err_code == "time_already_passed":
+                receipts.append(f"❌ **{label}**: Requested time has already passed — not created.")
+            elif err_code == "google_account_not_connected":
+                receipts.append(f"❌ **{label}**: Google account is not connected yet.")
+            elif err_code == "unverified_recipient_email":
+                recips = tr.get("unverified_recipients") or []
+                r_lbl = ", ".join(str(x) for x in recips) if recips else "recipient"
+                receipts.append(f"❓ **{label}**: Recipient email (`{r_lbl}`) could not be verified — please share a valid saved email address.")
+            elif st == "needs_info":
+                missing = tr.get("missing") or []
+                reason = (tr.get("facts") or {}).get("reason") or tr.get("message") or (f"Missing {', '.join(missing)}" if missing else "Additional details needed.")
+                receipts.append(f"❓ **{label}**: {reason}")
+            else:
+                reason = tr.get("message") or err_code or "Could not complete action."
+                receipts.append(f"❌ **{label}**: {reason}")
             continue
 
-        action = tr.get("action") or tr.get("tool_name", "")
+        if action == "get_contact":
+            if has_other_non_read_or_failed:
+                if tr.get("found") is False:
+                    receipts.append(f"ℹ️ **Contact Lookup**: {tr.get('message') or 'Contact not found.'}")
+                elif tr.get("found") is True and not (tr.get("email") or "").strip():
+                    c_nm = tr.get("name") or "Contact"
+                    receipts.append(f"ℹ️ **Contact Lookup**: Found '{c_nm}', but no email address is stored.")
+            continue
+
+        if st not in ("success", "ok"):
+            continue
+
         if action in read_only_tools:
             continue
 
@@ -394,9 +436,15 @@ async def _run_agent_turn_impl(
         classify_confirmation_intent,
         classify_confirmation_intent_with_llm,
         execute_pending_action,
+        execute_pending_group,
         cancel_pending_action
     )
     active_pending = get_pending_action(chat_id)
+    active_pending_list = (
+        list(active_pending.get("group_actions"))
+        if isinstance(active_pending, dict) and isinstance(active_pending.get("group_actions"), list)
+        else ([active_pending] if active_pending else [])
+    )
     is_cross_q = False
 
     # 2A. 2-Step App Security Code Wipe Flow (Channel: app/web)
@@ -574,7 +622,13 @@ async def _run_agent_turn_impl(
 
         intent, extra = await classify_confirmation_intent_with_llm(user_text, active_pending, last_assistant_text=last_asst_msg)
         if intent == "confirm":
-            success, reply_msg = await execute_pending_action(chat_id, active_pending)
+            remaining_pending = []
+            if len(active_pending_list) > 1:
+                success, reply_msg, remaining_pending = await execute_pending_group(chat_id, active_pending_list, user_text=user_text)
+                called_kinds = [a.get("action_kind", "pending_action") for a in active_pending_list]
+            else:
+                success, reply_msg = await execute_pending_action(chat_id, active_pending)
+                called_kinds = [active_pending.get("action_kind", "pending_action")]
             db.log_chat_message(chat_id, "user", user_text, channel=channel)
             db.log_chat_message(chat_id, "assistant", reply_msg, channel=channel)
             try:
@@ -582,7 +636,7 @@ async def _run_agent_turn_impl(
                 log_turn_trace(
                     chat_id=chat_id,
                     message=user_text,
-                    tools_called=[active_pending.get("action_kind", "pending_action")],
+                    tools_called=called_kinds,
                     tool_results=[{"success": success, "reply": reply_msg}],
                     guard_results={},
                     latency_ms=int((time.time() - start_ts) * 1000),
@@ -595,7 +649,7 @@ async def _run_agent_turn_impl(
             return {
                 "reply": reply_msg,
                 "tool_calls_executed": [],
-                "pending_action": None,
+                "pending_action": (remaining_pending[0] if remaining_pending else None),
                 "is_grounded": True,
                 "violations": [],
                 "latency_ms": int((time.time() - start_ts) * 1000),
@@ -871,6 +925,59 @@ async def _run_agent_turn_impl(
     _today_disp_str = timeutil.now(IST).strftime("%Y-%m-%d (%a)")
     _pref_tone = (pref.get("tone") or "concise").strip()
 
+    turn_group_id = f"grp_{uuid.uuid4().hex[:12]}"
+    pending_action_slot_idx = 0
+    pending_confirmations_in_turn: List[str] = []
+    turn_verified_emails: set[str] = set()
+    turn_contact_entities: List[str] = []
+    recent_user_texts = [t.get("text") or "" for t in (all_turns or []) if t.get("role") == "user"][-6:]
+    _email_extract_re = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+    def _collect_turn_verified_emails(fn_nm: str, tr_obj: Any) -> None:
+        if not isinstance(tr_obj, dict):
+            return
+        if fn_nm in ("get_contact", "save_contact", "list_contacts", "search_user_emails", "get_schedule"):
+            if tr_obj.get("email"):
+                for em in _email_extract_re.findall(str(tr_obj["email"])):
+                    turn_verified_emails.add(em.lower())
+            if tr_obj.get("name"):
+                turn_contact_entities.append(str(tr_obj["name"]))
+            for c_item in (tr_obj.get("contacts") or []):
+                if isinstance(c_item, dict):
+                    if c_item.get("email"):
+                        for em in _email_extract_re.findall(str(c_item["email"])):
+                            turn_verified_emails.add(em.lower())
+                    if c_item.get("name"):
+                        turn_contact_entities.append(str(c_item["name"]))
+            for m_item in (tr_obj.get("emails") or []):
+                if isinstance(m_item, dict):
+                    for fld in ("sender", "from", "to"):
+                        if m_item.get(fld):
+                            for em in _email_extract_re.findall(str(m_item[fld])):
+                                turn_verified_emails.add(em.lower())
+
+    def _enqueue_turn_pending_action(akind: str, pay_obj: dict, conf_text: str, sync_proxy: bool = True) -> None:
+        nonlocal pending_action, pending_action_slot_idx, _deferred_fast_reply
+        save_pending_action(
+            chat_id,
+            akind,
+            pay_obj,
+            group_id=turn_group_id,
+            slot_index=pending_action_slot_idx,
+            request_id=turn_group_id,
+        )
+        pending_action_slot_idx += 1
+        pending_action = pay_obj
+        if sync_proxy:
+            try:
+                from main import PENDING_GOOGLE_ACTIONS
+                dict.__setitem__(PENDING_GOOGLE_ACTIONS, chat_id, pay_obj)
+            except Exception:
+                pass
+        if conf_text:
+            pending_confirmations_in_turn.append(conf_text)
+            _deferred_fast_reply = conf_text
+
     async with httpx.AsyncClient(timeout=30.0) as client:
         for iteration in range(MAX_TOOL_ITERATIONS):
             # Adaptive Output Token Budget:
@@ -1137,6 +1244,10 @@ async def _run_agent_turn_impl(
                                     "originating_chat_id": delivery_chat_id,
                                     "channel": channel,
                                     "user_lang": user_pref_lang,
+                                    "verified_emails": sorted(turn_verified_emails),
+                                    "recent_user_texts": recent_user_texts,
+                                    "contact_entities": list(turn_contact_entities),
+                                    "enforce_recipient_provenance": True,
                                 },
                             ),
                             timeout=tool_timeout,
@@ -1149,6 +1260,7 @@ async def _run_agent_turn_impl(
                 if isinstance(tool_result, dict):
                     tool_result.setdefault("action", fn_name)
                     tool_result.setdefault("tool_name", fn_name)
+                    _collect_turn_verified_emails(fn_name, tool_result)
 
                     if tool_risk == TOOL_RISK_READ and tool_result.get("status") in ("success", "ok", None):
                         read_lookup_seen_since_needs_info.update(blocked_write_clarifications.keys())
@@ -1201,7 +1313,8 @@ async def _run_agent_turn_impl(
                             "due_time": c_time,
                             "force": True
                         }
-                        save_pending_action(chat_id, fn_name, payload_cf)
+                        save_pending_action(chat_id, fn_name, payload_cf, group_id=turn_group_id, slot_index=pending_action_slot_idx, request_id=turn_group_id)
+                        pending_action_slot_idx += 1
                         pending_action = payload_cf
 
                 # Track active conversation context for seamless multi-turn references ("pehla wala", "usko", etc.)
@@ -1354,10 +1467,6 @@ async def _run_agent_turn_impl(
                                 _deferred_fast_reply = _em_fail
                                 _deferred_fast_tools.add(fn_name)
                                 continue
-                        pending_action = payload
-                        save_pending_action(chat_id, "send_email", payload)
-                        from main import PENDING_GOOGLE_ACTIONS
-                        PENDING_GOOGLE_ACTIONS[chat_id] = payload
                         _conf_msg = get_i18n_string(
                             "confirm_send_email",
                             lang=_conf_lang,
@@ -1367,13 +1476,9 @@ async def _run_agent_turn_impl(
                         )
                         if tool_result.get("suggested_email"):
                             _conf_msg = f"⚠️ **Possible typo detected**: Did you mean **{tool_result['suggested_email']}** instead of **{payload['to']}**?\n\n{_conf_msg}"
+                        _enqueue_turn_pending_action("send_email", payload, _conf_msg, sync_proxy=True)
                         token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                         messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
-                        if len(tool_calls) == 1:
-                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
-                            break
-                        _deferred_fast_reply = _conf_msg
                         _deferred_fast_tools.add(fn_name)
                         continue
 
@@ -1387,23 +1492,15 @@ async def _run_agent_turn_impl(
                             "folder_name": tool_result.get("folder_name"),
                             "created_at": timeutil.now(IST).isoformat()
                         }
-                        pending_action = payload
-                        save_pending_action(chat_id, "upload_file", payload)
-                        from main import PENDING_GOOGLE_ACTIONS
-                        PENDING_GOOGLE_ACTIONS[chat_id] = payload
                         _conf_msg = get_i18n_string(
                             "confirm_upload_file",
                             lang=_conf_lang,
                             filename=payload["filename"],
                             content_snippet=payload["content"][:150]
                         )
+                        _enqueue_turn_pending_action("upload_file", payload, _conf_msg, sync_proxy=True)
                         token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                         messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
-                        if len(tool_calls) == 1:
-                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
-                            break
-                        _deferred_fast_reply = _conf_msg
                         _deferred_fast_tools.add(fn_name)
                         continue
 
@@ -1415,22 +1512,14 @@ async def _run_agent_turn_impl(
                             "title": tool_result.get("title", "Meeting"),
                             "created_at": timeutil.now(IST).isoformat()
                         }
-                        pending_action = payload
-                        save_pending_action(chat_id, "delete_meeting", payload)
-                        from main import PENDING_GOOGLE_ACTIONS
-                        PENDING_GOOGLE_ACTIONS[chat_id] = payload
                         _conf_msg = get_i18n_string(
                             "confirm_delete_meeting",
                             lang=_conf_lang,
                             title=payload.get("title", "Meeting")
                         )
+                        _enqueue_turn_pending_action("delete_meeting", payload, _conf_msg, sync_proxy=True)
                         token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                         messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
-                        if len(tool_calls) == 1:
-                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
-                            break
-                        _deferred_fast_reply = _conf_msg
                         _deferred_fast_tools.add(fn_name)
                         continue
 
@@ -1444,21 +1533,15 @@ async def _run_agent_turn_impl(
                             "items": items,
                             "created_at": timeutil.now(IST).isoformat()
                         }
-                        pending_action = payload
-                        save_pending_action(chat_id, "delete_reminder", payload)
                         items_str = "\n".join([f"• `[ID {it.get('id')}]` {it.get('title')} ({it.get('due_date')} {it.get('due_time')})" for it in items])
                         _conf_msg = get_i18n_string(
                             "confirm_delete_reminder",
                             lang=_conf_lang,
                             items_str=items_str
                         )
+                        _enqueue_turn_pending_action("delete_reminder", payload, _conf_msg, sync_proxy=False)
                         token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                         messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
-                        if len(tool_calls) == 1:
-                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
-                            break
-                        _deferred_fast_reply = _conf_msg
                         _deferred_fast_tools.add(fn_name)
                         continue
 
@@ -1470,15 +1553,11 @@ async def _run_agent_turn_impl(
                             "start_iso": tool_result.get("start_iso"),
                             "duration_minutes": tool_result.get("duration_minutes", 30),
                             "attendees": tool_result.get("attendees", []),
+                            "recipient_provenance": tool_result.get("recipient_provenance") or {},
                             "is_video_meeting": tool_result.get("is_video_meeting", False),
                             "recurrence": tool_result.get("recurrence", "none"),
                             "created_at": timeutil.now(IST).isoformat()
                         }
-                        pending_action = payload
-                        save_pending_action(chat_id, tool_result.get("action", "create_meeting"), payload)
-                        from main import PENDING_GOOGLE_ACTIONS
-                        PENDING_GOOGLE_ACTIONS[chat_id] = payload
-
                         # Format human confirmation dialogue
                         conflicts_msg = ""
                         if tool_result.get("conflicts"):
@@ -1520,13 +1599,9 @@ async def _run_agent_turn_impl(
                             attendees=', '.join(tool_result.get('attendees', [])) if tool_result.get('attendees') else 'None'
                         )
                         _conf_msg = f"{conflicts_msg}{conf_dialogue}"
+                        _enqueue_turn_pending_action(tool_result.get("action", "create_meeting"), payload, _conf_msg, sync_proxy=True)
                         token_tracker.tool_result_tokens += estimate_tokens(clean_json)
                         messages.append({"role": "tool", "tool_call_id": call_id, "content": clean_json})
-                        if len(tool_calls) == 1:
-                            comp_receipts = format_companion_tool_receipts(tool_results_list[:-1])
-                            final_reply = f"{comp_receipts}\n\n{_conf_msg}".strip() if comp_receipts else _conf_msg
-                            break
-                        _deferred_fast_reply = _conf_msg
                         _deferred_fast_tools.add(fn_name)
                         continue
 
@@ -1537,19 +1612,35 @@ async def _run_agent_turn_impl(
                     "content": clean_json
                 })
 
-            # Combine multi-tool companion read results when a confirmation/file-delivery fired inside a parallel batch
-            if _deferred_fast_reply and not final_reply:
+            # Combine multi-tool companion read/write/error receipts when confirmation(s) or file delivery fired
+            _still_expecting_followup = bool(_is_multitask_turn and len(set(tool_calls_executed)) < _expected_task_count and iteration < 2 and any(r.get("action") == "get_contact" and r.get("found") for r in tool_results_list if isinstance(r, dict)))
+            if (pending_confirmations_in_turn or _deferred_fast_reply) and not final_reply and not _still_expecting_followup:
+                if len(pending_confirmations_in_turn) > 1:
+                    numbered_confs = "\n\n".join(
+                        f"**Pending Action #{idx}:**\n{cmsg}"
+                        for idx, cmsg in enumerate(pending_confirmations_in_turn, 1)
+                    )
+                    _conf_bundle = (
+                        f"{numbered_confs}\n\n"
+                        "Reply **`yes`** to confirm all pending actions, **`confirm 1`** / **`confirm meeting`** (etc.) to approve one, or **`cancel`**."
+                    )
+                elif len(pending_confirmations_in_turn) == 1:
+                    _conf_bundle = pending_confirmations_in_turn[0]
+                else:
+                    _conf_bundle = _deferred_fast_reply
+
                 _comp_write_receipts = format_companion_tool_receipts([
                     tr for tr in tool_results_list
-                    if isinstance(tr, dict) and (tr.get("tool_name") or tr.get("action") or "") not in _deferred_fast_tools
+                    if isinstance(tr, dict) and tr.get("status") not in ("needs_confirmation", "confirmation_required")
                 ])
                 _receipt_handled = {"save_contact", "create_reminder", "update_reminder", "delete_reminder"}
                 _companion_reads = [
                     tr for tr in tool_results_list
                     if isinstance(tr, dict)
-                    and tr.get("status") not in ("needs_confirmation", "confirmation_required")
+                    and tr.get("status") in ("success", "ok")
                     and (tr.get("tool_name") or tr.get("action") or "") not in _deferred_fast_tools
                     and (tr.get("tool_name") or tr.get("action") or "") not in _receipt_handled
+                    and (tr.get("tool_name") or tr.get("action") or "") != "get_contact"
                 ]
                 _reads_summary = ""
                 if _companion_reads:
@@ -1583,7 +1674,7 @@ async def _run_agent_turn_impl(
                             str(tr.get("message") or tr.get("summary") or "").strip()
                             for tr in _companion_reads if tr.get("message") or tr.get("summary")
                         )
-                _parts = [p for p in (_reads_summary, _comp_write_receipts, _deferred_fast_reply) if p]
+                _parts = [p for p in (_reads_summary, _comp_write_receipts, _conf_bundle) if p]
                 final_reply = "\n\n".join(_parts).strip()
 
             # Deterministic Zero-Waste Direct Return for single OAuth connect/status result
@@ -1627,7 +1718,7 @@ async def _run_agent_turn_impl(
                     pre_violations = []
                     token_tracker.verifier_skipped = True
 
-            if pending_action or final_reply:
+            if final_reply or (pending_action and not _still_expecting_followup):
                 break
 
     if not final_reply and tool_results_list:
@@ -1933,9 +2024,21 @@ async def _run_agent_turn_impl(
                         "force": True,
                         "created_at": timeutil.now(IST).isoformat()
                     }
-                    save_pending_action(chat_id, "create_reminder", payload_conf)
+                    save_pending_action(chat_id, "create_reminder", payload_conf, group_id=turn_group_id, slot_index=pending_action_slot_idx, request_id=turn_group_id)
+                    pending_action_slot_idx += 1
                     pending_action = payload_conf
                     break
+
+    # Deterministic Partial-Failure Receipt Guarantee: never hide a failed/uncertain action behind sibling success
+    if tool_results_list and final_reply:
+        _uncertain_or_failed = [
+            tr for tr in tool_results_list
+            if isinstance(tr, dict) and tr.get("status") in ("error", "failed", "unknown_outcome")
+        ]
+        if _uncertain_or_failed and not any(m in final_reply for m in ("❌", "⚠️ **", "passed", "could not", "failed", "nahi", "uncertain", "not connected")):
+            _err_receipts = format_companion_tool_receipts(_uncertain_or_failed)
+            if _err_receipts:
+                final_reply = f"{final_reply}\n\n{_err_receipts}".strip()
 
     # Phase 5: Single Authoritative Structured Grounding Verifier Audit (skip extra LLM call when main LLM chain already exhausted)
     if already_verified:

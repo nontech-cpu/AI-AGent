@@ -686,6 +686,13 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
             "title": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
             "content": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
+    },
+    "manage_invites": {
+        "risk": TOOL_RISK_REVERSIBLE_WRITE,
+        "parameters": {
+            "action": {"required": True, "default": "get_link", "can_be_found_in": ["user_message"]},
+            "code": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
+        }
     }
 }
 
@@ -699,11 +706,16 @@ def normalize_string_for_containment(s: str) -> str:
 
 
 def get_tool_metadata(tool_name: str) -> Dict[str, Any]:
-    """Returns single source of truth metadata for tool_name, or default read metadata if unlisted."""
-    return TOOL_METADATA.get(tool_name, {
-        "risk": TOOL_RISK_READ,
-        "parameters": {}
-    })
+    """Return single-source-of-truth metadata; unlisted tools fail closed as high-risk."""
+    meta = TOOL_METADATA.get(tool_name)
+    if meta is not None:
+        return meta
+    logger.warning(f"Unlisted tool requested without metadata: {tool_name!r} (failing closed)")
+    return {
+        "risk": TOOL_RISK_EXTERNAL_OR_IRREVERSIBLE,
+        "parameters": {},
+        "unlisted": True,
+    }
 
 
 def validate_evidence(
@@ -765,6 +777,15 @@ def validate_tool_call_parameters(
             arguments["category"] = arguments["query"]
 
     meta = get_tool_metadata(tool_name)
+    if meta.get("unlisted"):
+        return False, {
+            "status": "error",
+            "error": "unlisted_tool_blocked",
+            "action": tool_name,
+            "tool_name": tool_name,
+            "message": f"Tool '{tool_name}' is not registered in TOOL_METADATA and cannot execute.",
+            "next_options": ["ask_user"]
+        }
     params_meta = meta.get("parameters", {})
     missing = []
     can_be_found = set()

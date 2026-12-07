@@ -91,17 +91,34 @@ def test_debug_routes_locked_and_docs_disabled():
     assert root_res.headers.get("x-content-type-options") == "nosniff"
     assert root_res.headers.get("x-frame-options") == "SAMEORIGIN"
 
-    # GitHub Pages CORS preflight works
+    # Explicitly configured production origin is allowed
     cors_res = client.options(
         "/api/v1/auth/session",
         headers={
-            "Origin": "https://saptic-demo.github.io",
+            "Origin": "https://sapticai.shapebytes.com",
             "Access-Control-Request-Method": "POST",
             "Access-Control-Request-Headers": "Authorization,Content-Type,X-Chat-Id",
         },
     )
     assert cors_res.status_code == 200
-    assert cors_res.headers.get("access-control-allow-origin") == "https://saptic-demo.github.io"
+    assert cors_res.headers.get("access-control-allow-origin") == "https://sapticai.shapebytes.com"
+
+    # Untrusted third-party hosting subdomains and deprecated ngrok tunnels MUST be rejected
+    for blocked_origin in (
+        "https://evil-attacker.github.io",
+        "https://evil-attacker.netlify.app",
+        "https://evil-attacker.onrender.com",
+        "https://tightly-barbell-creamed.ngrok-free.dev",
+    ):
+        denied_res = client.options(
+            "/api/v1/auth/session",
+            headers={
+                "Origin": blocked_origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "Authorization,Content-Type",
+            },
+        )
+        assert denied_res.headers.get("access-control-allow-origin") != blocked_origin
 
 
 def test_admin_login_bruteforce_rate_limit_and_disable_toggle(monkeypatch):

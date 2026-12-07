@@ -111,11 +111,15 @@ BG_TASKS = set()
 from state.pending import get_pending_actions_proxy
 PENDING_GOOGLE_ACTIONS = get_pending_actions_proxy()
 
-# Website verification database and initialization
+from core.cache import BoundedTTLCache
+
+# Website verification helper (SQLite mirror restricted strictly to non-PostgreSQL local dev/tests)
 WEB_VERIFY_DB = os.getenv("PECULIARAI_WEB_VERIFY_DB", "peculiarai_web_verify.sqlite3")
 
 
 def _init_web_verify_db():
+    if engine.dialect.name == "postgresql":
+        return
     with sqlite3.connect(WEB_VERIFY_DB) as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS web_verifications (
             token TEXT PRIMARY KEY,
@@ -131,7 +135,7 @@ def _init_web_verify_db():
 
 # ---------- Texts & Master Wipe State ----------
 
-PENDING_WIPE_CODES: dict[int, dict[str, Any]] = {}
+PENDING_WIPE_CODES = BoundedTTLCache("main.pending_wipe_codes", maxsize=256, ttl=900)
 
 def _sync_send_system_email(to_email: str, subject: str, body: str) -> bool:
     """Sends an outbound transactional/security email via SMTP using BOT_EMAIL credentials."""
@@ -618,14 +622,15 @@ def find_matching_contact(text: str, contacts: list[dict]) -> dict | None:
     return None
 
 
-_UNIFIED_SCHED_CACHE: dict = {}
+_UNIFIED_SCHED_CACHE = BoundedTTLCache("main.unified_schedule", maxsize=512, ttl=120)
 
 def invalidate_unified_schedule_cache(chat_id: int = None):
-    global _UNIFIED_SCHED_CACHE
     if chat_id is None:
         _UNIFIED_SCHED_CACHE.clear()
     else:
-        _UNIFIED_SCHED_CACHE = {k: v for k, v in _UNIFIED_SCHED_CACHE.items() if k[0] != chat_id}
+        for k in list(_UNIFIED_SCHED_CACHE.keys()):
+            if isinstance(k, tuple) and len(k) > 0 and k[0] == chat_id:
+                _UNIFIED_SCHED_CACHE.pop(k, None)
 
 async def get_unified_schedule(chat_id: int, target_date: date):
     import time as _pytime
@@ -1556,7 +1561,7 @@ async def handle_mail(m):
                 )
             except Exception as exc:
                 print("website email-link source pg check failed:", repr(exc))
-            if not website_started:
+            if not website_started and engine.dialect.name != "postgresql":
                 try:
                     _init_web_verify_db()
                     with sqlite3.connect(WEB_VERIFY_DB) as conn:
@@ -1952,7 +1957,7 @@ async def connected_user_gmail_monitor_loop():
 # ---------- Google connection ----------
 
 
-_GOOGLE_CONN_CACHE: dict = {}
+_GOOGLE_CONN_CACHE = BoundedTTLCache("main.google_conn", maxsize=512, ttl=180)
 
 async def get_valid_google_connection_by_chat_id(chat_id: int) -> tuple[bool, str | None]:
     """Check if the user has a valid, unrevoked Google connection. Returns (is_connected, email)."""
@@ -2026,26 +2031,26 @@ async def start_google_connection(chat_id):
 
 
 def _safe_web_redirect(return_url: str | None, query_string: str) -> str:
-    """Ensure redirect URL stays within permitted local or production origins."""
-    fallback = os.getenv("FRONTEND_URL", "https://bucolic-dieffenbachia-c20bd0.netlify.app").rstrip("/") + "/connect.html"
+    """Ensure redirect URL stays within explicitly configured permitted origins or relative paths."""
+    from urllib.parse import urlparse
+    from core.security import get_allowed_cors_origins, get_frontend_connect_url
+
+    fallback = get_frontend_connect_url()
     if not return_url:
         target = fallback
     else:
-        from urllib.parse import urlparse
         try:
             parsed = urlparse(return_url)
-            allowed_hosts = {
-                "localhost", "127.0.0.1", "sapticai.shapebytes.com",
-                "tightly-barbell-creamed.ngrok-free.dev"
-            }
-            extra_frontend = os.getenv("FRONTEND_URL", "").strip()
-            if extra_frontend:
-                extra_host = urlparse(extra_frontend).hostname
-                if extra_host:
-                    allowed_hosts.add(extra_host)
+            allowed_hosts = set()
+            for origin in get_allowed_cors_origins():
+                host = urlparse(origin).hostname
+                if host:
+                    allowed_hosts.add(host.lower())
 
-            is_netlify = bool(parsed.hostname and parsed.hostname.endswith(".netlify.app"))
-            if parsed.hostname in allowed_hosts or is_netlify or (not parsed.netloc and parsed.path):
+            req_host = (parsed.hostname or "").lower()
+            if (req_host and req_host in allowed_hosts and parsed.scheme in {"http", "https"}) or (
+                not parsed.netloc and parsed.path and parsed.path.startswith("/") and not parsed.path.startswith("//")
+            ):
                 target = return_url.split("?")[0].split("#")[0]
             else:
                 target = fallback
@@ -2710,7 +2715,7 @@ async def handle_conversational_chat(chat_id, user_text):
     return await handle_active(chat_id, user_text)
 
 
-_CHAT_LOCKS = {}
+_CHAT_LOCKS = BoundedTTLCache("main.chat_locks", maxsize=1024)
 
 def _get_chat_lock(cid: int) -> asyncio.Lock:
     if cid not in _CHAT_LOCKS:
@@ -4613,7 +4618,16 @@ async def lifespan(app):
             from agent.prompt import build_runtime_system_prompt
             from agent.tools import _warm_tool_group_embeddings
             await asyncio.to_thread(_warm_tool_group_embeddings)
-            for cid in (1758056012, 1234828592):
+            warmup_cids = []
+            try:
+                with db.engine.connect() as _wconn:
+                    _wrows = _wconn.execute(
+                        db.text("SELECT telegram_chat_id FROM users WHERE consented_at IS NOT NULL ORDER BY id DESC LIMIT 2")
+                    ).fetchall()
+                    warmup_cids = [int(r[0]) for r in _wrows if r[0]]
+            except Exception:
+                warmup_cids = []
+            for cid in warmup_cids:
                 m_ctx = await asyncio.to_thread(assemble_memory_context, cid, "ping")
                 await build_runtime_system_prompt(cid, "ping", mem_ctx=m_ctx)
         except Exception as prompt_err:
@@ -4669,6 +4683,8 @@ OTP_BOT_USERNAME = os.getenv("TELEGRAM_OTP_BOT_USERNAME", "PeculiarAI_Verify_Bot
 
 
 def _init_web_verify_db():
+    if engine.dialect.name == "postgresql":
+        return
     with sqlite3.connect(WEB_VERIFY_DB) as conn:
         conn.execute("""CREATE TABLE IF NOT EXISTS web_verifications (
             token TEXT PRIMARY KEY,
@@ -4711,21 +4727,22 @@ def _create_web_verification(phone, device_id: str = None):
     except Exception as exc:
         print("DB create_web_verification_row error:", repr(exc))
 
-    # Local SQLite mirror for legacy compatibility / unit test fixtures
-    try:
-        _init_web_verify_db()
-        with sqlite3.connect(WEB_VERIFY_DB) as conn:
-            conn.execute(
-                "DELETE FROM web_verifications WHERE (verified = 0 AND created_at < ?) OR (created_at < ?)",
-                (now_ts - 1800, now_ts - 30 * 86400.0),
-            )
-            conn.execute(
-                "INSERT INTO web_verifications(token, phone, otp_hash, created_at, device_id) VALUES (?, ?, ?, ?, ?)",
-                (token, phone, otp_digest, now_ts, device_id),
-            )
-            conn.commit()
-    except Exception as exc:
-        print("SQLite mirror create_web_verification error:", repr(exc))
+    # Local SQLite mirror ONLY for non-PostgreSQL local dev/test fixtures
+    if engine.dialect.name != "postgresql":
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                conn.execute(
+                    "DELETE FROM web_verifications WHERE (verified = 0 AND created_at < ?) OR (created_at < ?)",
+                    (now_ts - 1800, now_ts - 30 * 86400.0),
+                )
+                conn.execute(
+                    "INSERT INTO web_verifications(token, phone, otp_hash, created_at, device_id) VALUES (?, ?, ?, ?, ?)",
+                    (token, phone, otp_digest, now_ts, device_id),
+                )
+                conn.commit()
+        except Exception as exc:
+            print("SQLite mirror create_web_verification error:", repr(exc))
     return token, otp
 
 
@@ -4751,8 +4768,8 @@ def _get_web_session_info(verification_id: str, max_age: float = 30 * 86400.0) -
     except Exception as exc:
         print("DB _get_web_session_info error:", repr(exc))
 
-    # Fallback / test fixture read from local SQLite if missing or unverified in main DB
-    if not row_tuple or not row_tuple[2]:
+    # Local SQLite fallback ONLY for non-PostgreSQL dev/test fixtures
+    if engine.dialect.name != "postgresql" and (not row_tuple or not row_tuple[2]):
         try:
             _init_web_verify_db()
             with sqlite3.connect(WEB_VERIFY_DB) as conn:
@@ -4791,19 +4808,20 @@ async def _deliver_verified_otp_to_telegram(chat_id: int, token: str, otp: str, 
     except Exception as exc:
         print("DB consume_web_verification_otp error:", repr(exc))
 
-    try:
-        _init_web_verify_db()
-        with sqlite3.connect(WEB_VERIFY_DB) as conn:
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
-            if "otp_delivery" not in cols:
-                conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
-            conn.execute(
-                "UPDATE web_verifications SET telegram_chat_id = ?, otp_delivery = NULL WHERE token = ?",
-                (str(chat_id), token),
-            )
-            conn.commit()
-    except Exception:
-        pass
+    if engine.dialect.name != "postgresql":
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+                if "otp_delivery" not in cols:
+                    conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+                conn.execute(
+                    "UPDATE web_verifications SET telegram_chat_id = ?, otp_delivery = NULL WHERE token = ?",
+                    (str(chat_id), token),
+                )
+                conn.commit()
+        except Exception:
+            pass
 
     markup = {"remove_keyboard": True} if remove_keyboard else None
     await _send_otp_bot_message(
@@ -4836,7 +4854,7 @@ async def _send_web_otp_to_telegram(chat_id, token):
     except Exception as exc:
         print("DB _send_web_otp_to_telegram read error:", repr(exc))
 
-    if created_at is None or not otp:
+    if engine.dialect.name != "postgresql" and (created_at is None or not otp):
         try:
             _init_web_verify_db()
             with sqlite3.connect(WEB_VERIFY_DB) as conn:
@@ -4962,7 +4980,7 @@ async def _handle_otp_contact_verification(chat_id: int, contact: dict):
 
     pg_row = db.get_web_verification_row(token)
     otp = pg_row.get("otp_delivery") if pg_row else None
-    if not otp or str(otp).startswith("BLOCKED:"):
+    if engine.dialect.name != "postgresql" and (not otp or str(otp).startswith("BLOCKED:")):
         try:
             with sqlite3.connect(WEB_VERIFY_DB) as conn:
                 r = conn.execute("SELECT otp_delivery FROM web_verifications WHERE token = ?", (token,)).fetchone()
@@ -5005,29 +5023,16 @@ app = FastAPI(
     openapi_url="/openapi.json" if _enable_api_docs else None,
 )
 
-# CORS: allow the local frontend and the configured production/testing origins.
-_allowed_origins = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:8000",
-    "http://127.0.0.1:8000",
-    "https://sapticai.shapebytes.com",
-    "https://tightly-barbell-creamed.ngrok-free.dev",
-]
-_extra_origin = os.getenv("FRONTEND_URL", "").strip()
-if _extra_origin and _extra_origin not in _allowed_origins:
-    _allowed_origins.append(_extra_origin)
-_allowed_origins_env = os.getenv("ALLOWED_ORIGINS", "").strip()
-if _allowed_origins_env:
-    for _o in _allowed_origins_env.split(","):
-        _o = _o.strip()
-        if _o and _o not in _allowed_origins:
-            _allowed_origins.append(_o)
+# CORS: explicit configured origins only (no wildcard third-party hosting regexes or ngrok tunnels).
+from core.security import get_allowed_cors_origins, get_allowed_cors_origin_regex
+
+_allowed_origins = get_allowed_cors_origins()
+_allowed_origin_regex = get_allowed_cors_origin_regex()
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_allowed_origins,
-    allow_origin_regex=r"^(https://[a-zA-Z0-9-]+\.(netlify\.app|github\.io|vercel\.app|onrender\.com)|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
+    allow_origin_regex=_allowed_origin_regex,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -5082,17 +5087,17 @@ async def web_verification_start(request: Request):
         set_web_verification_otp_delivery(token, otp)
     except Exception as exc:
         print("DB set_web_verification_otp_delivery error:", repr(exc))
-    try:
-        _init_web_verify_db()
-        with sqlite3.connect(WEB_VERIFY_DB) as conn:
-            # Store the delivery code only until the Telegram deep link is opened; it is cleared on delivery.
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
-            if "otp_delivery" not in cols:
-                conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
-            conn.execute("UPDATE web_verifications SET otp_delivery = ? WHERE token = ?", (otp, token))
-            conn.commit()
-    except Exception:
-        pass
+    if engine.dialect.name != "postgresql":
+        try:
+            _init_web_verify_db()
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                cols = {r[1] for r in conn.execute("PRAGMA table_info(web_verifications)").fetchall()}
+                if "otp_delivery" not in cols:
+                    conn.execute("ALTER TABLE web_verifications ADD COLUMN otp_delivery TEXT")
+                conn.execute("UPDATE web_verifications SET otp_delivery = ? WHERE token = ?", (otp, token))
+                conn.commit()
+        except Exception:
+            pass
     return {"verification_id": token, "telegram_url": f"https://t.me/{OTP_BOT_USERNAME}?start=verify_{token}", "expires_in_seconds": 600}
 
 
@@ -5151,7 +5156,7 @@ async def web_verification_verify(request: Request):
                 )
         except Exception as exc:
             print("DB web_verification_verify read error:", repr(exc))
-        if not r or not r[2]:
+        if engine.dialect.name != "postgresql" and (not r or not r[2]):
             try:
                 _init_web_verify_db()
                 with sqlite3.connect(WEB_VERIFY_DB) as conn:
@@ -5223,12 +5228,13 @@ async def web_verification_verify(request: Request):
             increment_web_verification_attempts(token)
         except Exception:
             pass
-        try:
-            with sqlite3.connect(WEB_VERIFY_DB) as conn:
-                conn.execute("UPDATE web_verifications SET attempts = attempts + 1 WHERE token = ?", (token,))
-                conn.commit()
-        except Exception:
-            pass
+        if engine.dialect.name != "postgresql":
+            try:
+                with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                    conn.execute("UPDATE web_verifications SET attempts = attempts + 1 WHERE token = ?", (token,))
+                    conn.commit()
+            except Exception:
+                pass
         raise HTTPException(status_code=400, detail="Incorrect code")
 
     def _finalize_verify_db():
@@ -5237,14 +5243,15 @@ async def web_verification_verify(request: Request):
             mark_web_verification_verified(token, device_id=device_id)
         except Exception as exc:
             print("DB mark_web_verification_verified error:", repr(exc))
-        try:
-            with sqlite3.connect(WEB_VERIFY_DB) as conn:
-                conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
-                if device_id:
-                    conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
-                conn.commit()
-        except Exception:
-            pass
+        if engine.dialect.name != "postgresql":
+            try:
+                with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                    conn.execute("UPDATE web_verifications SET verified = 1 WHERE token = ?", (token,))
+                    if device_id:
+                        conn.execute("UPDATE web_verifications SET device_id = ? WHERE token = ?", (device_id, token))
+                    conn.commit()
+            except Exception:
+                pass
 
         if chat_id and active_device_id:
             try:
@@ -5340,22 +5347,23 @@ async def web_email_link_start(request: Request):
         record_web_email_link_source(addr, int(chat_id), verification_id, _time.time() + 3600)
     except Exception as exc:
         print("DB record_web_email_link_source error:", repr(exc))
-    try:
-        with sqlite3.connect(WEB_VERIFY_DB) as conn:
-            conn.execute("""CREATE TABLE IF NOT EXISTS web_email_link_sources (
-                email TEXT NOT NULL,
-                telegram_chat_id INTEGER NOT NULL,
-                verification_id TEXT NOT NULL,
-                expires_at REAL NOT NULL,
-                PRIMARY KEY (email, telegram_chat_id)
-            )""")
-            conn.execute(
-                "INSERT OR REPLACE INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at) VALUES (?, ?, ?, ?)",
-                (addr, chat_id, verification_id, _time.time() + 3600),
-            )
-            conn.commit()
-    except Exception:
-        pass
+    if engine.dialect.name != "postgresql":
+        try:
+            with sqlite3.connect(WEB_VERIFY_DB) as conn:
+                conn.execute("""CREATE TABLE IF NOT EXISTS web_email_link_sources (
+                    email TEXT NOT NULL,
+                    telegram_chat_id INTEGER NOT NULL,
+                    verification_id TEXT NOT NULL,
+                    expires_at REAL NOT NULL,
+                    PRIMARY KEY (email, telegram_chat_id)
+                )""")
+                conn.execute(
+                    "INSERT OR REPLACE INTO web_email_link_sources (email, telegram_chat_id, verification_id, expires_at) VALUES (?, ?, ?, ?)",
+                    (addr, chat_id, verification_id, _time.time() + 3600),
+                )
+                conn.commit()
+        except Exception:
+            pass
 
     from urllib.parse import quote
     subject = "Verify my email for SapticAI"
@@ -6488,6 +6496,11 @@ def health(response: Response):
     status_code = 200 if is_healthy else 503
     response.status_code = status_code
 
+    from core.resource_profile import get_resource_snapshot
+    from core.cache import get_all_cache_metrics
+    res_snap = get_resource_snapshot()
+    cache_snap = get_all_cache_metrics()
+
     return {
         "status": "healthy" if is_healthy else "degraded",
         "database": {
@@ -6501,11 +6514,100 @@ def health(response: Response):
             "fallback": fallback_provider
         },
         "embeddings": {
-            "status": "ready" if emb_ok else "degraded"
+            "status": "ready" if emb_ok else "degraded",
+            "local_disabled": res_snap["disable_local_embeddings"],
+        },
+        "resources": {
+            "profile": res_snap["name"],
+            "rss_mb": res_snap["rss_mb"],
+            "memory_budget_mb": res_snap["memory_budget_mb"],
+            "memory_pressure": res_snap["memory_pressure"],
+            "max_workers": res_snap["max_workers"],
+        },
+        "db_pool": db.get_db_pool_metrics(),
+        "caches": {
+            "total_caches": cache_snap["total_caches"],
+            "total_entries": cache_snap["total_entries"],
+            "total_evictions": cache_snap["total_evictions"],
         },
         "agent_core": os.getenv("AGENT_CORE", "v2").lower(),
         "timestamp": timeutil.now(IST).isoformat(),
         "version": "v2.4.0"
+    }
+
+
+@app.get("/health/ready")
+def health_ready(response: Response):
+    """Lightweight Kubernetes/Render readiness probe failing closed if DB or LLM config is unready."""
+    db_ok = False
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+    llm_ok = bool(os.getenv("GEMINI_API_KEY") or os.getenv("GROQ_API_KEY"))
+    ready = db_ok and llm_ok
+    response.status_code = 200 if ready else 503
+    from core.resource_profile import get_resource_snapshot
+    res_snap = get_resource_snapshot()
+    return {
+        "ready": ready,
+        "db_ok": db_ok,
+        "llm_ok": llm_ok,
+        "profile": res_snap["name"],
+        "rss_mb": res_snap["rss_mb"],
+        "memory_pressure": res_snap["memory_pressure"],
+        "timestamp": timeutil.now(IST).isoformat(),
+    }
+
+
+_CRON_LOOP_LOCKS: "weakref.WeakKeyDictionary" = __import__("weakref").WeakKeyDictionary()
+
+
+@app.post("/internal/cron/tick")
+async def internal_cron_tick(request: Request):
+    """
+    Mode B authenticated, idempotent external scheduler wake-up/catch-up trigger.
+    Requires CRON_SECRET or WEBHOOK_SECRET via `X-Cron-Secret` or `Authorization: Bearer <secret>`.
+    """
+    import hmac as _hmac
+    expected = (os.getenv("CRON_SECRET", "").strip() or os.getenv("WEBHOOK_SECRET", "").strip())
+    if not expected:
+        raise HTTPException(status_code=503, detail="Scheduler secret not configured.")
+
+    supplied = (request.headers.get("X-Cron-Secret") or "").strip()
+    if not supplied:
+        auth_h = (request.headers.get("Authorization") or "").strip()
+        if auth_h.lower().startswith("bearer "):
+            supplied = auth_h.split(" ", 1)[1].strip()
+
+    if not supplied or not _hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=401, detail="Unauthorized scheduler invocation.")
+
+    loop = asyncio.get_running_loop()
+    cron_lock = _CRON_LOOP_LOCKS.get(loop)
+    if cron_lock is None:
+        cron_lock = asyncio.Lock()
+        _CRON_LOOP_LOCKS[loop] = cron_lock
+
+    try:
+        async with cron_lock:
+            dispatched = await asyncio.wait_for(
+                run_reminders(worker_id=f"external_cron_{os.getpid()}", is_catchup=True),
+                timeout=25.0,
+            )
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="Scheduler tick timed out safely.")
+    except Exception:
+        logging.getLogger("uvicorn").exception("External cron tick error")
+        raise HTTPException(status_code=500, detail="Scheduler tick encountered an internal error.")
+
+    return {
+        "status": "ok",
+        "mode": "external_cron_catchup",
+        "dispatched": int(dispatched or 0),
+        "timestamp": timeutil.now(IST).isoformat(),
     }
 
 

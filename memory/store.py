@@ -183,8 +183,9 @@ def _init_sqlite_if_needed():
 
 def _get_embedding_model():
     """Lazy load FastEmbed embedding model (sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2, 384 dimensions)."""
-    # Cloud / Render environment or explicit disable: NEVER load heavy 330MB ONNX model into 512MB RAM
-    if os.getenv("GEMINI_API_KEY") or os.getenv("RENDER") or os.getenv("DISABLE_LOCAL_EMBEDDINGS", "1").lower() in ("1", "true", "yes"):
+    # Cloud / Render environment or 512 MB tier: NEVER load heavy ONNX model into 512 MB RAM
+    from core.resource_profile import is_local_ml_allowed
+    if os.getenv("GEMINI_API_KEY") or os.getenv("RENDER") or not is_local_ml_allowed():
         return None
     global _EMBED_MODEL
     if _EMBED_MODEL is None:
@@ -197,7 +198,9 @@ def _get_embedding_model():
     return _EMBED_MODEL if _EMBED_MODEL is not False else None
 
 
-_EMBED_QUERY_CACHE: dict = {}
+from core.cache import BoundedTTLCache
+
+_EMBED_QUERY_CACHE = BoundedTTLCache("memory.embed_query", maxsize=512, ttl=1800)
 _EMBED_SESSION = None
 _EMBED_MODEL_COOLDOWNS: dict = {}
 
@@ -389,13 +392,13 @@ def embed_texts_batch(contents: List[str], is_query: bool = False) -> List[Optio
     return results
 
 
-_RESOLVED_USER_ID_CACHE: Dict[int, int] = {}
-_MEASUREMENTS_CACHE: Dict[Tuple, Dict[str, Any]] = {}
-_CORE_PROFILE_CACHE: Dict[int, Dict[str, Any]] = {}
-_CONV_SUMMARY_CACHE: Dict[int, Dict[str, Any]] = {}
-_WORKING_CTX_CACHE: Dict[int, Dict[str, Any]] = {}
-_RECENT_ACTIONS_CACHE: Dict[Tuple, Dict[str, Any]] = {}
-_PROJECTS_CACHE: Dict[int, Dict[str, Any]] = {}
+_RESOLVED_USER_ID_CACHE = BoundedTTLCache("memory.resolved_uid", maxsize=512, ttl=1800)
+_MEASUREMENTS_CACHE = BoundedTTLCache("memory.measurements", maxsize=256, ttl=300)
+_CORE_PROFILE_CACHE = BoundedTTLCache("memory.core_profile", maxsize=512, ttl=300)
+_CONV_SUMMARY_CACHE = BoundedTTLCache("memory.conv_summary", maxsize=512, ttl=300)
+_WORKING_CTX_CACHE = BoundedTTLCache("memory.working_ctx", maxsize=512, ttl=300)
+_RECENT_ACTIONS_CACHE = BoundedTTLCache("memory.recent_actions", maxsize=512, ttl=180)
+_PROJECTS_CACHE = BoundedTTLCache("memory.projects", maxsize=512, ttl=300)
 
 def enqueue_embedding_retry(memory_id: int, error_msg: str = "Pending embedding"):
     """Enqueues a memory ID into embedding_retry_queue for background processing."""
@@ -740,7 +743,7 @@ def add_entity_alias(entity_id: int, alias: str):
         conn.commit()
 
 
-_USER_ENTITIES_CACHE: Dict[int, Any] = {}
+_USER_ENTITIES_CACHE = BoundedTTLCache("memory.entities", maxsize=512, ttl=300)
 
 def invalidate_entity_cache(user_id: int):
     _USER_ENTITIES_CACHE.pop(user_id, None)
@@ -1356,7 +1359,7 @@ def save_user_semantic_fact(user_id: int, fact: str, category: str = "general") 
     )
 
 
-_FACTS_CACHE: dict = {}
+_FACTS_CACHE = BoundedTTLCache("memory.facts", maxsize=512, ttl=300)
 
 def get_user_semantic_facts(user_id: int, category: Optional[str] = None) -> List[Dict[str, Any]]:
     """Retrieves saved life facts and preferences."""

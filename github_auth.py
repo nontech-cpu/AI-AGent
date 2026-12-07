@@ -61,16 +61,26 @@ def clean_public_base_url(url: Optional[str] = None) -> str:
 def github_callback_url() -> str:
     base = clean_public_base_url()
     if not base:
-        return "http://localhost:8001/auth/github/callback"
+        raise RuntimeError("GitHub OAuth configuration error: PUBLIC_BASE_URL is required for callback URI.")
+    parsed = urlparse(base)
+    if os.getenv("RENDER", "").strip().lower() == "true" or os.getenv("ENVIRONMENT", "").strip().lower() == "production" or os.getenv("ENV", "").strip().lower() == "production":
+        if parsed.scheme != "https":
+            raise RuntimeError("GitHub OAuth security error: HTTPS PUBLIC_BASE_URL is required in production.")
     return f"{base}/auth/github/callback"
 
 
 def _state_signature(payload: str) -> str:
-    secret = (WEBHOOK_SECRET or os.getenv("WEBHOOK_SECRET", "") or "peculiar_github_oauth_fallback_secret").encode("utf-8")
+    raw_secret = (
+        os.getenv("GITHUB_STATE_SECRET", "").strip()
+        or os.getenv("WEBHOOK_SECRET", "").strip()
+        or WEBHOOK_SECRET
+    )
+    if not raw_secret:
+        raise RuntimeError("GitHub OAuth security error: WEBHOOK_SECRET or GITHUB_STATE_SECRET is required.")
     return hmac.new(
-        secret,
+        raw_secret.encode("utf-8"),
         payload.encode("utf-8"),
-        hashlib.sha256
+        hashlib.sha256,
     ).hexdigest()
 
 

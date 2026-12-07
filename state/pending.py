@@ -5,9 +5,10 @@ Allows user cross-questions without losing pending action state, surviving serve
 """
 import json
 import re
+import uuid
 import logging
 from datetime import datetime, timezone, timedelta
-from typing import Optional, Dict, Any, Tuple
+from typing import Optional, Dict, Any, Tuple, List
 from sqlalchemy import text
 
 import db
@@ -16,17 +17,28 @@ import core.timeutil as timeutil
 
 logger = logging.getLogger("peculiar_state")
 
-_TABLE_INITIALIZED = (db.engine.dialect.name != "sqlite")
+_PENDING_SYNCED_ENGINE_ID: Optional[int] = None
 
 
 def ensure_pending_table():
-    """Ensure the pending_actions table exists in PostgreSQL or SQLite."""
-    global _TABLE_INITIALIZED
-    dialect = db.engine.dialect.name
-    if _TABLE_INITIALIZED and dialect != "sqlite":
+    """Ensure pending_action_groups & pending_actions tables exist and include multi-action columns."""
+    global _PENDING_SYNCED_ENGINE_ID
+    cur_eng_id = id(db.engine)
+    if _PENDING_SYNCED_ENGINE_ID == cur_eng_id:
         return
+    dialect = db.engine.dialect.name
     with db.engine.begin() as conn:
         if dialect == "sqlite":
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS pending_action_groups (
+                    group_id TEXT PRIMARY KEY,
+                    chat_id INTEGER NOT NULL,
+                    request_id TEXT,
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TIMESTAMP
+                )
+            """))
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS pending_actions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -35,13 +47,47 @@ def ensure_pending_table():
                     payload TEXT NOT NULL DEFAULT '{}',
                     status TEXT NOT NULL DEFAULT 'pending',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                    expires_at TIMESTAMP
+                    expires_at TIMESTAMP,
+                    group_id TEXT,
+                    action_uid TEXT,
+                    risk_level TEXT DEFAULT 'external_or_irreversible',
+                    idempotency_key TEXT,
+                    execution_result TEXT,
+                    error_code TEXT,
+                    slot_index INTEGER DEFAULT 0
                 )
             """))
+            existing_cols = {
+                r[1] for r in conn.execute(text("PRAGMA table_info(pending_actions)")).fetchall()
+            }
+            for col_name, col_ddl in (
+                ("group_id", "TEXT"),
+                ("action_uid", "TEXT"),
+                ("risk_level", "TEXT DEFAULT 'external_or_irreversible'"),
+                ("idempotency_key", "TEXT"),
+                ("execution_result", "TEXT"),
+                ("error_code", "TEXT"),
+                ("slot_index", "INTEGER DEFAULT 0"),
+            ):
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE pending_actions ADD COLUMN {col_name} {col_ddl}"))
             conn.execute(text("""
                 CREATE INDEX IF NOT EXISTS idx_pending_chat_status ON pending_actions (chat_id, status)
             """))
+            conn.execute(text("""
+                CREATE INDEX IF NOT EXISTS idx_pending_group_id ON pending_actions (chat_id, group_id, status)
+            """))
         else:
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS pending_action_groups (
+                    group_id TEXT PRIMARY KEY,
+                    chat_id BIGINT NOT NULL,
+                    request_id TEXT,
+                    status VARCHAR(32) NOT NULL DEFAULT 'active',
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TIMESTAMP WITH TIME ZONE
+                )
+            """))
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS pending_actions (
                     id SERIAL PRIMARY KEY,
@@ -50,161 +96,290 @@ def ensure_pending_table():
                     payload JSONB NOT NULL DEFAULT '{}',
                     status VARCHAR(32) NOT NULL DEFAULT 'pending',
                     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
-                    expires_at TIMESTAMP WITH TIME ZONE
+                    expires_at TIMESTAMP WITH TIME ZONE,
+                    group_id TEXT,
+                    action_uid TEXT,
+                    risk_level TEXT DEFAULT 'external_or_irreversible',
+                    idempotency_key TEXT,
+                    execution_result TEXT,
+                    error_code TEXT,
+                    slot_index INTEGER DEFAULT 0
                 )
             """))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS group_id TEXT"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS action_uid TEXT"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS risk_level TEXT DEFAULT 'external_or_irreversible'"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS idempotency_key TEXT"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS execution_result TEXT"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS error_code TEXT"))
+            conn.execute(text("ALTER TABLE pending_actions ADD COLUMN IF NOT EXISTS slot_index INTEGER DEFAULT 0"))
             conn.execute(text("""
                 CREATE INDEX IF NOT EXISTS idx_pending_chat_status ON pending_actions (chat_id, status)
             """))
-    _TABLE_INITIALIZED = True
+            conn.execute(text("""
+                CREATE INDEX IF NOT EXISTS idx_pending_group_id ON pending_actions (chat_id, group_id, status)
+            """))
+    _PENDING_SYNCED_ENGINE_ID = cur_eng_id
 
 
-def save_pending_action(chat_id: int, action_kind: str, payload: dict, expires_minutes: int = 10) -> int:
-    _PENDING_ACTION_CACHE.pop(chat_id, None)
-    """
-    Saves or replaces a pending confirmation action in the database.
-    Previous unconfirmed actions for the user are marked as 'superseded'.
+def _parse_utc_datetime(val: Any) -> Optional[datetime]:
+    if val is None:
+        return None
+    if isinstance(val, str):
+        try:
+            dt = datetime.fromisoformat(val.replace("Z", "+00:00"))
+        except Exception:
+            return None
+    elif isinstance(val, datetime):
+        dt = val
+    else:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc)
+    return dt.replace(tzinfo=timezone.utc)
+
+
+def save_pending_action(
+    chat_id: int,
+    action_kind: str,
+    payload: dict,
+    expires_minutes: int = 10,
+    group_id: Optional[str] = None,
+    slot_index: int = 0,
+    risk_level: Optional[str] = None,
+    idempotency_key: Optional[str] = None,
+    request_id: Optional[str] = None,
+) -> int:
+    """Save a pending confirmation action in DB.
+
+    When group_id is None (single-slot legacy calls across turns), previous pending actions
+    for chat_id are marked 'superseded'. When group_id is provided, sibling pending actions
+    sharing the same group_id are preserved side-by-side without overwriting one another.
     """
     ensure_pending_table()
     now_utc = timeutil.now(timezone.utc)
     expires_utc = now_utc + timedelta(minutes=expires_minutes)
     dialect = db.engine.dialect.name
 
-    payload_clean = dict(payload)
-    # Ensure created_at in payload is JSON serializable
+    payload_clean = dict(payload or {})
     if "created_at" in payload_clean and isinstance(payload_clean["created_at"], datetime):
         payload_clean["created_at"] = payload_clean["created_at"].isoformat()
 
+    if not risk_level:
+        try:
+            from agent.tool_metadata import get_tool_metadata
+            risk_level = get_tool_metadata(action_kind).get("risk", "external_or_irreversible")
+        except Exception:
+            risk_level = "external_or_irreversible"
+
+    if not idempotency_key:
+        try:
+            from core.idempotency import compute_idempotency_key
+            key_basis = {k: v for k, v in payload_clean.items() if k not in ("created_at", "action_uid", "group_id")}
+            idempotency_key = compute_idempotency_key(int(chat_id), action_kind, key_basis)
+        except Exception:
+            idempotency_key = uuid.uuid4().hex
+
+    action_uid = payload_clean.get("action_uid") or f"act_{uuid.uuid4().hex[:10]}"
     payload_json = json.dumps(payload_clean, default=str)
 
     with db.engine.begin() as conn:
-        # Supersede any active pending actions for this user
-        conn.execute(text("""
-            UPDATE pending_actions
-            SET status = 'superseded'
-            WHERE chat_id = :chat_id AND status = 'pending'
-        """), {"chat_id": chat_id})
+        if group_id:
+            conn.execute(text("""
+                UPDATE pending_actions
+                SET status = 'superseded'
+                WHERE chat_id = :chat_id AND status = 'pending' AND (group_id IS NULL OR group_id != :gid)
+            """), {"chat_id": chat_id, "gid": group_id})
+            if dialect == "sqlite":
+                conn.execute(text("""
+                    INSERT OR IGNORE INTO pending_action_groups (group_id, chat_id, request_id, status, created_at, expires_at)
+                    VALUES (:gid, :chat_id, :rid, 'active', :created_at, :expires_at)
+                """), {
+                    "gid": group_id,
+                    "chat_id": chat_id,
+                    "rid": request_id or group_id,
+                    "created_at": now_utc,
+                    "expires_at": expires_utc,
+                })
+            else:
+                conn.execute(text("""
+                    INSERT INTO pending_action_groups (group_id, chat_id, request_id, status, created_at, expires_at)
+                    VALUES (:gid, :chat_id, :rid, 'active', :created_at, :expires_at)
+                    ON CONFLICT (group_id) DO NOTHING
+                """), {
+                    "gid": group_id,
+                    "chat_id": chat_id,
+                    "rid": request_id or group_id,
+                    "created_at": now_utc,
+                    "expires_at": expires_utc,
+                })
+        else:
+            conn.execute(text("""
+                UPDATE pending_actions
+                SET status = 'superseded'
+                WHERE chat_id = :chat_id AND status = 'pending'
+            """), {"chat_id": chat_id})
 
+        params = {
+            "chat_id": chat_id,
+            "action_kind": action_kind,
+            "payload": payload_json,
+            "created_at": now_utc,
+            "expires_at": expires_utc,
+            "gid": group_id,
+            "auid": action_uid,
+            "risk": risk_level,
+            "ikey": idempotency_key,
+            "slot": int(slot_index or 0),
+        }
         if dialect == "sqlite":
             conn.execute(text("""
-                INSERT INTO pending_actions (chat_id, action_kind, payload, status, created_at, expires_at)
-                VALUES (:chat_id, :action_kind, :payload, 'pending', :created_at, :expires_at)
-            """), {
-                "chat_id": chat_id,
-                "action_kind": action_kind,
-                "payload": payload_json,
-                "created_at": now_utc,
-                "expires_at": expires_utc
-            })
+                INSERT INTO pending_actions
+                    (chat_id, action_kind, payload, status, created_at, expires_at, group_id, action_uid, risk_level, idempotency_key, slot_index)
+                VALUES (:chat_id, :action_kind, :payload, 'pending', :created_at, :expires_at, :gid, :auid, :risk, :ikey, :slot)
+            """), params)
             action_id = conn.execute(text("SELECT last_insert_rowid()")).scalar()
         else:
             action_id = conn.execute(text("""
-                INSERT INTO pending_actions (chat_id, action_kind, payload, status, created_at, expires_at)
-                VALUES (:chat_id, :action_kind, CAST(:payload AS jsonb), 'pending', :created_at, :expires_at)
+                INSERT INTO pending_actions
+                    (chat_id, action_kind, payload, status, created_at, expires_at, group_id, action_uid, risk_level, idempotency_key, slot_index)
+                VALUES (:chat_id, :action_kind, CAST(:payload AS jsonb), 'pending', :created_at, :expires_at, :gid, :auid, :risk, :ikey, :slot)
                 RETURNING id
-            """), {
-                "chat_id": chat_id,
-                "action_kind": action_kind,
-                "payload": payload_json,
-                "created_at": now_utc,
-                "expires_at": expires_utc
-            }).scalar()
+            """), params).scalar()
 
     _PENDING_ACTION_CACHE.pop(chat_id, None)
     return action_id
 
 
-_PENDING_ACTION_CACHE: dict = {}
+from core.cache import BoundedTTLCache
+
+_PENDING_ACTION_CACHE = BoundedTTLCache("state.pending_action", maxsize=512, ttl=120)
+
+
+def get_pending_actions(chat_id: int) -> List[Dict[str, Any]]:
+    """Retrieve all active non-expired pending actions for chat_id ordered by slot/id."""
+    ensure_pending_table()
+    now_utc = timeutil.now(timezone.utc)
+    results: List[Dict[str, Any]] = []
+    expired_ids: List[int] = []
+    with db.engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT id, chat_id, action_kind, payload, status, created_at, expires_at,
+                   group_id, action_uid, risk_level, idempotency_key, slot_index
+            FROM pending_actions
+            WHERE chat_id = :chat_id AND status = 'pending'
+            ORDER BY COALESCE(slot_index, 0) ASC, id ASC
+        """), {"chat_id": chat_id}).fetchall()
+
+        for row in rows:
+            action_id, c_id, action_kind, payload_raw, status, created_at, expires_at, gid, auid, risk, ikey, slot = row
+            exp_utc = _parse_utc_datetime(expires_at)
+            if exp_utc is not None and now_utc > exp_utc:
+                expired_ids.append(action_id)
+                continue
+
+            if isinstance(payload_raw, str):
+                try:
+                    payload = json.loads(payload_raw)
+                except Exception:
+                    payload = {}
+            elif isinstance(payload_raw, dict):
+                payload = payload_raw
+            else:
+                payload = {}
+
+            results.append({
+                "id": action_id,
+                "chat_id": c_id,
+                "action_kind": action_kind,
+                "payload": payload,
+                "status": status,
+                "created_at": created_at,
+                "expires_at": expires_at,
+                "group_id": gid,
+                "action_uid": auid,
+                "risk_level": risk,
+                "idempotency_key": ikey,
+                "slot_index": slot or 0,
+            })
+
+    if expired_ids:
+        try:
+            with db.engine.begin() as upd_conn:
+                for eid in expired_ids:
+                    upd_conn.execute(text("UPDATE pending_actions SET status = 'expired' WHERE id = :id"), {"id": eid})
+        except Exception:
+            pass
+    return results
+
 
 def get_pending_action(chat_id: int) -> Optional[Dict[str, Any]]:
-    """
-    Retrieves the current pending action for chat_id from the database.
-    Returns None if no action is pending or if it has expired.
-    """
+    """Retrieve the active pending action (or head of multi-action group) for chat_id."""
     import time as _pytime
     now_ts = _pytime.time()
     cached = _PENDING_ACTION_CACHE.get(chat_id)
     if cached and (now_ts < cached["exp"]):
         return cached["val"]
-    ensure_pending_table()
-    with db.engine.connect() as conn:
-        row = conn.execute(text("""
-            SELECT id, chat_id, action_kind, payload, status, created_at, expires_at
-            FROM pending_actions
-            WHERE chat_id = :chat_id AND status = 'pending'
-            ORDER BY id DESC
-            LIMIT 1
-        """), {"chat_id": chat_id}).fetchone()
 
-        if not row:
-            _PENDING_ACTION_CACHE[chat_id] = {"exp": now_ts + 60.0, "val": None}
-            return None
+    actions = get_pending_actions(chat_id)
+    if not actions:
+        _PENDING_ACTION_CACHE[chat_id] = {"exp": now_ts + 60.0, "val": None}
+        return None
 
-        action_id, c_id, action_kind, payload_raw, status, created_at, expires_at = row
-
-        # Check expiration
-        if expires_at is not None:
-            now_utc = timeutil.now(timezone.utc)
-            if isinstance(expires_at, str):
-                try:
-                    exp_dt = datetime.fromisoformat(expires_at)
-                except Exception:
-                    exp_dt = None
-            else:
-                exp_dt = expires_at
-
-            if exp_dt is not None:
-                if hasattr(exp_dt, "tzinfo") and exp_dt.tzinfo is not None:
-                    exp_utc = exp_dt.astimezone(timezone.utc)
-                else:
-                    exp_utc = exp_dt.replace(tzinfo=timezone.utc)
-                if now_utc > exp_utc:
-                    with db.engine.begin() as upd_conn:
-                        upd_conn.execute(text("UPDATE pending_actions SET status = 'expired' WHERE id = :id"), {"id": action_id})
-                    return None
-
-        if isinstance(payload_raw, str):
-            try:
-                payload = json.loads(payload_raw)
-            except Exception:
-                payload = {}
-        elif isinstance(payload_raw, dict):
-            payload = payload_raw
-        else:
-            payload = {}
-
-        res = {
-            "id": action_id,
-            "chat_id": c_id,
-            "action_kind": action_kind,
-            "payload": payload,
-            "status": status,
-            "created_at": created_at,
-            "expires_at": expires_at
-        }
-        _PENDING_ACTION_CACHE[chat_id] = {"exp": now_ts + 60.0, "val": res}
-        return res
+    res = dict(actions[0])
+    if len(actions) > 1:
+        res["group_actions"] = actions
+        res["sibling_count"] = len(actions)
+    _PENDING_ACTION_CACHE[chat_id] = {"exp": now_ts + 60.0, "val": res}
+    return res
 
 
-def complete_pending_action(action_id: int, status: str = "confirmed") -> None:
-    """Marks a pending action as confirmed, cancelled, or superseded in the DB."""
+def complete_pending_action(
+    action_id: int,
+    status: str = "confirmed",
+    execution_result: Optional[Any] = None,
+    error_code: Optional[str] = None,
+) -> None:
+    """Mark a pending action with its final lifecycle state and structured result in DB."""
     _PENDING_ACTION_CACHE.clear()
     ensure_pending_table()
+    res_json = None
+    if execution_result is not None:
+        try:
+            res_json = json.dumps(execution_result, default=str, ensure_ascii=False)
+        except Exception:
+            res_json = str(execution_result)
     with db.engine.begin() as conn:
         conn.execute(text("""
             UPDATE pending_actions
-            SET status = :status
+            SET status = :status,
+                execution_result = COALESCE(:res_json, execution_result),
+                error_code = COALESCE(:err_code, error_code)
             WHERE id = :id
-        """), {"id": action_id, "status": status})
+        """), {
+            "id": action_id,
+            "status": status,
+            "res_json": res_json,
+            "err_code": error_code[:120] if error_code else None,
+        })
 
 
-def cancel_pending_action(chat_id: int) -> Optional[Dict[str, Any]]:
-    """Cancels the active pending action for chat_id."""
+def cancel_pending_action(chat_id: int, action_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    """Cancel one targeted pending action (if action_id given) or all active pending actions for chat_id."""
     _PENDING_ACTION_CACHE.pop(chat_id, None)
-    pending = get_pending_action(chat_id)
-    if pending:
-        complete_pending_action(pending["id"], status="cancelled")
-    return pending
+    actions = get_pending_actions(chat_id)
+    if not actions:
+        return None
+    if action_id is not None:
+        for act in actions:
+            if act.get("id") == action_id:
+                complete_pending_action(action_id, status="cancelled")
+                return act
+        return None
+    for act in actions:
+        if act.get("id"):
+            complete_pending_action(act["id"], status="cancelled")
+    return actions[0]
 
 
 # Deterministic structural commands (Telegram callback buttons & slash commands & explicit system actions)
@@ -357,14 +532,198 @@ def classify_confirmation_intent(
     return ("unrelated", None)
 
 
+def _acquire_pending_action_lock(chat_id: int, pending: dict) -> Tuple[bool, Optional[str]]:
+    """Enforce ownership, expiration, non-replay, and atomic pending -> executing claim."""
+    p_chat = pending.get("chat_id")
+    if p_chat is not None:
+        try:
+            linked = db.get_all_linked_chat_ids(chat_id)
+            if int(p_chat) not in linked and int(p_chat) != int(chat_id):
+                return False, "Confirmation refused: action belongs to a different user."
+        except Exception:
+            if int(p_chat) != int(chat_id):
+                return False, "Confirmation refused: action ownership mismatch."
+
+    now_utc = timeutil.now(timezone.utc)
+    exp_utc = _parse_utc_datetime(pending.get("expires_at"))
+    action_id = pending.get("id")
+    if exp_utc is not None and now_utc > exp_utc:
+        if action_id:
+            complete_pending_action(action_id, status="expired", error_code="expired")
+        return False, "This pending confirmation has expired. Please submit your request again."
+
+    if action_id is not None:
+        ensure_pending_table()
+        _PENDING_ACTION_CACHE.pop(chat_id, None)
+        with db.engine.begin() as conn:
+            row = conn.execute(
+                text("SELECT status, expires_at FROM pending_actions WHERE id = :id"),
+                {"id": action_id},
+            ).first()
+            if row is not None:
+                cur_st, db_exp = row
+                db_exp_utc = _parse_utc_datetime(db_exp)
+                if db_exp_utc is not None and now_utc > db_exp_utc:
+                    conn.execute(text("UPDATE pending_actions SET status = 'expired', error_code = 'expired' WHERE id = :id"), {"id": action_id})
+                    return False, "This pending confirmation has expired. Please submit your request again."
+                if cur_st in ("confirmed", "succeeded"):
+                    return False, "This action has already been confirmed and executed."
+                if cur_st == "cancelled":
+                    return False, "This action was already cancelled."
+                if cur_st == "expired":
+                    return False, "This pending confirmation has expired. Please submit your request again."
+                if cur_st == "unknown_outcome":
+                    return False, "This external action had an uncertain outcome previously. Please verify before retrying."
+                if cur_st != "pending":
+                    return False, "This action is already in progress."
+                upd = conn.execute(
+                    text("UPDATE pending_actions SET status = 'executing' WHERE id = :id AND status = 'pending'"),
+                    {"id": action_id},
+                )
+                if getattr(upd, "rowcount", 0) != 1:
+                    return False, "This action is already being executed or was handled."
+    return True, None
+
+
+def select_target_pending_actions(
+    actions: List[Dict[str, Any]],
+    user_text: str,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Partition active pending actions into (selected_to_execute, remaining_pending) from user text."""
+    if not actions or len(actions) == 1:
+        return list(actions), []
+
+    low = (user_text or "").strip().lower()
+    if any(w in low for w in ("both", "all", "sab", "dono", "saare")):
+        return list(actions), []
+
+    num_hits: set[int] = set()
+    for m in re.finditer(r"#?(\d+)\b", low):
+        idx = int(m.group(1))
+        if 1 <= idx <= len(actions):
+            num_hits.add(idx - 1)
+    if "first" in low or "pehla" in low:
+        num_hits.add(0)
+    if ("second" in low or "dusra" in low) and len(actions) >= 2:
+        num_hits.add(1)
+    if ("third" in low or "teesra" in low) and len(actions) >= 3:
+        num_hits.add(2)
+    if num_hits and len(num_hits) < len(actions):
+        sel = [act for i, act in enumerate(actions) if i in num_hits]
+        rem = [act for i, act in enumerate(actions) if i not in num_hits]
+        return sel, rem
+
+    domain_map = {
+        "create_meeting": {"meeting", "meet", "calendar", "call", "invite"},
+        "create_calendar_event": {"event", "calendar"},
+        "delete_meeting": {"delete meeting", "meeting"},
+        "send_email": {"email", "mail", "gmail"},
+        "upload_file": {"drive", "upload", "file"},
+        "create_reminder": {"reminder"},
+        "update_reminder": {"reminder"},
+        "delete_reminder": {"reminder"},
+    }
+    matched_indices: set[int] = set()
+    for i, act in enumerate(actions):
+        ak = str(act.get("action_kind") or "").lower()
+        kws = domain_map.get(ak, {ak.replace("_", " ")})
+        if any(re.search(rf"\b{re.escape(kw)}\b", low) for kw in kws):
+            matched_indices.add(i)
+
+    if matched_indices and len(matched_indices) < len(actions):
+        sel = [act for i, act in enumerate(actions) if i in matched_indices]
+        rem = [act for i, act in enumerate(actions) if i not in matched_indices]
+        return sel, rem
+
+    return list(actions), []
+
+
+async def execute_pending_group(
+    chat_id: int,
+    actions: List[Dict[str, Any]],
+    user_text: str = "",
+) -> Tuple[bool, str, List[Dict[str, Any]]]:
+    """Execute selected pending actions in a multi-action group with independent receipts."""
+    selected, remaining = select_target_pending_actions(actions, user_text)
+    receipts: List[str] = []
+    any_ok = False
+
+    for act in selected:
+        ok, msg = await execute_pending_action(chat_id, act)
+        if ok:
+            any_ok = True
+        receipts.append(msg)
+
+    if remaining:
+        rem_labels = []
+        for r_act in remaining:
+            r_kind = r_act.get("action_kind", "action")
+            r_pay = r_act.get("payload") or {}
+            r_desc = r_pay.get("title") or r_pay.get("subject") or r_pay.get("filename") or r_kind
+            rem_labels.append(f"• **{r_kind}**: {r_desc}")
+        receipts.append(
+            "⏳ **Still awaiting confirmation:**\n"
+            + "\n".join(rem_labels)
+            + "\nReply `yes` to confirm remaining action(s) or `cancel` to discard."
+        )
+
+    return any_ok, "\n\n".join(p for p in receipts if p), remaining
+
+
 async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str]:
     """
-    Executes a confirmed pending action through Google Services.
-    Updates the database row to 'confirmed'.
+    Executes a confirmed pending action through Google Services with ownership, expiry,
+    atomic single-execution claim, and durable idempotency protection.
     """
     kind = pending.get("action_kind") or pending.get("kind") or pending.get("payload", {}).get("kind") or pending.get("payload", {}).get("action")
     payload = pending.get("payload") if isinstance(pending.get("payload"), dict) else pending
     action_id = pending.get("id")
+
+    locked, lock_err = _acquire_pending_action_lock(chat_id, pending)
+    if not locked:
+        return False, lock_err or "Action cannot be executed."
+
+    idem_key = pending.get("idempotency_key")
+    if action_id is not None and not idem_key:
+        idem_key = f"pending_act_{action_id}_{chat_id}_{kind}"
+
+    idem_claimed = False
+    if kind in ("create_meeting", "meeting", "create_calendar_event", "calendar_event", "send_email", "email", "upload_file", "drive_file", "delete_meeting"):
+        try:
+            from core.idempotency import claim_execution_slot
+            slot_state, existing_res, computed_key = claim_execution_slot(
+                chat_id=chat_id,
+                tool_name=kind,
+                arguments={k: v for k, v in (payload or {}).items() if k not in ("created_at",)},
+                explicit_key=idem_key,
+            )
+            idem_key = computed_key
+            if slot_state == "replay" and existing_res:
+                if action_id:
+                    complete_pending_action(action_id, status="confirmed", execution_result=existing_res)
+                return True, existing_res.get("message") or "✅ Action already completed cleanly."
+            if slot_state == "unknown_outcome":
+                if action_id:
+                    complete_pending_action(action_id, status="unknown_outcome", error_code="uncertain_external_outcome")
+                return False, (existing_res or {}).get("message") or "⚠️ External operation outcome is uncertain; refusing blind duplicate retry."
+            if slot_state == "in_flight":
+                return False, (existing_res or {}).get("message") or "This action is already executing."
+            idem_claimed = (slot_state == "acquired")
+        except Exception:
+            idem_claimed = False
+
+    def _finish_idem_success(msg_text: str, extra: Optional[dict] = None) -> None:
+        res_obj = {"status": "success", "action": kind, "message": msg_text}
+        if extra:
+            res_obj.update(extra)
+        if action_id:
+            complete_pending_action(action_id, status="confirmed", execution_result=res_obj)
+        if idem_claimed and idem_key:
+            try:
+                from core.idempotency import record_idempotency
+                record_idempotency(chat_id, kind, payload or {}, res_obj, explicit_key=idem_key)
+            except Exception:
+                pass
 
     try:
         import google_services
@@ -433,8 +792,7 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             if calendar_link:
                 msg += f"\n📅 **Calendar Event:** [Google Calendar]({calendar_link})"
 
-            if action_id:
-                complete_pending_action(action_id, status="confirmed")
+            _finish_idem_success(msg, {"event_id": result.get("id") if isinstance(result, dict) else None})
             return True, msg
 
         elif kind in ("create_calendar_event", "calendar_event"):
@@ -480,8 +838,7 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
             if calendar_link:
                 msg += f"\n📅 **Calendar Event:** [Google Calendar]({calendar_link})"
 
-            if action_id:
-                complete_pending_action(action_id, status="confirmed")
+            _finish_idem_success(msg, {"event_id": result.get("id") if isinstance(result, dict) else None})
             return True, msg
 
         elif kind in ("send_email", "email"):
@@ -512,8 +869,7 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                 )
             except Exception:
                 pass
-            if action_id:
-                complete_pending_action(action_id, status="confirmed")
+            _finish_idem_success(reply, {"message_id": msg_id})
             return True, reply
 
         elif kind in ("master_privacy_wipe", "wipe"):
@@ -583,20 +939,34 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                 if file_link:
                     reply += f"\n🔗 **Link:** {file_link}"
 
-                if action_id:
-                    complete_pending_action(action_id, status="confirmed")
+                _finish_idem_success(reply, {"webViewLink": file_link})
                 return True, reply
             except google_services.GoogleDriveQuotaExceededError:
                 if action_id:
-                    complete_pending_action(action_id, status="error")
+                    complete_pending_action(action_id, status="error", error_code="drive_quota_exceeded")
+                if idem_claimed and idem_key:
+                    from core.idempotency import release_idempotency_slot
+                    release_idempotency_slot(chat_id, kind, payload or {}, explicit_key=idem_key)
                 user_lang = (db.get_user_language(chat_id) or "").strip().lower()
                 if user_lang == "english":
                     return True, "⚠️ **Google Drive Storage Full:** Your Google Drive storage quota is full (100% used). Free up space or upgrade storage to upload new files."
                 return True, "⚠️ **Google Drive Storage Full:** Aapka Google Drive storage quota full ho chuka hai (100% space used). Nayi files upload karne ke liye Google Drive se kuch files delete karein ya storage upgrade karein."
             except Exception as exc:
+                err_low = str(exc).lower()
+                is_uncertain = any(w in err_low for w in ("timeout", "timed out", "connection", "eof", "reset", "502", "503", "504"))
                 if action_id:
-                    complete_pending_action(action_id, status="error")
-                return True, f"⚠️ **Google Drive Upload Failed:** {str(exc)}"
+                    complete_pending_action(
+                        action_id,
+                        status="unknown_outcome" if is_uncertain else "error",
+                        error_code=str(exc)[:100],
+                    )
+                if idem_claimed and idem_key:
+                    from core.idempotency import mark_idempotency_unknown, release_idempotency_slot
+                    if is_uncertain:
+                        mark_idempotency_unknown(chat_id, kind, payload or {}, reason=str(exc)[:100], explicit_key=idem_key)
+                    else:
+                        release_idempotency_slot(chat_id, kind, payload or {}, explicit_key=idem_key)
+                return False, f"⚠️ **Google Drive Upload Failed:** {str(exc)}"
 
         elif kind in ("save_expense", "expense"):
             exp = payload.get("expense") if isinstance(payload.get("expense"), dict) else payload
@@ -633,8 +1003,7 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                 reply = f"✅ **Meeting deleted!**\n🗑️ '{title}' has been removed from your Google Calendar."
             else:
                 reply = f"✅ **Meeting successfully deleted!**\n🗑️ '{title}' aapke Google Calendar se remove kar di gayi hai."
-            if action_id:
-                complete_pending_action(action_id, status="confirmed")
+            _finish_idem_success(reply, {"event_id": event_id})
             return True, reply
 
         elif kind in ("delete_reminder", "reminder_delete"):
@@ -728,14 +1097,39 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
     except Exception as exc:
         logger.error(f"Error executing pending action {action_id}: {exc}", exc_info=True)
         err_str = str(exc)
-        if "not connected" in err_str.lower() or "token" in err_str.lower():
+        err_low = err_str.lower()
+        is_uncertain = any(w in err_low for w in ("timeout", "timed out", "connection", "eof", "reset", "502", "503", "504"))
+        if action_id:
+            try:
+                complete_pending_action(
+                    action_id,
+                    status="unknown_outcome" if (is_uncertain and idem_claimed) else "failed",
+                    error_code=err_str[:100],
+                )
+            except Exception:
+                pass
+        if idem_claimed and idem_key:
+            try:
+                from core.idempotency import mark_idempotency_unknown, release_idempotency_slot
+                if is_uncertain:
+                    mark_idempotency_unknown(chat_id, kind, payload or {}, reason=err_str[:100], explicit_key=idem_key)
+                else:
+                    release_idempotency_slot(chat_id, kind, payload or {}, explicit_key=idem_key)
+            except Exception:
+                pass
+        if "not connected" in err_low or "token" in err_low:
             try:
                 from google_auth import build_auth_url
                 auth_url = build_auth_url(int(chat_id), source="tg")
                 return False, f"⚠️ Google account connected nahi hai. Action complete karne ke liye pehle is link se Google connect karein:\n\n{auth_url}"
             except Exception:
                 return False, "⚠️ Google account connected nahi hai. Kripya pehle Google account connect karein."
-        return False, f"Failed to execute action: {str(exc)}"
+        if is_uncertain and idem_claimed:
+            return False, (
+                f"⚠️ External operation timed out or lost connection ({err_str}). "
+                f"To prevent duplicate sends, this action has been marked uncertain — please verify before retrying."
+            )
+        return False, f"Failed to execute action: {err_str}"
 
 
 class PersistentPendingDict(dict):
