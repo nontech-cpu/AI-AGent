@@ -21,7 +21,8 @@ def test_auth_unauthorized(client: TestClient):
     """Endpoints requiring authentication must reject requests without tokens or X-Chat-Id."""
     res = client.get("/api/v1/auth/me")
     assert res.status_code == 401
-    assert "Unauthorized" in res.json().get("detail", "")
+    detail = res.json().get("detail", "")
+    assert "Authentication required" in detail or "Unauthorized" in detail
 
 
 def test_auth_session_creation_and_profile(client: TestClient):

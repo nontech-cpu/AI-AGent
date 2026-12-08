@@ -130,7 +130,6 @@ async def test_decline_with_replacement_intent_does_not_dead_end():
     })
 
     from agent.loop import run_agent_turn
-    from state.pending import get_pending_action
 
     user_reply = "meeting nahi banani sirf jogging ka reminder lagana hai"
 

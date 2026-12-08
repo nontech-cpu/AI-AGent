@@ -43,10 +43,11 @@ async def test_pass0_nano_router_classification_and_1500ms_fallback(monkeypatch)
     """
     monkeypatch.setenv("GEMINI_API_KEY", "dummy-key")
     import llm.provider as llm_provider
-    from agent.router import PASS0_TIMEOUT_SECONDS, classify_turn_pass0
+    from agent.router import PASS0_TIMEOUT_SEC, PASS0_TIMEOUT_SECONDS, classify_turn_pass0
     from agent.tools import PASS0_FALLBACK_TOOL_NAMES, select_tools_for_pass0
 
-    assert PASS0_TIMEOUT_SECONDS == 1.5
+    assert PASS0_TIMEOUT_SEC == 2.5
+    assert PASS0_TIMEOUT_SECONDS == 2.5
 
     # 1. Pure greeting
     with patch("agent.router._call_pass0_llm", new_callable=AsyncMock) as m_call:
@@ -57,6 +58,7 @@ async def test_pass0_nano_router_classification_and_1500ms_fallback(monkeypatch)
         )
         r_chat = await classify_turn_pass0("hi there")
     assert r_chat["intent"] == "chat" and r_chat["fallback"] is False
+    assert r_chat["pass0_status"] == "ok"
     assert r_chat["needs_memory"] is False
     assert select_tools_for_pass0(r_chat["domains"], intent=r_chat["intent"]) == []
 
@@ -69,23 +71,25 @@ async def test_pass0_nano_router_classification_and_1500ms_fallback(monkeypatch)
         )
         r_doc = await classify_turn_pass0("summarize this pdf", has_doc_payload=True, doc_filename="Spec.pdf")
     assert r_doc["intent"] == "doc_qa" and r_doc["doc_relevant"] is True
+    assert r_doc["pass0_status"] == "ok"
     assert select_tools_for_pass0(r_doc["domains"], intent=r_doc["intent"]) == []
 
-    # 3. Single-domain reminders read -> does NOT pull get_contact
+    # 3. Reminder-only routing (even with a person's name 'call Raj'): strips contacts & ask_user
     with patch("agent.router._call_pass0_llm", new_callable=AsyncMock) as m_call:
         m_call.return_value = llm_provider.LLMResponse(
-            text='{"intent":"action","domains":["reminders_read"],"needs_memory":false,"doc_relevant":false}',
+            text='{"intent":"action","domains":["reminders_write","contacts"],"needs_memory":false,"doc_relevant":false}',
             usage={"prompt_tokens": 230, "completion_tokens": 20, "total_tokens": 250},
             provider="Gemini", model="gemini-3.5-flash-lite",
         )
-        r_rem = await classify_turn_pass0("list my reminders", has_doc_payload=True)
+        r_rem = await classify_turn_pass0("set reminder for 8am tomorrow to call Raj", has_doc_payload=True)
     rem_tools = select_tools_for_pass0(r_rem["domains"], intent=r_rem["intent"])
     rem_names = {t["function"]["name"] for t in rem_tools}
-    assert "list_reminders" in rem_names
+    assert "create_reminder" in rem_names
     assert "get_contact" not in rem_names
+    assert "ask_user" not in rem_names
     assert r_rem["doc_relevant"] is False
 
-    # 4. Strict 1.5s timeout -> clean minimal core fallback
+    # 4. Strict 2.5s timeout -> clean minimal core fallback
     async def _slow_llm(*args, **kwargs):
         await asyncio.sleep(2.0)
         return llm_provider.LLMResponse(text='{"intent":"chat"}')
@@ -93,6 +97,7 @@ async def test_pass0_nano_router_classification_and_1500ms_fallback(monkeypatch)
     with patch("agent.router._call_pass0_llm", side_effect=_slow_llm):
         r_to = await classify_turn_pass0("remind me tomorrow", timeout_seconds=0.25)
     assert r_to["fallback"] is True and r_to["reason"] == "timeout"
+    assert r_to["pass0_status"] == "fallback_timeout"
     fb_names = tuple(t["function"]["name"] for t in select_tools_for_pass0(include_fallback=True))
     assert set(PASS0_FALLBACK_TOOL_NAMES).issubset(set(fb_names))
 
@@ -101,6 +106,7 @@ async def test_pass0_nano_router_classification_and_1500ms_fallback(monkeypatch)
         m_call.return_value = llm_provider.LLMResponse(text="not-valid-json{{{", provider="Gemini", model="gemini-3.5-flash-lite")
         r_bad = await classify_turn_pass0("set a reminder")
     assert r_bad["fallback"] is True and r_bad["reason"] == "json_decode_error"
+    assert r_bad["pass0_status"] == "fallback_error"
 
 
 @pytest.mark.asyncio
@@ -218,7 +224,7 @@ async def test_prompt_prefix_caching_language_aware_receipts_and_doc_leak(monkey
 
             trk.verifier_skipped = False
             ok2, _, _ = await verify_and_ground_reply(
-                draft_reply="Summary: Use starter_2gb for launch.",
+                draft_reply="Summary: The system is set in order using starter_2gb for launch.",
                 tool_results=[],
                 user_query=doc_prompt,
                 user_lang="english",

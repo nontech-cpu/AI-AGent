@@ -22,7 +22,8 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("sapticai.router")
 
-PASS0_TIMEOUT_SECONDS = 1.5
+PASS0_TIMEOUT_SEC = 2.5
+PASS0_TIMEOUT_SECONDS = PASS0_TIMEOUT_SEC
 
 PASS0_VALID_DOMAINS = (
     "reminders_read",
@@ -69,13 +70,18 @@ PASS0_ROUTER_PROMPT = (
     '- intent="clarify": user request needs tools or action, possibly underspecified.\n'
     "- Choose ONLY minimal needed domains (0-4 max) from:\n"
     f"  {', '.join(PASS0_VALID_DOMAINS)}\n"
+    "- Reminder-Only Rule: When user is setting, updating, or listing a reminder (even with a person's name like 'call Raj'), output ONLY 'reminders_write' or 'reminders_read' — NEVER add 'contacts' unless user explicitly asks to look up contact details, send an email/message, or invite someone to a calendar meeting.\n"
     "- Never add unrelated domains (e.g., no contacts on a pure reminder; no github/notion unless requested).\n"
     "- needs_memory=true ONLY when personal history, past facts, contacts, relationships, or preferences may help.\n"
     "- doc_relevant=true ONLY when an attachment exists AND the user refers to that document."
 )
 
 
-def _fallback_result(reason: str, has_doc_payload: bool = False) -> Dict[str, Any]:
+def _fallback_result(
+    reason: str,
+    has_doc_payload: bool = False,
+    pass0_status: str = "fallback_error",
+) -> Dict[str, Any]:
     return {
         "intent": "action",
         "domains": [],
@@ -83,6 +89,7 @@ def _fallback_result(reason: str, has_doc_payload: bool = False) -> Dict[str, An
         "doc_relevant": bool(has_doc_payload),
         "fallback": True,
         "reason": reason,
+        "pass0_status": pass0_status,
     }
 
 
@@ -109,6 +116,15 @@ def _normalize_pass0_payload(data: Dict[str, Any], has_doc_payload: bool = False
             if len(domains) >= 4:
                 break
 
+    # Reminder-only guard: pure reminder turns mentioning a person's name ("call Raj")
+    # must NOT attach contacts unless user also needs email, calendar invites, or mentions.
+    if (
+        ("reminders_write" in domains or "reminders_read" in domains)
+        and "contacts" in domains
+        and not (set(domains) & {"email_write", "email_read", "calendar_write", "mentions"})
+    ):
+        domains = [d for d in domains if d != "contacts"]
+
     # Pure doc Q&A turns carry the document text inline -> load zero tools.
     if raw_intent == "doc_qa" and not domains:
         doc_rel = bool(data.get("doc_relevant", True)) if has_doc_payload else False
@@ -119,6 +135,7 @@ def _normalize_pass0_payload(data: Dict[str, Any], has_doc_payload: bool = False
             "doc_relevant": doc_rel,
             "fallback": False,
             "reason": "nano_doc_qa",
+            "pass0_status": "ok",
         }
 
     needs_memory = bool(data.get("needs_memory", raw_intent in ("action", "clarify")))
@@ -131,6 +148,7 @@ def _normalize_pass0_payload(data: Dict[str, Any], has_doc_payload: bool = False
         "doc_relevant": doc_relevant,
         "fallback": False,
         "reason": "nano_classified",
+        "pass0_status": "ok",
     }
 
 
@@ -195,11 +213,11 @@ async def classify_turn_pass0(
     doc_filename: Optional[str] = None,
     has_pending: bool = False,
     recent_summary: str = "",
-    timeout_seconds: float = PASS0_TIMEOUT_SECONDS,
+    timeout_seconds: float = PASS0_TIMEOUT_SEC,
     allow_legacy_mock_bypass: bool = False,
 ) -> Dict[str, Any]:
     """
-    Semantic Pass 0 Nano Router with strict 1.5s timeout and safe core toolset fallback.
+    Semantic Pass 0 Nano Router with strict 2.5s timeout and safe core toolset fallback.
     """
     text = (user_text or "").strip()
     if not text and not has_doc_payload:
@@ -210,10 +228,11 @@ async def classify_turn_pass0(
             "doc_relevant": False,
             "fallback": False,
             "reason": "empty_turn",
+            "pass0_status": "ok",
         }
 
     if allow_legacy_mock_bypass and _is_legacy_mocked_chat():
-        return _fallback_result("legacy_mock_bypass", has_doc_payload=has_doc_payload)
+        return _fallback_result("legacy_mock_bypass", has_doc_payload=has_doc_payload, pass0_status="bypassed")
 
     meta_parts = [
         f"has_attachment={bool(has_doc_payload)}",
@@ -230,7 +249,7 @@ async def classify_turn_pass0(
         {"role": "user", "content": user_payload},
     ]
 
-    eff_timeout = max(0.2, float(timeout_seconds or PASS0_TIMEOUT_SECONDS))
+    eff_timeout = max(0.2, float(timeout_seconds or PASS0_TIMEOUT_SEC))
     try:
         resp = await asyncio.wait_for(
             _call_pass0_llm(messages, timeout=eff_timeout),
@@ -239,18 +258,20 @@ async def classify_turn_pass0(
         raw_text = _strip_json_fences(getattr(resp, "text", "") or "")
         if not raw_text:
             logger.warning("Pass 0 router returned empty text; falling back to minimal core toolset.")
-            return _fallback_result("empty_response", has_doc_payload=has_doc_payload)
+            return _fallback_result("empty_response", has_doc_payload=has_doc_payload, pass0_status="fallback_error")
         parsed = json.loads(raw_text)
         if not isinstance(parsed, dict):
             logger.warning("Pass 0 router JSON was not an object; falling back to minimal core toolset.")
-            return _fallback_result("non_object_json", has_doc_payload=has_doc_payload)
-        return _normalize_pass0_payload(parsed, has_doc_payload=has_doc_payload)
+            return _fallback_result("non_object_json", has_doc_payload=has_doc_payload, pass0_status="fallback_error")
+        res = _normalize_pass0_payload(parsed, has_doc_payload=has_doc_payload)
+        logger.info("Pass 0 telemetry: pass0_status=%s intent=%s domains=%s", res.get("pass0_status"), res.get("intent"), res.get("domains"))
+        return res
     except asyncio.TimeoutError:
-        logger.warning(f"Pass 0 router timed out after {eff_timeout:.2f}s; falling back to minimal core toolset.")
-        return _fallback_result("timeout", has_doc_payload=has_doc_payload)
+        logger.warning("Pass 0 telemetry: pass0_status=fallback_timeout timeout=%.2fs; falling back to minimal core toolset.", eff_timeout)
+        return _fallback_result("timeout", has_doc_payload=has_doc_payload, pass0_status="fallback_timeout")
     except json.JSONDecodeError as exc:
-        logger.warning(f"Pass 0 router JSON parse failed ({exc}); falling back to minimal core toolset.")
-        return _fallback_result("json_decode_error", has_doc_payload=has_doc_payload)
+        logger.warning("Pass 0 telemetry: pass0_status=fallback_error reason=json_decode_error (%s); falling back to minimal core toolset.", exc)
+        return _fallback_result("json_decode_error", has_doc_payload=has_doc_payload, pass0_status="fallback_error")
     except Exception as exc:
-        logger.warning(f"Pass 0 router error ({exc}); falling back to minimal core toolset.")
-        return _fallback_result(f"error:{type(exc).__name__}", has_doc_payload=has_doc_payload)
+        logger.warning("Pass 0 telemetry: pass0_status=fallback_error reason=%s (%s); falling back to minimal core toolset.", type(exc).__name__, exc)
+        return _fallback_result(f"error:{type(exc).__name__}", has_doc_payload=has_doc_payload, pass0_status="fallback_error")

@@ -356,7 +356,7 @@ async def test_a5_3_soft_delete_completeness():
     """
     chat_id = 999205
     can_cid = canonical_chat_id(chat_id)
-    from datetime import datetime, date, time
+    from datetime import datetime
     from timing import IST
     import core.timeutil as timeutil
 

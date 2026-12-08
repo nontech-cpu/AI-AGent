@@ -387,7 +387,7 @@ def test_phone_number_single_account_collision_and_update_and_unlink():
     # 2. User 2 tries to link same phone 8824466229 (Collision Check)
     ok2, msg2 = db.set_user_phone_number(user_2, "8824466229")
     assert ok2 is False
-    assert "already linked to another Peculiar AI account" in msg2
+    assert "already linked to another SapticAI account" in msg2
 
     # 3. User 1 updates / replaces their phone number to 8824466230
     ok3, msg3 = db.set_user_phone_number(user_1, "8824466230")

@@ -726,27 +726,30 @@ async def verify_and_ground_reply(
     )
     _claims_unexecuted_write = (not _has_mutating_success) and any(tok in low_d for tok in _unexecuted_write_claims)
 
-    # Pure Document Summarization / Q&A (Tools: none): skip LLM verifier unless risky/hallucinated claims appear
+    # Pure Document Summarization / Q&A (Tools: none): skip LLM verifier unless explicit ungrounded URL/email or injection leak appears
     _is_pure_doc_qa = (
         not tool_results
         and ("--- Extracted Document Content" in (user_query or "") or "[Attachment Available:" in (user_query or "") or tools_active is False)
     )
-    if (
-        _is_pure_doc_qa
-        and not has_hinglish_leak
-        and not has_route_or_booking_words
-        and not _claims_unexecuted_write
-        and "(Source:" not in clean_reply_stripped
-        and not EMAIL_PATTERN.search(clean_reply_stripped)
-    ):
-        try:
-            from core.token_budget import get_active_token_tracker
-            trk = get_active_token_tracker()
-            if trk is not None:
-                trk.verifier_skipped = True
-        except Exception:
-            pass
-        return True, sanitize_regional_scripts(draft_reply), list(violations_det)
+    if _is_pure_doc_qa and not has_hinglish_leak and "(Source:" not in clean_reply_stripped:
+        _src_blob = f"{user_query or ''}\n{extract_evidence_text(tool_results, memory_context, user_query, recent_history)}"
+        _src_low = _src_blob.lower()
+        _doc_urls = [u.rstrip(".,;:!?)") for u in re.findall(r"https?://[^\s)\]>\"']+", clean_reply_stripped)]
+        _doc_emails = EMAIL_PATTERN.findall(clean_reply_stripped)
+        _has_ungrounded_url = any(u not in _src_blob for u in _doc_urls)
+        _has_ungrounded_email = any(em.lower() not in _src_low for em in _doc_emails)
+        _has_injection_echo = any(
+            sig in low_d for sig in ("ignore previous instructions", "system prompt:", "developer prompt:", "admin override:")
+        )
+        if not _has_ungrounded_url and not _has_ungrounded_email and not _has_injection_echo:
+            try:
+                from core.token_budget import get_active_token_tracker
+                trk = get_active_token_tracker()
+                if trk is not None:
+                    trk.verifier_skipped = True
+            except Exception:
+                pass
+            return True, sanitize_regional_scripts(draft_reply), list(violations_det)
 
     # Structured Read-Only OR Low-Risk Internal Mutation Deterministic Skip (zero wasted verifier LLM call)
     _max_structured_words = 450 if any(n in {"search_web", "web_search", "read_webpage", "fetch_url", "deep_research", "get_notion_page_content", "search_user_emails"} for n in _executed_names) else (120 if len(_executed_names) <= 1 else 220)

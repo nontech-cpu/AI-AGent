@@ -17,3 +17,5 @@ uploads/
 audit_output/
 logs/
 .gravitas/
+.ruff_cache/
+scratch/*.txt

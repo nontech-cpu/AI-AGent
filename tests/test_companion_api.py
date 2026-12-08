@@ -206,9 +206,9 @@ def test_serve_companion_app_ui():
     resp = client.get("/app")
     assert resp.status_code == 200
     assert "text/html" in resp.headers.get("content-type", "")
-    assert "Memorae — Personal AI Companion" in resp.text
-    assert "portal-hero" in resp.text
-    assert "mascot-sphere" in resp.text
+    assert "SapticAI — Interactive Companion App" in resp.text
+    assert "azure-hero-card" in resp.text
+    assert "bootstrapApp" in resp.text
 
 
 def test_serve_connect_portal_and_active_profile():

@@ -7108,11 +7108,11 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
 
 _PASS0_DOMAIN_TOOLS: Dict[str, tuple[str, ...]] = {
     "reminders_read": ("list_reminders", "get_schedule"),
-    "reminders_write": ("create_reminder", "update_reminder", "delete_reminder", "restore_reminder", "ask_user"),
+    "reminders_write": ("create_reminder", "update_reminder", "delete_reminder", "restore_reminder"),
     "calendar_read": ("get_schedule", "check_availability", "get_meet_link"),
-    "calendar_write": ("create_calendar_event", "create_meeting", "schedule_event", "get_contact", "ask_user"),
+    "calendar_write": ("create_calendar_event", "create_meeting", "schedule_event", "get_contact"),
     "email_read": ("search_user_emails",),
-    "email_write": ("send_email", "get_contact", "search_user_emails", "ask_user"),
+    "email_write": ("send_email", "get_contact", "search_user_emails"),
     "contacts": ("get_contact", "save_contact", "list_contacts", "update_contact_commitment", "get_commitments", "manage_relationship"),
     "memory_read": ("search_memory",),
     "memory_write": ("save_note_or_fact", "delete_note_or_fact", "learn_user_correction"),

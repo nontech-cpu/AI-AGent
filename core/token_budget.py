@@ -196,6 +196,7 @@ class TurnTokenTracker:
         self.verifier_skipped: bool = False
         self.extractor_tokens: int = 0
         self.pass0_tokens: int = 0
+        self.pass0_status: str = ""
         self.cached_tokens: int = 0
         self.prompt_tokens: int = 0
         self.completion_tokens: int = 0
@@ -252,6 +253,7 @@ class TurnTokenTracker:
             "verifier_skipped": self.verifier_skipped,
             "extractor_tokens": self.extractor_tokens,
             "pass0_tokens": self.pass0_tokens,
+            "pass0_status": self.pass0_status,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.prompt_tokens + self.completion_tokens,

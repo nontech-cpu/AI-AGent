@@ -666,17 +666,27 @@ async def _run_agent_turn_impl(
     pref_task = asyncio.create_task(asyncio.to_thread(db.get_user_preference, chat_id))
     uid_sum_task = asyncio.create_task(_load_uid_and_summary())
     hist_task = asyncio.create_task(asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel))
+    # Pre-warm continuous timeline cache concurrently with DB & Pass 0 nano router
+    timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
+    pass0_task = asyncio.create_task(
+        classify_turn_pass0(
+            user_text=user_text,
+            has_doc_payload=bool(raw_has_doc or (act_ctx and act_ctx.get("connector") == "Document")),
+            doc_filename=doc_filename,
+            has_pending=bool(active_pending),
+            recent_summary="",
+            allow_legacy_mock_bypass=True,
+        )
+    )
 
-    uid_summary_pair = await uid_sum_task
-    uid, running_summary = uid_summary_pair
-
-    pass0_res = await classify_turn_pass0(
-        user_text=user_text,
-        has_doc_payload=bool(raw_has_doc or (act_ctx and act_ctx.get("connector") == "Document")),
-        doc_filename=doc_filename,
-        has_pending=bool(active_pending),
-        recent_summary=(running_summary or "")[:180],
-        allow_legacy_mock_bypass=True,
+    pass0_res = await pass0_task
+    token_tracker.pass0_status = str(pass0_res.get("pass0_status") or "")
+    logger.info(
+        "Turn Pass 0 telemetry: status=%s intent=%s domains=%s reason=%s",
+        token_tracker.pass0_status,
+        pass0_res.get("intent"),
+        pass0_res.get("domains"),
+        pass0_res.get("reason"),
     )
 
     # Fix PDF metadata wrapper leak cleanly when Pass 0 confirms attachment isn't referenced
@@ -739,9 +749,6 @@ async def _run_agent_turn_impl(
             return {"formatted_block": "", "relevant_memories": [], "skipped": True}
         mem_task = asyncio.create_task(_empty_mem())
 
-    # Pre-warm continuous timeline cache concurrently with mem_task so build_prompt_pair hits 0ms cache
-    timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
-
     activated_tool_names = {
         (t.get("function") or {}).get("name")
         for t in (effective_tools or [])
@@ -765,12 +772,15 @@ async def _run_agent_turn_impl(
         pref,
         all_turns,
         prompt_pair,
+        uid_summary_pair,
     ) = await asyncio.gather(
         mem_task,
         pref_task,
         hist_task,
         _build_prompt_after_mem(),
+        uid_sum_task,
     )
+    uid, running_summary = uid_summary_pair
     static_core, dynamic_ctx = prompt_pair
     system_content = f"{static_core}\n\n{dynamic_ctx}" if dynamic_ctx else static_core
 

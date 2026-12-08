@@ -208,7 +208,7 @@ def test_structured_turn_logging_masks_secrets():
 @pytest.mark.asyncio
 async def test_morning_briefing_sleep_wake_catchup_pass():
     """Verify morning briefing catch-up pass delivers daily overview if server woke up between 8 AM and 2 PM IST."""
-    from datetime import datetime, date
+    from datetime import date
     from timing import IST
     import morning_briefing
     import core.timeutil as timeutil
@@ -238,10 +238,10 @@ async def test_morning_briefing_sleep_wake_catchup_pass():
 @pytest.mark.asyncio
 async def test_evening_wrapup_persistence_and_catchup_pass():
     """Verify evening wrap-up delivers in the 21:00-23:30 window, persists in DB, and is idempotent."""
-    from datetime import datetime, date
+    from datetime import date
     from timing import IST
     import heartbeat
-    from unittest.mock import patch, AsyncMock
+    from unittest.mock import patch
 
     chat_id = 998877709
     db.ensure_user(chat_id)

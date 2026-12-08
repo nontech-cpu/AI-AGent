@@ -38,10 +38,13 @@ async def test_expense_logging_and_summary():
     chat_id = 999333111
     db.ensure_user(chat_id)
 
-    # 1. Log three different expenses
-    exp1 = record_user_expense(chat_id, amount=450.0, merchant="Starbucks", category="Food & Dining", expense_date="2026-11-15")
-    exp2 = record_user_expense(chat_id, amount=1200.0, merchant="Electricity Board", category="Bills & Utilities", expense_date="2026-11-15")
-    exp3 = record_user_expense(chat_id, amount=250.0, merchant="Uber", category="Travel & Commute", expense_date="2026-11-15")
+    # 1. Log three different expenses in the active month
+    import core.timeutil as _tu
+    from timing import IST as _IST
+    curr_date = _tu.now(_IST).strftime("%Y-%m-%d")
+    exp1 = record_user_expense(chat_id, amount=450.0, merchant="Starbucks", category="Food & Dining", expense_date=curr_date)
+    exp2 = record_user_expense(chat_id, amount=1200.0, merchant="Electricity Board", category="Bills & Utilities", expense_date=curr_date)
+    exp3 = record_user_expense(chat_id, amount=250.0, merchant="Uber", category="Travel & Commute", expense_date=curr_date)
 
     assert exp1["id"] is not None
     assert exp1["amount"] == 450.0

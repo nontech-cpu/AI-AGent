@@ -168,6 +168,8 @@ async def test_write_tool_succeeds_without_request_quote_when_user_gives_command
     """
     chat_id = 998877504
     db.ensure_user(chat_id)
+    from datetime import timedelta
+    future_date = (timeutil.now(IST) + timedelta(days=2)).strftime("%Y-%m-%d")
 
     # 1. Actionable timing command without request_quote -> succeeds
     res_cmd = await execute_tool(
@@ -175,7 +177,7 @@ async def test_write_tool_succeeds_without_request_quote_when_user_gives_command
         "create_reminder",
         {
             "title": "Check sugar and reading",
-            "due_date": "2026-11-12",
+            "due_date": future_date,
             "due_time": "10:00",
             "recurrence": "daily"
         },
@@ -189,7 +191,7 @@ async def test_write_tool_succeeds_without_request_quote_when_user_gives_command
         "create_reminder",
         {
             "title": "Check sugar and reading",
-            "due_date": "2026-11-12",
+            "due_date": future_date,
             "due_time": "10:00",
             "recurrence": "daily"
         },
@@ -203,7 +205,7 @@ async def test_write_tool_succeeds_without_request_quote_when_user_gives_command
         "create_reminder",
         {
             "title": "Check sugar and reading",
-            "due_date": "2026-11-12",
+            "due_date": future_date,
             "due_time": "10:00"
         },
         user_context={"user_text": "what about the reminder u set"}
