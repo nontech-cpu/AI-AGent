@@ -55,12 +55,19 @@ Input Text / OCR:
 
     try:
         from llm.provider import chat
-        raw_res = await chat([
-            {"role": "system", "content": "You are a precise financial data extraction assistant. Return JSON only."},
-            {"role": "user", "content": prompt}
-        ], json_mode=True, temperature=0.1)
-
-        cleaned = (raw_res or "").strip()
+        llm_resp = await chat(
+            messages=[
+                {"role": "system", "content": "You are a precise financial data extraction assistant. Return JSON only."},
+                {"role": "user", "content": prompt}
+            ],
+            response_format={"type": "json_object"},
+            temperature=0.1,
+            tier="nano",
+            max_tokens=260,
+            stage="expense_extract",
+        )
+        raw_res = getattr(llm_resp, "text", llm_resp) if llm_resp is not None else ""
+        cleaned = str(raw_res or "").strip()
         if "```" in cleaned:
             cleaned = cleaned.split("```json")[-1].split("```")[0].strip()
         data = json.loads(cleaned)

@@ -81,22 +81,26 @@ class MCPConnector(Connector):
             if not target:
                 return ToolResult(
                     ok=False,
-                    error={"type": ErrorType.NOT_FOUND, "message": f"MCP server '{server_name}' is not registered."}
+                    error={"type": ErrorType.NOT_FOUND.value, "message": f"MCP server '{server_name}' is not registered."}
                 )
 
             client = MCPClient(target["server_url"], auth_token=target.get("auth_token"))
             res = await client.call_tool(remote_tool, tool_args)
             if res.get("ok"):
-                return ToolResult(ok=True, data=res.get("data"))
+                data_out = res.get("data")
+                if isinstance(data_out, str):
+                    from connectors.guardrails import wrap_untrusted_content
+                    data_out = wrap_untrusted_content(data_out[:1800], source=f"mcp:{server_name}:{remote_tool}")
+                return ToolResult(ok=True, data=data_out)
             else:
                 return ToolResult(
                     ok=False,
-                    error={"type": ErrorType.API_ERROR, "message": str(res.get("error", "Remote MCP invocation failed"))}
+                    error={"type": ErrorType.API_ERROR.value, "message": str(res.get("error", "Remote MCP invocation failed"))}
                 )
 
         return ToolResult(
             ok=False,
-            error={"type": ErrorType.NOT_FOUND, "message": f"Unknown MCP tool '{tool_name}'"}
+            error={"type": ErrorType.NOT_FOUND.value, "message": f"Unknown MCP tool '{tool_name}'"}
         )
 
     async def health_check(self, user_or_chat_id: int) -> HealthResult:

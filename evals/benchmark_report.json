@@ -4,16 +4,16 @@
   "recall_at_5": "95.8%",
   "math_accuracy": "100.0%",
   "hallucination_rate": "60.0%",
-  "measurements_routing_accuracy": "87.5%",
+  "measurements_routing_accuracy": "75.0%",
   "short_entity_recognition": "83.3%",
   "latency_ms": {
     "p50": 1.2,
-    "p90": 1085.94,
-    "p95": 1209.44,
-    "mean": 143.46,
+    "p90": 172.34,
+    "p95": 178.71,
+    "mean": 26.39,
     "min": 0.0,
-    "max": 1251.47
+    "max": 184.24
   },
-  "avg_tokens_per_turn": 297,
-  "timestamp": "2026-11-11 19:43:14"
+  "avg_tokens_per_turn": 244,
+  "timestamp": "2026-12-08 12:23:55"
 }

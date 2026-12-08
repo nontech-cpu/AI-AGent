@@ -42,19 +42,30 @@ from google_auth import build_auth_url
 
 router = APIRouter(prefix="/api/v1", tags=["Mobile App API v1"])
 
-from core.cache import BoundedTTLCache
+from core.cache import BoundedTTLCache, BoundedSetCache
 
 # In-memory document trunk storage for fast mobile Q&A (bounded for 512MB safety)
 # doc_id -> {"filename": str, "content": str, "summary": str, "chat_id": int, "created_at": datetime}
 DOCUMENT_TRUNK = BoundedTTLCache("api.doc_trunk", maxsize=128, ttl=3600)
 _CALENDAR_EVENTS_CACHE = BoundedTTLCache("api.calendar_events", maxsize=256, ttl=120)
 def _invalidate_all_app_caches(chat_id: Optional[int] = None):
-    _CALENDAR_EVENTS_CACHE.clear()
-    _DASHBOARD_CACHE.clear()
-    _REMINDERS_CACHE.clear()
-    _LISTS_CACHE.clear()
-    _TASKS_CACHE.clear()
-    _SNAPSHOT_CACHE.clear()
+    if chat_id is None:
+        _CALENDAR_EVENTS_CACHE.clear()
+        _DASHBOARD_CACHE.clear()
+        _REMINDERS_CACHE.clear()
+        _LISTS_CACHE.clear()
+        _TASKS_CACHE.clear()
+        _SNAPSHOT_CACHE.clear()
+    else:
+        for cache_obj in (
+            _CALENDAR_EVENTS_CACHE,
+            _DASHBOARD_CACHE,
+            _REMINDERS_CACHE,
+            _LISTS_CACHE,
+            _TASKS_CACHE,
+            _SNAPSHOT_CACHE,
+        ):
+            cache_obj.invalidate_user(chat_id)
     try:
         from main import invalidate_unified_schedule_cache
         invalidate_unified_schedule_cache(chat_id)
@@ -71,8 +82,8 @@ _TASKS_CACHE = BoundedTTLCache("api.tasks", maxsize=256, ttl=60)
 _LISTS_CACHE = BoundedTTLCache("api.lists", maxsize=256, ttl=60)
 _REMINDERS_CACHE = BoundedTTLCache("api.reminders", maxsize=256, ttl=60)
 _SNAPSHOT_CACHE = BoundedTTLCache("api.snapshot", maxsize=256, ttl=60)
-_ENSURED_USERS_CACHE: set = set()
-_SECURITY_CODE_EXISTS_CACHE: set = set()
+_ENSURED_USERS_CACHE = BoundedSetCache("api.ensured_users", maxsize=2048, ttl=3600.0)
+_SECURITY_CODE_EXISTS_CACHE = BoundedSetCache("api.security_code_exists", maxsize=2048, ttl=3600.0)
 _VERIFIED_TOKEN_CACHE = BoundedTTLCache("api.verified_token", maxsize=512, ttl=600)
 
 
@@ -656,12 +667,11 @@ async def _execute_user_action(chat_id: int, text_content: str, history: List[Di
         if token_data and start_iso:
             try:
                 event = await create_meeting(
-                    user_id=db_user_id,
+                    chat_id=chat_id,
                     title=title,
                     start_iso=start_iso,
                     duration_minutes=duration,
                     attendees=attendees,
-                    create_meet=True
                 )
                 meet_link = event.get("meet_link") or event.get("html_link")
                 reply_msg = f"Meeting '{title}' scheduled in Google Calendar ✅\nTime: {start_iso}"
@@ -965,7 +975,7 @@ async def upload_document(
     if not text_content:
         raise HTTPException(status_code=400, detail="Could not extract readable text from this document")
 
-    summary = await summarize_document_content(text_content, filename)
+    summary = await summarize_document_content(file_name=filename, text=text_content)
     doc_id = secrets.token_hex(6)
 
     DOCUMENT_TRUNK[doc_id] = {
@@ -1007,10 +1017,10 @@ async def query_document(
         raise HTTPException(status_code=404, detail="No document found in your vault. Please upload a PDF first.")
 
     reply = await answer_document_query(
-        filename=target_doc["filename"],
-        content=target_doc["content"],
-        query=body.query,
-        history=[],
+        file_name=target_doc["filename"],
+        text=target_doc["content"],
+        user_query=body.query,
+        chat_history=[],
         user_lang="en"
     )
 
@@ -1124,7 +1134,7 @@ async def get_office_workspace(
             try:
                 today_start = datetime.combine(today, time.min, tzinfo=IST).isoformat()
                 today_end = datetime.combine(today, time.max, tzinfo=IST).isoformat()
-                events = await list_calendar_events(db_user_id, min_time=today_start, max_time=today_end)
+                events = await list_calendar_events(chat_id, time_min_iso=today_start, time_max_iso=today_end)
                 google_meetings = events
             except Exception as exc:
                 print("[api_v1] google meetings fetch error:", repr(exc))
@@ -1358,9 +1368,9 @@ async def execute_cross_tool_query(
         if token_info:
             try:
                 events = await list_calendar_events(
-                    db_user_id,
-                    min_time=now.isoformat(),
-                    max_time=(now + timedelta(days=7)).isoformat()
+                    chat_id,
+                    time_min_iso=now.isoformat(),
+                    time_max_iso=(now + timedelta(days=7)).isoformat()
                 )
                 if events:
                     cal_context = "\n".join([
@@ -1651,7 +1661,7 @@ async def get_morning_briefing(
             try:
                 today_start = datetime.combine(today, time.min, tzinfo=IST).isoformat()
                 today_end = datetime.combine(today, time.max, tzinfo=IST).isoformat()
-                events = await list_calendar_events(db_user_id, min_time=today_start, max_time=today_end)
+                events = await list_calendar_events(chat_id, time_min_iso=today_start, time_max_iso=today_end)
                 if events:
                     cal_str = ", ".join([f"{e.get('summary')} at {e.get('start', {}).get('dateTime', 'TBD')}" for e in events[:3]])
                     for ev in events:
@@ -1741,17 +1751,18 @@ async def get_weekly_briefing(chat_id: int = Depends(get_current_chat_id)):
         f"Provide 3 bullet points: 1) High priority focus, 2) Deep work recommendation, 3) Weekly encouragement."
     )
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://api.groq.com/openai/v1/chat/completions",
-                headers={"Authorization": f"Bearer {os.getenv('GROQ_API_KEY', '')}"},
-                json={
-                    "model": os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b",
-                    "temperature": 0.4,
-                    "messages": [{"role": "user", "content": prompt}],
-                },
-            )
-            weekly_plan = resp.json()["choices"][0]["message"]["content"].strip()
+        import llm.provider as llm_provider
+        llm_resp = await llm_provider.chat(
+            messages=[{"role": "user", "content": prompt}],
+            temperature=0.4,
+            max_tokens=320,
+            timeout=15.0,
+            tier="fast",
+            stage="weekly_briefing",
+        )
+        weekly_plan = (llm_resp.text or "").strip() or (
+            "Prioritize your key deliverables early in the week and reserve afternoon slots for deep work."
+        )
     except Exception:
         weekly_plan = "Prioritize your key deliverables early in the week and reserve afternoon slots for deep work."
 

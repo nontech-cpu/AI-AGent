@@ -413,6 +413,7 @@ async def heartbeat_loop():
     """Continuous background monitoring daemon running inside FastAPI lifespan."""
     logger.info("Starting Proactive Heartbeat Daemon...")
     await asyncio.sleep(15)  # initial delay for startup
+    tick = 0
     while True:
         try:
             now_ist = timeutil.now(IST)
@@ -423,7 +424,19 @@ async def heartbeat_loop():
             await check_pending_followups_daily(now_ist)
             await check_relationship_warmth_weekly(now_ist)
             await roll_daily_recurring_reminders(now_ist)
+            if tick % 10 == 0:
+                try:
+                    from memory.store import backfill_null_embeddings
+                    await asyncio.to_thread(backfill_null_embeddings)
+                except Exception as emb_err:
+                    logger.debug(f"Heartbeat embedding backfill notice: {emb_err}")
+                try:
+                    from memory.extractor import replay_failed_extractions
+                    await replay_failed_extractions(batch_size=3)
+                except Exception as ext_err:
+                    logger.debug(f"Heartbeat extraction replay notice: {ext_err}")
         except Exception as exc:
             logger.error(f"Heartbeat loop iteration error: {repr(exc)}")
+        tick += 1
         await asyncio.sleep(60)  # tick every 60 seconds
 

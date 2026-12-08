@@ -30,88 +30,27 @@ logger = logging.getLogger("peculiar_extractor")
 # Strong references set to prevent background tasks from being garbage collected
 _BACKGROUND_TASKS = set()
 
-EXTRACTION_SYSTEM_PROMPT = """You are a precise cognitive memory extractor for PeculiarAI personal assistant.
-Analyze the following message sent by the USER. Extract facts stated by the User ONLY.
+EXTRACTION_SYSTEM_PROMPT = """Cognitive memory extractor: extract ONLY explicit facts, entities, commitments, measurements, projects, or behavioral rules stated by the USER (never assistant claims).
 
-STRICT EXTRACTION RULES (CRITICAL):
-1. Extract facts that the User EXPLICITLY STATED about themselves, their friends, or their life.
-2. NEVER extract negative or absence statements (e.g. NEVER extract: "User has not shared X", "no reading found", "reading is missing").
-3. NEVER extract reminders, alarms, or scheduling requests (e.g. "10 bje reminder laga do", "remind me to...", "alarm"). Those belong in calendar/reminders, NOT memory!
-4. NEVER extract user questions or report queries (e.g. "meri reading kya thi?", "what is my schedule?", "tell me").
-5. SUBJECT ACCURACY: Identify who the information is about ("user", "friend", or a named person like "Ananya"). Content MUST clearly state who it is about (e.g. "Friend's fasting blood sugar is 84 mg/dL", NEVER say "User's" for a friend).
-6. ABSOLUTE DATE RESOLUTION: If the user says "aaj" (today), "kal" (yesterday or tomorrow), or "morning", resolve it to the exact absolute date ({CURRENT_DATE_IST}) in YYYY-MM-DD.
-7. STRUCTURED MEASUREMENTS: If user mentions health, fitness, or numerical readings (glucose, blood sugar, blood pressure, weight, heart rate), ALWAYS populate the "measurements" list!
-8. PROFILE & IMPORTANCE (CRITICAL): Stable personal facts (home/work address, transport habits, vehicle, name, key relationships, permanent preferences) MUST be marked with "memory_type": "profile" and "importance": 5. General facts use "memory_type": "semantic_fact" and "importance": 3. Contradicting facts MUST use "action": "UPDATE".
-9. USER CORRECTIONS & BEHAVIORAL FEEDBACK (CRITICAL): If the user corrects a mistake made by the assistant, criticizes an action, or establishes a behavioral rule for the future (e.g. 'aage se dhyan rakhna X mat karna', 'ye galat hai, maine bola tha Y karna', 'don't do X in future', 'never use Hindi font', 'always ask me before saving'):
-Populate the "corrections" list:
-- "wrong_concept": What the assistant did wrong or assumed falsely.
-- "correction_rule": The permanent behavioral rule learned from the user to prevent repeating this mistake.
-- "category": "communication_style", "tool_behavior", "user_preference", or "factual_correction".
+RULES:
+1. Only positive, explicit facts stated by the User (about self or named people). NEVER extract negative/absence statements ("not shared", "no reading found", "missing").
+2. NEVER extract reminders, alarms, timers, or scheduling requests (they belong in reminders/calendar).
+3. NEVER extract user questions or report queries.
+4. SUBJECT ACCURACY: Use "user", "friend", or exact person name; never attribute a friend's reading to the user.
+5. DATES: Resolve relative dates ("aaj", "kal", "today", "yesterday") to absolute YYYY-MM-DD anchored to {CURRENT_DATE_IST}.
+6. MEASUREMENTS: Populate "measurements" whenever user states health/fitness numbers (glucose/sugar, BP, weight, heart_rate).
+7. PROFILE & IMPORTANCE: Stable facts (home/work, vehicle, name, core preferences) -> memory_type="profile", importance=5; general facts -> "semantic_fact", importance=3; updates -> action="UPDATE".
+8. 9. USER CORRECTIONS & BEHAVIORAL FEEDBACK (CRITICAL): If user corrects an error or sets a standing behavioral rule, populate "corrections".
 
-Output valid JSON ONLY with this schema:
+Return valid JSON ONLY (empty lists if nothing new):
 {
-  "entities": [
-    {
-      "name": "Full Name or Relation (e.g. 'friend' or 'Rahul')",
-      "entity_type": "person" or "organization",
-      "company": null or "Company Name",
-      "role_title": null or "Role Title",
-      "email": null or "email@example.com",
-      "phone": null or "phone number",
-      "relationship": null or "Relationship to user (e.g. 'brother', 'father', 'sister', 'manager', 'friend', 'wife', 'husband', 'colleague')",
-      "birthday": null or "YYYY-MM-DD",
-      "notes": null or "Purpose, project, task, deliverable, or context for this contact (e.g. 'contact for designing', 'report on Tuesday')"
-    }
-  ],
-  "commitments": [
-    {
-      "entity_name": "Name of contact commitment is made to",
-      "commitment": "Exact description of promise or deliverable (e.g. 'Ananya ko module bhejna hai')",
-      "due_date": null or "YYYY-MM-DD"
-    }
-  ],
-  "measurements": [
-    {
-      "subject": "user" or "friend" or "Name",
-      "metric": "glucose" or "blood_pressure_systolic" or "blood_pressure_diastolic" or "weight" or "heart_rate",
-      "value": 88.0,
-      "unit": "mg/dL" or "kg" or "mmHg" or "bpm",
-      "context": "fasting" or "post-meal" or "random" or "resting",
-      "event_date": "YYYY-MM-DD"
-    }
-  ],
-  "facts": [
-    {
-      "subject": "user" or "friend" or "Name",
-      "fact": "Factual statement with absolute date (e.g. '2026-10-30: Friend fasting blood sugar was 84 mg/dL')",
-      "category": "health" or "preference" or "personal" or "work",
-      "memory_type": "profile" or "semantic_fact",
-      "importance": 1 to 5,
-      "action": "ADD" or "UPDATE" or "DELETE" or "NOOP",
-      "event_date": "YYYY-MM-DD"
-    }
-  ],
-  "projects": [
-    {
-      "name": "Project Name (e.g. 'CCTV Monitoring' or 'PeculiarAI')",
-      "objective": "High level goal of project",
-      "tech_stack": "Technologies used (e.g. 'Python, OpenCV, PostgreSQL')",
-      "architecture": "Architecture details",
-      "current_tasks": "Pending or completed tasks",
-      "decisions": "Important technical/architectural decisions"
-    }
-  ],
-  "corrections": [
-    {
-      "wrong_concept": "What was wrong",
-      "correction_rule": "The permanent rule learned",
-      "category": "place_correction" or "preference" or "fact_correction"
-    }
-  ]
-}
-
-If nothing new was stated or promised, return empty lists.
-"""
+  "entities": [{"name":"","entity_type":"person|organization","company":null,"role_title":null,"email":null,"phone":null,"relationship":null,"birthday":null,"notes":null}],
+  "commitments": [{"entity_name":"","commitment":"","due_date":null}],
+  "measurements": [{"subject":"user|friend|Name","metric":"glucose|blood_pressure_systolic|blood_pressure_diastolic|weight|heart_rate","value":0.0,"unit":"mg/dL|kg|mmHg|bpm","context":null,"event_date":"YYYY-MM-DD"}],
+  "facts": [{"subject":"user|friend|Name","fact":"","category":"health|preference|personal|work","memory_type":"profile|semantic_fact","importance":3,"action":"ADD|UPDATE|DELETE|NOOP","event_date":"YYYY-MM-DD"}],
+  "projects": [{"name":"","objective":null,"tech_stack":null,"architecture":null,"current_tasks":null,"decisions":null}],
+  "corrections": [{"wrong_concept":"","correction_rule":"","category":"communication_style|tool_behavior|user_preference|factual_correction"}]
+}"""
 
 def is_invalid_or_negative_fact(fact_str: str) -> bool:
     """
@@ -151,12 +90,18 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
         user_id = await asyncio.to_thread(resolve_user_id, chat_id)
         gemini_key = os.getenv("GEMINI_API_KEY")
         groq_key = os.getenv("GROQ_API_KEY")
-        if not (gemini_key or groq_key):
+        if not (gemini_key or groq_key or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")):
+            return
+
+        # Strip bulky injected document dumps / attachment tags before cognitive extraction
+        cleaned_input = re.sub(r"\[Attachment Available:[^\]]*\]\s*", "", user_text or "")
+        cleaned_input = re.sub(r"--- Extracted Document Content.*?--- End Document Content ---\s*", "", cleaned_input, flags=re.DOTALL).strip()
+        if not cleaned_input:
             return
 
         # Skip trivial greetings or confirmations using lightweight length/token check (LLM call budget)
-        clean_user = user_text.strip().lower()
-        if not clean_user or (len(clean_user.split()) <= 2 and clean_user in {"hi", "hello", "hey", "yes", "no", "haan", "ok", "theek", "theek hai", "cancel", "thanks", "thank you"}):
+        clean_user = cleaned_input.lower()
+        if len(clean_user.split()) <= 2 and clean_user in {"hi", "hello", "hey", "yes", "no", "haan", "ok", "theek", "theek hai", "cancel", "thanks", "thank you"}:
             return
         # Per Rule 4: short pure interrogatives without statements yield no persistent user facts
         if clean_user.endswith("?") and len(clean_user.split()) <= 9 and not any(k in clean_user for k in ("remember", "wrong", "mistake", "rule", "galat", "always", "never", "sugar", "bp", "weight")):
@@ -168,10 +113,10 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
         system_prompt = EXTRACTION_SYSTEM_PROMPT.replace("{CURRENT_DATE_IST}", today_iso)
 
         # Build user turn context; if assistant_reply is available, provide it as passive context for correction extraction
-        user_turn_content = f"User message: {user_text}"
+        user_turn_content = f"User message: {cleaned_input[:1500]}"
         if assistant_reply and len(str(assistant_reply).strip()) > 5:
             clean_asst = str(assistant_reply).strip()[:400].replace("\n", " ")
-            user_turn_content = f"[Assistant Prior Reply (context for evaluating corrections)]: {clean_asst}\n[User Message]: {user_text}"
+            user_turn_content = f"[Assistant Prior Reply (context for evaluating corrections)]: {clean_asst}\n[User Message]: {cleaned_input[:1500]}"
 
         # Debounce slightly to prioritize foreground user turns over background extraction
         await asyncio.sleep(1.5)
@@ -191,7 +136,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
                 timeout=6.0,
                 max_retries_per_provider=0,
                 tier="nano",
-                max_tokens=300,
+                max_tokens=500,
                 stage="extractor",
             )
             if resp.text:
@@ -200,13 +145,13 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
             logger.warning(f"Memory extraction error: {ext_err}")
 
         if not data_json:
-            await asyncio.to_thread(_log_failed_extraction, user_id, user_text, "Extraction failed on fast candidates")
+            await asyncio.to_thread(_log_failed_extraction, user_id, cleaned_input, "Extraction failed on fast candidates")
             return
 
         try:
             parsed = json.loads(data_json)
         except Exception as json_err:
-            _log_failed_extraction(user_id, user_text, f"JSON parse error: {repr(json_err)}")
+            await asyncio.to_thread(_log_failed_extraction, user_id, cleaned_input, f"JSON parse error: {repr(json_err)}")
             return
 
         # 1. Persist Entities
@@ -310,7 +255,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
 
                 subj_str = str(meas.get("subject", "user")).lower().strip()
                 subj_eid = None
-                if subj_str not in ("user", "self", "me"):
+                if subj_str not in ("user", "self", "me", "assistant"):
                     subj_eid = entity_id_map.get(subj_str)
                     if not subj_eid:
                         existing = find_entity(user_id, subj_str)
@@ -345,7 +290,7 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
 
             subj_str = str(fact_item.get("subject", "user")).lower().strip()
             subj_eid = None
-            if subj_str not in ("user", "self", "me"):
+            if subj_str not in ("user", "self", "me", "friend", "assistant"):
                 subj_eid = entity_id_map.get(subj_str)
                 if not subj_eid:
                     existing = find_entity(user_id, subj_str)
@@ -371,7 +316,8 @@ async def extract_and_persist_turn(chat_id: int, user_text: str, assistant_reply
                 memory_type=m_type,
                 importance=int(imp),
                 confidence=0.95,
-                entity_id=subj_eid
+                entity_id=subj_eid,
+                structured_extra={"event_date": ev_date} if ev_date else None,
             )
 
             # Verification read-back
@@ -438,3 +384,39 @@ def schedule_extraction_task(chat_id: int, user_text: str, assistant_reply: Opti
     task = asyncio.create_task(extract_and_persist_turn(chat_id, user_text, assistant_reply))
     _BACKGROUND_TASKS.add(task)
     task.add_done_callback(_BACKGROUND_TASKS.discard)
+
+
+async def replay_failed_extractions(batch_size: int = 3) -> int:
+    """
+    Background worker consuming rows logged in `failed_extractions` (max 5 attempts),
+    re-running extraction and clearing resolved rows.
+    """
+    from sqlalchemy import text
+    rows = []
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(
+                text("""
+                    SELECT fe.id, u.telegram_chat_id, fe.raw_text, COALESCE(fe.attempts, 1)
+                    FROM failed_extractions fe
+                    JOIN users u ON u.id = fe.user_id
+                    WHERE u.telegram_chat_id IS NOT NULL AND COALESCE(fe.attempts, 1) < 5
+                    ORDER BY fe.id ASC
+                    LIMIT :lim
+                """),
+                {"lim": max(1, int(batch_size or 3))},
+            ).fetchall()
+    except Exception as exc:
+        logger.debug(f"replay_failed_extractions query notice: {exc}")
+        return 0
+
+    replayed = 0
+    for fe_id, chat_id, raw_text, attempts in rows:
+        try:
+            with db.engine.begin() as conn:
+                conn.execute(text("DELETE FROM failed_extractions WHERE id = :id"), {"id": fe_id})
+            await extract_and_persist_turn(int(chat_id), str(raw_text or ""), None)
+            replayed += 1
+        except Exception as exc:
+            logger.debug(f"replay_failed_extractions error id={fe_id}: {exc}")
+    return replayed

@@ -12,16 +12,17 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional, Tuple
 from sqlalchemy import text
+from core.cache import BoundedTTLCache
 from core.json_safe import safe_json_dumps
 
 logger = logging.getLogger("peculiar_idempotency")
 
 # Bounded fast-path in-memory mirror: {idempotency_key: (expires_ts, result_dict)}
-_IDEMPOTENCY_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_IDEMPOTENCY_CACHE = BoundedTTLCache("core.idempotency", maxsize=128, ttl=300.0)
 _IDEMPOTENCY_TTL_SECONDS = 45.0
 _EXTERNAL_WRITE_TTL_SECONDS = 300.0
 _IN_FLIGHT_LEASE_SECONDS = 60.0
-_MAX_CACHE_ENTRIES = 500
+_MAX_CACHE_ENTRIES = 100
 _TABLE_SYNCED_ENGINE_ID: Optional[int] = None
 
 IDEMPOTENT_WRITE_TOOLS = {
@@ -135,13 +136,7 @@ def _parse_utc_dt(val: Any) -> Optional[datetime]:
 
 
 def _prune_memory_cache(now_ts: float) -> None:
-    if len(_IDEMPOTENCY_CACHE) > _MAX_CACHE_ENTRIES:
-        expired = [k for k, (exp_ts, _) in _IDEMPOTENCY_CACHE.items() if now_ts >= exp_ts]
-        for k in expired:
-            _IDEMPOTENCY_CACHE.pop(k, None)
-        while len(_IDEMPOTENCY_CACHE) > _MAX_CACHE_ENTRIES:
-            oldest_key = next(iter(_IDEMPOTENCY_CACHE))
-            _IDEMPOTENCY_CACHE.pop(oldest_key, None)
+    _IDEMPOTENCY_CACHE._purge_expired_locked(now_ts) if hasattr(_IDEMPOTENCY_CACHE, "_purge_expired_locked") else None
 
 
 def check_idempotency(

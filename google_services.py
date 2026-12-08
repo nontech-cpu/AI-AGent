@@ -1,6 +1,7 @@
 """Minimal Google API service layer for the assistant.
 All write operations are called only after explicit user confirmation in main.py.
 """
+import asyncio
 import re
 import base64
 from datetime import datetime, date as d_date, timedelta
@@ -13,12 +14,12 @@ from google_auth import decrypt_token, refresh_access_token
 
 logger = logging.getLogger("google_services")
 
-from core.cache import BoundedTTLCache
+from core.cache import BoundedTTLCache, BoundedSetCache
 
 GOOGLE = 'https://www.googleapis.com'
 
 _ACCESS_TOKEN_CACHE = BoundedTTLCache("google.access_token", maxsize=256, ttl=3000)
-_CHAT_GMAIL_INSUFFICIENT_SCOPES: set[int] = set()
+_CHAT_GMAIL_INSUFFICIENT_SCOPES = BoundedSetCache("google.gmail_insufficient_scopes", maxsize=1024, ttl=3600.0)
 _CALENDAR_CACHE = BoundedTTLCache("google.calendar_events", maxsize=256, ttl=120)
 
 def invalidate_calendar_cache(chat_id: int = None):

@@ -12,6 +12,7 @@ import random
 import logging
 import asyncio
 from dotenv import load_dotenv
+from core.cache import BoundedTTLCache
 from core.json_safe import safe_json_dumps
 from core.token_budget import extract_cached_tokens, get_active_token_tracker
 
@@ -23,9 +24,9 @@ import httpx
 
 logger = logging.getLogger("llm.provider")
 
-# In-memory per-credential and per-model circuit breaker cooldowns (e.g. 10 minutes)
-_PROVIDER_COOLDOWNS: Dict[str, float] = {}
-_MODEL_COOLDOWNS: Dict[Tuple[str, str], float] = {}
+# Bounded per-credential and per-model circuit breaker cooldowns
+_PROVIDER_COOLDOWNS = BoundedTTLCache("llm.provider_cooldowns", maxsize=64, ttl=3600.0)
+_MODEL_COOLDOWNS = BoundedTTLCache("llm.model_cooldowns", maxsize=128, ttl=3600.0)
 
 
 def reset_provider_cooldowns() -> None:
@@ -532,53 +533,32 @@ class GroqProvider(BaseLLMProvider):
             compact_prior = []
             for pm in kept_prior:
                 pm_c = dict(pm)
-                if isinstance(pm_c.get("content"), str) and len(pm_c["content"]) > 180:
-                    pm_c["content"] = pm_c["content"][:177] + "..."
+                cap_len = 400 if pm_c.get("role") == "system" else 220
+                if isinstance(pm_c.get("content"), str) and len(pm_c["content"]) > cap_len:
+                    pm_c["content"] = pm_c["content"][: cap_len - 3] + "..."
                 compact_prior.append(pm_c)
             payload["messages"] = [sys_msg] + compact_prior + active_tail
 
-        # 2. Compact verbose instructions outside CONTEXT: inside a copy of system message while preserving rules & context
+        # 2. Compact dynamic CONTEXT section first (keeps STATIC_SYSTEM_CORE prefix cache intact on normal turns)
         if _est_tokens(payload) > max_est_tokens and payload["messages"] and payload["messages"][0].get("role") == "system":
             sys_copy = dict(payload["messages"][0])
             sys_str = str(sys_copy.get("content") or "")
-            if slim_tools:
-                sel_names = ", ".join(
-                    sorted(t.get("function", {}).get("name", "") for t in slim_tools if t.get("function", {}).get("name"))
-                )
-                sys_str = re.sub(
-                    r"Your capabilities are strictly limited to your registered tools:[^\n]*",
-                    f"Your capabilities are strictly limited to your registered tools: {sel_names}.",
-                    sys_str,
-                )
             if "\nCONTEXT:\n" in sys_str:
-                pre_ctx, ctx_tail = sys_str.split("\nCONTEXT:\n", 1)
-                pre_ctx = re.sub(r"\s*\(e\.g\.[^)]{12,}\)", "", pre_ctx)
-                # Preserve preference lock, current time, grounding, temporal, and security rules within ~5200 chars
-                if len(pre_ctx) > 5200:
-                    pre_lines = []
-                    total_pre = 0
-                    for ln in pre_ctx.splitlines():
-                        ln_s = ln.rstrip()
-                        if total_pre + len(ln_s) + 1 <= 5200 or any(
-                            k in ln_s for k in ("PREFERENCE LOCK", "LOCKED ", "Current Time:", "Security Boundary", "<untrusted_content", "Grounding & Truth")
-                        ):
-                            pre_lines.append(ln_s)
-                            total_pre += len(ln_s) + 1
-                    pre_ctx = "\n".join(pre_lines)
-                sys_str = f"{pre_ctx}\nCONTEXT:\n{ctx_tail}"
-            # If still oversized, trim non-essential middle lines cleanly while keeping memory/schedule/user query
-            max_sys_chars = max(4500, int((max_est_tokens - 2200) * 3.0))
-            if len(sys_str) > max_sys_chars:
-                if "\nCONTEXT:\n" in sys_str:
-                    p_head, p_ctx = sys_str.split("\nCONTEXT:\n", 1)
-                    head_budget = max(2200, max_sys_chars - len(p_ctx) - 32)
-                    if len(p_head) > head_budget:
-                        p_head = p_head[:head_budget].rsplit("\n", 1)[0]
-                    sys_str = f"{p_head}\nCONTEXT:\n{p_ctx[:max(2000, max_sys_chars - len(p_head) - 16)]}"
-                else:
-                    sys_str = sys_str[:max_sys_chars]
-            sys_copy["content"] = sys_str
-            payload["messages"][0] = sys_copy
+                p_head, p_ctx = sys_str.split("\nCONTEXT:\n", 1)
+                ctx_budget = max(800, int((max_est_tokens - 1400) * 2.8) - len(p_head))
+                if len(p_ctx) > ctx_budget:
+                    p_ctx = p_ctx[:ctx_budget].rsplit("\n", 1)[0]
+                sys_copy["content"] = f"{p_head}\nCONTEXT:\n{p_ctx}"
+                payload["messages"][0] = sys_copy
+            # Emergency 413 guard ONLY when pre-context instructions themselves exceed token ceiling
+            if _est_tokens(payload) > max_est_tokens and "\nCONTEXT:\n" in sys_copy.get("content", ""):
+                p_head, p_ctx = sys_copy["content"].split("\nCONTEXT:\n", 1)
+                overage_chars = int((_est_tokens(payload) - max_est_tokens) * 3.0) + 400
+                keep_head = max(400, len(p_head) - overage_chars)
+                if len(p_head) > keep_head:
+                    p_head = p_head[:keep_head].rsplit("\n", 1)[0] + "\n...[trimmed]"
+                    sys_copy["content"] = f"{p_head}\nCONTEXT:\n{p_ctx}"
+                    payload["messages"][0] = sys_copy
 
         return payload
 
@@ -635,6 +615,8 @@ class GroqProvider(BaseLLMProvider):
             resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 413 and (len(payload.get("tools", [])) > 8 or len(payload.get("messages", [])) > 2):
                 logger.warning(f"Groq {target_model} hit 413; compacting payload to <=8 semantic tools and retrying once.")
+                saved_max_tok = payload.get("max_tokens")
+                saved_reasoning = payload.get("reasoning_effort")
                 payload = self._build_groq_payload(
                     messages=messages,
                     tools=tools,
@@ -646,6 +628,10 @@ class GroqProvider(BaseLLMProvider):
                     max_est_tokens=4600,
                     max_hist_turns=2,
                 )
+                if saved_max_tok is not None:
+                    payload["max_tokens"] = saved_max_tok
+                if saved_reasoning is not None:
+                    payload["reasoning_effort"] = saved_reasoning
                 resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
 
             if resp.status_code == 429:
@@ -882,11 +868,12 @@ class AnthropicProvider(BaseLLMProvider):
             raise LLMError("Anthropic API key is not configured. Set ANTHROPIC_API_KEY in .env.", provider=self.name, status_code=401)
 
         target_model = model or self.models[0]
-        # Preserve Anthropic prompt-cache blocks when static prefix + dynamic context are separated
+        # Translate OpenAI-format messages into Anthropic Messages API schema (preserving cache blocks)
         system_blocks = []
-        claude_messages = []
+        claude_messages: List[Dict[str, Any]] = []
         for m in messages:
-            if m.get("role") == "system":
+            role = m.get("role")
+            if role == "system":
                 txt = str(m.get("content") or "").strip()
                 if txt:
                     if len(system_blocks) == 0 and "\n\nRUNTIME SESSION & CONTEXT:" in txt:
@@ -901,8 +888,41 @@ class AnthropicProvider(BaseLLMProvider):
                         if len(system_blocks) == 0 and len(txt) >= 1024:
                             blk["cache_control"] = {"type": "ephemeral"}
                         system_blocks.append(blk)
+            elif role == "assistant" and m.get("tool_calls"):
+                blocks: List[Dict[str, Any]] = []
+                txt = str(m.get("content") or "").strip()
+                if txt:
+                    blocks.append({"type": "text", "text": txt})
+                for tc in m.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    raw_args = fn.get("arguments", "{}")
+                    try:
+                        parsed_in = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
+                    except Exception:
+                        parsed_in = {}
+                    blocks.append({
+                        "type": "tool_use",
+                        "id": str(tc.get("id") or f"tu_{len(blocks)}"),
+                        "name": str(fn.get("name") or ""),
+                        "input": parsed_in if isinstance(parsed_in, dict) else {},
+                    })
+                claude_messages.append({"role": "assistant", "content": blocks})
+            elif role == "tool":
+                tool_blk = {
+                    "type": "tool_result",
+                    "tool_use_id": str(m.get("tool_call_id") or ""),
+                    "content": str(m.get("content") or ""),
+                }
+                if claude_messages and claude_messages[-1]["role"] == "user" and isinstance(claude_messages[-1]["content"], list):
+                    claude_messages[-1]["content"].append(tool_blk)
+                else:
+                    claude_messages.append({"role": "user", "content": [tool_blk]})
             else:
-                claude_messages.append(m)
+                txt = str(m.get("content") or "")
+                if claude_messages and claude_messages[-1]["role"] == role and isinstance(claude_messages[-1]["content"], str):
+                    claude_messages[-1]["content"] += f"\n{txt}"
+                else:
+                    claude_messages.append({"role": role, "content": txt})
 
         payload: Dict[str, Any] = {
             "model": target_model,
@@ -926,6 +946,17 @@ class AnthropicProvider(BaseLLMProvider):
             if anthropic_tools:
                 anthropic_tools[-1]["cache_control"] = {"type": "ephemeral"}
             payload["tools"] = anthropic_tools
+            if tool_choice:
+                if tool_choice == "required":
+                    payload["tool_choice"] = {"type": "any"}
+                elif tool_choice == "auto":
+                    payload["tool_choice"] = {"type": "auto"}
+                elif tool_choice == "none":
+                    payload["tool_choice"] = {"type": "none"}
+                elif isinstance(tool_choice, dict):
+                    fn_nm = (tool_choice.get("function") or {}).get("name") or tool_choice.get("name")
+                    if fn_nm:
+                        payload["tool_choice"] = {"type": "tool", "name": fn_nm}
 
         headers = {
             "x-api-key": self.api_key,
@@ -1161,9 +1192,10 @@ def select_models_for_tier(prov: BaseLLMProvider, tier: str = "primary", explici
     if tier_low in ("fast", "nano") and len(candidate_models) > 1:
         if isinstance(prov, GeminiProvider):
             fast_first = [m for m in candidate_models if "lite" in m.lower()]
-            mid = [m for m in candidate_models if "preview" in m.lower() and m not in fast_first]
-            rest = [m for m in candidate_models if m not in fast_first and m not in mid]
-            candidate_models = fast_first + mid + rest
+            mid = [m for m in candidate_models if "flash" in m.lower() and "preview" not in m.lower() and m not in fast_first]
+            prev = [m for m in candidate_models if "preview" in m.lower() and m not in fast_first and m not in mid]
+            rest = [m for m in candidate_models if m not in fast_first and m not in mid and m not in prev]
+            candidate_models = fast_first + mid + prev + rest
         elif isinstance(prov, GroqProvider):
             fast_first = [m for m in candidate_models if "20b" in m.lower() or "8b" in m.lower()]
             rest = [m for m in candidate_models if m not in fast_first]

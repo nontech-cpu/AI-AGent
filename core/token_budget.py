@@ -195,6 +195,7 @@ class TurnTokenTracker:
         self.verifier_calls: int = 0
         self.verifier_skipped: bool = False
         self.extractor_tokens: int = 0
+        self.pass0_tokens: int = 0
         self.cached_tokens: int = 0
         self.prompt_tokens: int = 0
         self.completion_tokens: int = 0
@@ -219,6 +220,8 @@ class TurnTokenTracker:
             self.verifier_calls += 1
         elif stage in ("extractor", "memory_extract"):
             self.extractor_tokens += (pt + ct)
+        elif stage in ("pass0", "pass0_router"):
+            self.pass0_tokens += (pt + ct)
         self.prompt_tokens += pt
         self.completion_tokens += ct
         self.cached_tokens += cached
@@ -248,6 +251,7 @@ class TurnTokenTracker:
             "verifier_calls": self.verifier_calls,
             "verifier_skipped": self.verifier_skipped,
             "extractor_tokens": self.extractor_tokens,
+            "pass0_tokens": self.pass0_tokens,
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "total_tokens": self.prompt_tokens + self.completion_tokens,

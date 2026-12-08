@@ -76,14 +76,14 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
     "get_meet_link": {
         "risk": TOOL_RISK_READ,
         "parameters": {
-            "event_title": {"required": False, "default": None, "can_be_found_in": ["calendar", "user_message"]}
+            "query": {"required": False, "default": None, "can_be_found_in": ["calendar", "user_message"]}
         }
     },
     "search_user_emails": {
         "risk": TOOL_RISK_READ,
         "parameters": {
             "query": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
-            "sender": {"required": False, "default": None, "can_be_found_in": ["contacts", "user_message"]},
+            "subject": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
             "to": {"required": False, "default": None, "can_be_found_in": ["contacts", "user_message"]},
             "folder": {"required": False, "default": "inbox", "can_be_found_in": []},
             "max_results": {"required": False, "default": 5, "can_be_found_in": []}
@@ -116,22 +116,30 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
     "get_weather": {
         "risk": TOOL_RISK_READ,
         "parameters": {
-            "city": {"required": False, "default": None, "can_be_found_in": ["memory", "profile", "user_message"]},
-            "target_date": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
+            "city": {"required": False, "default": None, "can_be_found_in": ["memory", "profile", "user_message"]}
         }
     },
     "find_nearby_places": {
         "risk": TOOL_RISK_READ,
         "parameters": {
             "query": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "area": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
             "city": {"required": False, "default": None, "can_be_found_in": ["memory", "profile", "user_message"]}
+        }
+    },
+    "save_expense": {
+        "risk": TOOL_RISK_REVERSIBLE_WRITE,
+        "parameters": {
+            "amount": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "category": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
     },
     "get_movie_showtimes": {
         "risk": TOOL_RISK_READ,
         "parameters": {
             "city": {"required": False, "default": None, "can_be_found_in": ["memory", "profile", "user_message"]},
-            "movie_name": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
+            "area": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "movie": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
     },
     "convert_currency": {
@@ -139,13 +147,14 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
         "parameters": {
             "amount": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
             "from_currency": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "to_currency": {"required": True, "default": None, "can_be_found_in": ["user_message"]}
+            "to_currency": {"required": False, "default": "INR", "can_be_found_in": ["user_message"]}
         }
     },
     "get_market_price": {
         "risk": TOOL_RISK_READ,
         "parameters": {
-            "symbol": {"required": True, "default": None, "can_be_found_in": ["user_message"]}
+            "item": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "currency": {"required": False, "default": "inr", "can_be_found_in": ["user_message"]}
         }
     },
     "execute_python_code": {
@@ -175,15 +184,15 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
         "risk": TOOL_RISK_READ,
         "parameters": {
             "repo": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "path": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "branch": {"required": False, "default": "main", "can_be_found_in": []}
+            "path": {"required": False, "default": "README.md", "can_be_found_in": ["user_message"]},
+            "username": {"required": False, "default": None, "can_be_found_in": ["profile", "user_message"]}
         }
     },
     "list_github_issues": {
         "risk": TOOL_RISK_READ,
         "parameters": {
-            "repo": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "state": {"required": False, "default": "open", "can_be_found_in": []}
+            "repo": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "username": {"required": False, "default": None, "can_be_found_in": ["profile", "user_message"]}
         }
     },
     "list_notion_pages": {
@@ -195,7 +204,7 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
     "get_notion_page_content": {
         "risk": TOOL_RISK_READ,
         "parameters": {
-            "page_id": {"required": True, "default": None, "can_be_found_in": ["notion", "user_message"]}
+            "page_id_or_title": {"required": True, "default": None, "can_be_found_in": ["notion", "user_message"]}
         }
     },
 
@@ -278,18 +287,18 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
     "manage_smart_list": {
         "risk": TOOL_RISK_REVERSIBLE_WRITE,
         "parameters": {
-            "action": {"required": True, "default": "add", "can_be_found_in": []},
-            "name": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "item": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "action": {"required": True, "default": "add_items", "can_be_found_in": []},
+            "list_name": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "items": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "category": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
     },
     "create_packing_list": {
         "risk": TOOL_RISK_REVERSIBLE_WRITE,
         "parameters": {
-            "destination": {"required": True, "default": None, "can_be_found_in": ["user_message", "memory"]},
-            "duration_days": {"required": False, "default": 3, "can_be_found_in": ["user_message"]},
-            "purpose": {"required": False, "default": "general", "can_be_found_in": ["user_message"]}
+            "trip_title": {"required": True, "default": None, "can_be_found_in": ["user_message", "memory"]},
+            "items": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "trip_date": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
     },
     "set_user_timezone": {
@@ -307,8 +316,9 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
     "set_user_preference": {
         "risk": TOOL_RISK_REVERSIBLE_WRITE,
         "parameters": {
-            "reply_language": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
-            "tone": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
+            "reply_language": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "tone": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "request_quote": {"required": False, "default": None, "can_be_found_in": []}
         }
     },
 
@@ -317,10 +327,12 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
         "risk": TOOL_RISK_EXTERNAL_OR_IRREVERSIBLE,
         "parameters": {
             "title": {"required": True, "default": None, "can_be_found_in": ["user_message", "reminders", "memory"]},
-            "start_iso": {"required": True, "default": None, "can_be_found_in": ["user_message", "reminders", "calendar"]},
+            "start_iso": {"required": False, "default": None, "can_be_found_in": ["user_message", "reminders", "calendar"]},
+            "due_date": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "due_time": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
             "duration_minutes": {"required": False, "default": 30, "can_be_found_in": []},
             "recurrence": {"required": False, "default": "none", "can_be_found_in": ["user_message"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "request_quote": {"required": False, "default": None, "can_be_found_in": []}
         }
     },
     "schedule_event": {
@@ -329,18 +341,20 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
             "title": {"required": True, "default": None, "can_be_found_in": ["user_message", "reminders", "memory"]},
             "start_iso": {"required": True, "default": None, "can_be_found_in": ["user_message", "reminders", "calendar"]},
             "duration_minutes": {"required": False, "default": 30, "can_be_found_in": []},
-            "recurrence": {"required": False, "default": "none", "can_be_found_in": ["user_message"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "sync_calendar": {"required": False, "default": True, "can_be_found_in": []},
+            "sync_telegram": {"required": False, "default": True, "can_be_found_in": []},
+            "is_video_meeting": {"required": False, "default": False, "can_be_found_in": []},
+            "attendees": {"required": False, "default": [], "can_be_found_in": ["contacts", "user_message"]}
         }
     },
     "create_meeting": {
         "risk": TOOL_RISK_EXTERNAL_OR_IRREVERSIBLE,
         "parameters": {
-            "title": {"required": True, "default": None, "can_be_found_in": ["user_message", "contacts", "calendar"]},
+            "title": {"required": False, "default": "Meeting", "can_be_found_in": ["user_message", "contacts", "calendar"]},
             "start_iso": {"required": True, "default": None, "can_be_found_in": ["user_message", "calendar"]},
             "duration_minutes": {"required": False, "default": 30, "can_be_found_in": []},
             "attendees": {"required": False, "default": [], "can_be_found_in": ["contacts", "user_message"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "request_quote": {"required": False, "default": None, "can_be_found_in": []}
         }
     },
     "update_meeting": {
@@ -517,18 +531,17 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
         "risk": TOOL_RISK_EXTERNAL_OR_IRREVERSIBLE,
         "parameters": {
             "title": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "content": {"required": False, "default": "", "can_be_found_in": ["user_message"]},
-            "parent_id": {"required": False, "default": None, "can_be_found_in": ["notion"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "content": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "target_section": {"required": False, "default": None, "can_be_found_in": ["notion"]}
         }
     },
     "update_notion_page": {
         "risk": TOOL_RISK_EXTERNAL_OR_IRREVERSIBLE,
         "parameters": {
-            "page_id": {"required": True, "default": None, "can_be_found_in": ["notion"]},
-            "title": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
-            "content": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "page_title_or_id": {"required": False, "default": None, "can_be_found_in": ["notion", "user_message"]},
+            "content": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
+            "section_title": {"required": False, "default": None, "can_be_found_in": ["user_message"]},
+            "formatting": {"required": False, "default": None, "can_be_found_in": ["user_message"]}
         }
     },
     "update_github_file": {
@@ -537,9 +550,8 @@ TOOL_METADATA: Dict[str, Dict[str, Any]] = {
             "repo": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
             "path": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
             "content": {"required": True, "default": None, "can_be_found_in": ["user_message"]},
-            "commit_message": {"required": False, "default": "Update file via PeculiarAI", "can_be_found_in": []},
-            "branch": {"required": False, "default": "main", "can_be_found_in": []},
-            "evidence": {"required": False, "default": None, "can_be_found_in": []}
+            "commit_message": {"required": False, "default": "Update file via SapticAI", "can_be_found_in": []},
+            "username": {"required": False, "default": None, "can_be_found_in": ["profile", "user_message"]}
         }
     },
     "request_master_privacy_wipe": {
@@ -769,12 +781,21 @@ def validate_tool_call_parameters(
     Checks that all required fields are present and non-empty.
     If an essential field is missing, returns needs_info with zero side effects.
     """
-    # Bidirectional parameter alias normalization for places discovery
-    if tool_name == "find_nearby_places" and isinstance(arguments, dict):
-        if not arguments.get("query") and arguments.get("category"):
-            arguments["query"] = arguments["category"]
-        elif arguments.get("query") and not arguments.get("category"):
-            arguments["category"] = arguments["query"]
+    # Bidirectional parameter alias normalization for backward compatibility
+    if isinstance(arguments, dict):
+        if tool_name == "find_nearby_places":
+            if not arguments.get("query") and arguments.get("category"):
+                arguments["query"] = arguments["category"]
+            elif arguments.get("query") and not arguments.get("category"):
+                arguments["category"] = arguments["query"]
+        elif tool_name == "manage_smart_list" and not arguments.get("list_name") and arguments.get("name"):
+            arguments["list_name"] = arguments["name"]
+        elif tool_name == "get_market_price" and not arguments.get("item") and arguments.get("symbol"):
+            arguments["item"] = arguments["symbol"]
+        elif tool_name == "get_notion_page_content" and not arguments.get("page_id_or_title") and arguments.get("page_id"):
+            arguments["page_id_or_title"] = arguments["page_id"]
+        elif tool_name == "update_notion_page" and not arguments.get("page_title_or_id") and arguments.get("page_id"):
+            arguments["page_title_or_id"] = arguments["page_id"]
 
     meta = get_tool_metadata(tool_name)
     if meta.get("unlisted"):

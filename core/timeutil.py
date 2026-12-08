@@ -8,7 +8,10 @@ Supports FrozenClock injection for deterministic testing and past/cutoff date re
 from __future__ import annotations
 import re
 from datetime import datetime, date, time, timezone, timedelta
-from typing import Optional, Union, Tuple, Dict, Any
+from typing import Optional, Union, Tuple
+
+# Keep clean deterministic date/time resolution only without brittle AM/PM regex hacks;
+# ambiguity & contradictory time cues are clarified naturally via LLM reasoning + schemas.
 from zoneinfo import ZoneInfo
 
 # Standard Default Timezone for PeculiarAI (India Standard Time)
@@ -248,115 +251,4 @@ def resolve_datetime(
             )
 
     return True, combined, None
-
-
-def detect_contradictory_time_cues(
-    user_text: Optional[str],
-    explicit_time: Optional[time] = None,
-) -> Optional[Dict[str, Any]]:
-    """
-    Detect contradictory time cues (e.g. '5pm ... morning', '9am tonight', '10pm subah')
-    so write/scheduling tools clarify AM vs PM instead of guessing silently.
-    Returns structured conflict metadata when contradictory, else None.
-    """
-    txt = (user_text or "").strip()
-    if not txt:
-        return None
-    low = txt.lower()
-
-    # Collect explicit time mentions with optional am/pm
-    time_matches = list(re.finditer(r'\b(1[0-2]|0?[1-9]|2[0-3]|1[3-9])(?::([0-5]\d))?\s*(a\.?m\.?|p\.?m\.?)?\b', low))
-    meridiem_times = [m for m in time_matches if m.group(3)]
-    has_am_tok = any(m.group(3).replace(".", "").lower() == "am" for m in meridiem_times)
-    has_pm_tok = any(m.group(3).replace(".", "").lower() == "pm" for m in meridiem_times)
-
-    has_morning = bool(re.search(r'\b(?:morning|subah|subha|savere|svere)\b', low))
-    has_evening_night = bool(re.search(r'\b(?:tonight|evening|shaam|sham|raat|night|mid\s*night)\b', low))
-    has_afternoon = bool(re.search(r'\b(?:afternoon|dopahar|noon)\b', low))
-
-    # Do not flag legitimate multi-event inputs combining morning + evening with multiple times
-    distinct_hours = {int(m.group(1)) % 12 for m in meridiem_times}
-    if len(meridiem_times) >= 2 and len(distinct_hours) >= 2 and not (has_am_tok and has_pm_tok and len(meridiem_times) == 1):
-        # Multiple distinct times (e.g. "7am morning gym and 6pm evening call") -> valid multi-event turn
-        if (has_am_tok and has_morning) and (has_pm_tok and (has_evening_night or has_afternoon)):
-            return None
-
-    # Extract representative hour/min for a clear clarification prompt
-    rep_hr = None
-    rep_mn = 0
-    if meridiem_times:
-        rep_hr = int(meridiem_times[0].group(1))
-        rep_mn = int(meridiem_times[0].group(2) or 0)
-    elif explicit_time is not None:
-        rep_hr = explicit_time.hour
-        rep_mn = explicit_time.minute
-    if rep_hr is not None:
-        h12 = rep_hr % 12 or 12
-        am_lbl = f"{h12}:{rep_mn:02d} AM"
-        pm_lbl = f"{h12}:{rep_mn:02d} PM"
-    else:
-        am_lbl, pm_lbl = "AM (morning)", "PM (evening)"
-
-    # Case 1: Both AM and PM meridiem markers on single time / same-hour contradiction
-    if has_am_tok and has_pm_tok and len(distinct_hours) <= 1:
-        return {
-            "reason": "contradictory_time_cues",
-            "conflict": "am_vs_pm",
-            "clarification_question": (
-                f"You mentioned conflicting AM and PM times — did you mean {am_lbl} or {pm_lbl}? "
-                "Please confirm AM or PM first so I schedule it accurately."
-            ),
-        }
-
-    # Case 2: PM cue vs morning cue (e.g. "5pm tomorrow in morning")
-    pm_by_explicit = explicit_time is not None and 12 <= explicit_time.hour <= 23
-    if (has_pm_tok or (pm_by_explicit and not has_am_tok)) and has_morning and not (has_evening_night or has_afternoon):
-        return {
-            "reason": "contradictory_time_cues",
-            "conflict": "pm_vs_morning",
-            "clarification_question": (
-                f"There's a time conflict in your request — did you mean {am_lbl} (morning) or {pm_lbl} (evening)? "
-                "Please confirm AM or PM before I save it."
-            ),
-        }
-
-    # Case 3: AM cue vs evening/night/tonight cue (e.g. "9am tonight")
-    am_by_explicit = explicit_time is not None and 0 <= explicit_time.hour < 12
-    if (has_am_tok or (am_by_explicit and not has_pm_tok)) and has_evening_night and not has_morning:
-        return {
-            "reason": "contradictory_time_cues",
-            "conflict": "am_vs_evening_night",
-            "clarification_question": (
-                f"There's a time conflict in your request — did you mean {am_lbl} (morning) or {pm_lbl} (evening/night)? "
-                "Please confirm AM or PM before I save it."
-            ),
-        }
-
-    return None
-
-
-def check_time_contradiction_for_tool(
-    tool_name: str,
-    user_context: Optional[Dict[str, Any]],
-    explicit_time: Optional[time] = None,
-) -> Optional[Dict[str, Any]]:
-    """Build standardized needs_info payload when contradictory AM/PM cues appear."""
-    user_text = ""
-    if isinstance(user_context, dict):
-        user_text = str(user_context.get("user_text") or "")
-    conflict = detect_contradictory_time_cues(user_text, explicit_time=explicit_time)
-    if not conflict:
-        return None
-    return {
-        "action": tool_name,
-        "tool_name": tool_name,
-        "status": "needs_info",
-        "clarification_required": True,
-        "error": conflict["reason"],
-        "conflict": conflict["conflict"],
-        "missing_fields": ["time_clarification"],
-        "message": conflict["clarification_question"],
-        "facts": {"conflict": conflict["conflict"], "clarification_question": conflict["clarification_question"]},
-        "next_options": ["confirm_am", "confirm_pm"],
-    }
 

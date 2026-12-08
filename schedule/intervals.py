@@ -218,9 +218,15 @@ async def check_interval_availability(
         buffer_minutes=travel_buffer_minutes
     )
 
-    # 4. Fetch Schedule for the Date
-    from main import get_unified_schedule
-    sched = await get_unified_schedule(chat_id, target_d)
+    # 4. Fetch Schedule for the Date without hard circular dependency on main
+    try:
+        from main import get_unified_schedule
+        sched = await get_unified_schedule(chat_id, target_d)
+    except Exception:
+        sched = {
+            "calendar_events": await google_services.list_upcoming_events(chat_id, max_results=15),
+            "reminders": db.items_for_date(chat_id, target_d),
+        }
 
     conflicts = []
     busy_intervals = []

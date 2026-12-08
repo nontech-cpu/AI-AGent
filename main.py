@@ -225,9 +225,11 @@ HELP_TEXT = (
 
 # ---------- Memory & Context Store ----------
 
-RECENT_DOCS = {}  # chat_id -> {"filename": str, "content": str, "type": str, "summary": str, "timestamp": datetime}
-RECENT_CHAT_TURNS = {}  # chat_id -> deque([{"role": str, "text": str}], maxlen=10)
-LAST_SCANNED_CONTACT = {}  # chat_id -> dict of last scanned contact card details
+from core.cache import BoundedTTLCache
+
+RECENT_DOCS = BoundedTTLCache("main.recent_docs", maxsize=64, ttl=3600)  # chat_id -> {"filename": str, "content": str, ...}
+RECENT_CHAT_TURNS = BoundedTTLCache("main.recent_chat_turns", maxsize=128, ttl=3600)  # chat_id -> deque
+LAST_SCANNED_CONTACT = BoundedTTLCache("main.last_scanned_contact", maxsize=64, ttl=3600)  # chat_id -> dict
 
 
 def get_recent_chat_turns(chat_id: int, limit: int = 20) -> list:
@@ -2888,22 +2890,26 @@ async def handle_user_text(chat_id, text, lang_hint=None):
             _log_slash_or_early_trace(chat_id, clean, "onboarding_prompt", w_text)
             return
 
-    # Top-level command interruptions should ALWAYS be respected and immediately reset state and pending actions!
-    if cmd_token in {"/start", "start"}:
+    # Restrict command interceptors strictly to explicit '/' slash commands (or active wizard states)
+    # so natural phrases like "start timer", "cancel my 5pm meeting", or "debug this" never get hijacked.
+    if cmd_token == "/start":
         set_state(chat_id, None)
         PENDING_GOOGLE_ACTIONS.pop(chat_id, None)
         rep = "Welcome back!\n\n" + HELP_TEXT
         await say(chat_id, rep)
         _log_slash_or_early_trace(chat_id, clean, "slash_start", rep, "/start")
         return
-    if cmd_token in {"/cancel", "cancel"} or clean_lower in {"/cancel", "cancel", "rehne do", "chhoro", "radd karo", "cancel karo", "stop", "रद्द", "मत करो"}:
+    if cmd_token == "/cancel" or (
+        state is not None
+        and clean_lower in {"cancel", "rehne do", "chhoro", "radd karo", "cancel karo", "stop", "रद्द", "मत करो"}
+    ):
         set_state(chat_id, None)
         PENDING_GOOGLE_ACTIONS.pop(chat_id, None)
         rep = "Cancelled. Kuch save ya schedule nahi hua."
         await say(chat_id, rep)
         _log_slash_or_early_trace(chat_id, clean, "slash_cancel", rep, "/cancel")
         return
-    if cmd_token in {"/help", "help", "/menu", "menu"}:
+    if cmd_token in {"/help", "/menu"}:
         set_state(chat_id, None)
         await say(chat_id, HELP_TEXT)
         _log_slash_or_early_trace(chat_id, clean, "slash_help", HELP_TEXT, "/help")
@@ -3023,7 +3029,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         return
 
     # User Memory Controls (Phase 2)
-    if cmd_token in {"/memories", "/memory", "memories"}:
+    if cmd_token in {"/memories", "/memory"}:
         from memory.store import resolve_user_id, get_active_memories
         uid = resolve_user_id(chat_id)
         mems = get_active_memories(uid)
@@ -3163,7 +3169,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         await say(chat_id, "\n".join(lines))
         return
 
-    if cmd_token in {"/braindump", "/dump", "braindump"}:
+    if cmd_token in {"/braindump", "/dump"}:
         dump_text = clean[len(cmd_token):].strip()
         if not dump_text:
             rep = (
@@ -3350,7 +3356,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         return
 
     # Owner & Diagnostic Commands (Part 5: Live Observability)
-    if cmd_token in {"/connectors", "connectors"}:
+    if cmd_token == "/connectors":
         from connectors.registry import get_all_connectors
         lines = ["🔌 **Connected Integrations & Capabilities:**\n"]
         for c in get_all_connectors():
@@ -3361,7 +3367,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         await say(chat_id, "\n\n".join(lines))
         return
 
-    if cmd_token in {"/selftest", "selftest"}:
+    if cmd_token == "/selftest":
         from connectors.registry import get_all_connectors
         lines = ["🧪 **Live Connector Self-Test & Diagnostic:**\n"]
         for c in get_all_connectors():
@@ -3374,7 +3380,7 @@ async def handle_user_text(chat_id, text, lang_hint=None):
         await say(chat_id, "\n".join(lines))
         return
 
-    if cmd_token in {"/debug", "debug"}:
+    if cmd_token == "/debug":
         from connectors.trace import get_last_trace
         tr = get_last_trace(chat_id)
         if not tr:
@@ -4165,6 +4171,12 @@ async def process_photo(chat_id, photo_list, caption=""):
     except Exception as e:
         print("photo processing error:", repr(e))
         await say(chat_id, "Sorry, I had trouble processing that image. Please try again or type.")
+    finally:
+        try:
+            from core.resource_profile import release_memory
+            release_memory()
+        except Exception:
+            pass
 
 
 async def process_document(chat_id, doc, caption=""):
@@ -4534,7 +4546,8 @@ async def run_startup_catchup_pass():
 
 
 async def reminder_loop():
-    await asyncio.sleep(3)
+    # Wait past startup catchup pass so boot never runs redundant overlapping queries
+    await asyncio.sleep(12)
     while True:
         try:
             await run_reminders(worker_id=f"worker_loop_{os.getpid()}")
@@ -4607,6 +4620,7 @@ async def lifespan(app):
                 db._init_memory_items_recurrence_column()
                 db._init_memory_items_calendar_id_column()
                 db._init_reminders_scheduler_columns()
+                db.reconcile_frontier_schema()
             except Exception as mig_err:
                 logging.getLogger("uvicorn").warning(f"Startup schema migration notice: {mig_err}")
         except Exception as db_ping_err:
@@ -6571,7 +6585,8 @@ def health_ready(response: Response):
     }
 
 
-_CRON_LOOP_LOCKS: "weakref.WeakKeyDictionary" = __import__("weakref").WeakKeyDictionary()
+import weakref
+_CRON_LOOP_LOCKS: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
 
 
 @app.post("/internal/cron/tick")
@@ -6871,14 +6886,16 @@ async def telegram_webhook(
         fn = from_user.get("first_name")
         un = from_user.get("username")
         if fn or un:
-            try:
-                with engine.begin() as conn:
-                    conn.execute(
-                        text("UPDATE users SET first_name = COALESCE(:fn, first_name), username = COALESCE(:un, username) WHERE telegram_chat_id = :cid"),
-                        {"fn": fn, "un": un, "cid": chat_id}
-                    )
-            except Exception:
-                pass
+            def _update_tg_user_meta():
+                try:
+                    with engine.begin() as conn:
+                        conn.execute(
+                            text("UPDATE users SET first_name = COALESCE(:fn, first_name), username = COALESCE(:un, username) WHERE telegram_chat_id = :cid"),
+                            {"fn": fn, "un": un, "cid": chat_id}
+                        )
+                except Exception:
+                    pass
+            await asyncio.to_thread(_update_tg_user_meta)
         if "text" in message:
             incoming_text = message["text"].strip()
             # If user replied to a document or photo message

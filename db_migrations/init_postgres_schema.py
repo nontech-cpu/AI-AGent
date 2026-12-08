@@ -209,12 +209,15 @@ DDL_STATEMENTS = [
     )""",
     "CREATE INDEX IF NOT EXISTS idx_pending_actions_chat ON pending_actions(chat_id, status)",
 
-    # 14. active_contexts
+    # 14. active_contexts (chat_id primary runtime key + optional user_id)
     """CREATE TABLE IF NOT EXISTS active_contexts (
-        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        chat_id BIGINT PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
         context_data JSONB DEFAULT '{}'::jsonb,
         updated_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE active_contexts ADD COLUMN IF NOT EXISTS chat_id BIGINT",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_active_contexts_chat_id ON active_contexts(chat_id) WHERE chat_id IS NOT NULL",
 
     # 15. chat_logs
     """CREATE TABLE IF NOT EXISTS chat_logs (
@@ -385,53 +388,115 @@ DDL_STATEMENTS = [
         CONSTRAINT unique_user_mcp UNIQUE(user_id, server_name)
     )""",
 
-    # 28. measurements & failed_extractions
+    # 28. measurements & failed_extractions (reconciled idempotently with live runtime columns)
     """CREATE TABLE IF NOT EXISTS measurements (
         id SERIAL PRIMARY KEY,
+        user_id INTEGER,
+        subject_entity_id INTEGER,
+        metric TEXT,
+        value DOUBLE PRECISION,
+        unit TEXT,
+        measured_at TIMESTAMPTZ,
+        context TEXT,
+        source_memory_id INTEGER,
         trace_id VARCHAR(64),
-        metric_name VARCHAR(64) NOT NULL,
-        metric_value NUMERIC NOT NULL,
+        metric_name VARCHAR(64),
+        metric_value NUMERIC,
         tags JSONB DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS user_id INTEGER",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS subject_entity_id INTEGER",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS metric TEXT",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS value DOUBLE PRECISION",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS unit TEXT",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS measured_at TIMESTAMPTZ",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS context TEXT",
+    "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS source_memory_id INTEGER",
     """CREATE TABLE IF NOT EXISTS failed_extractions (
         id SERIAL PRIMARY KEY,
+        user_id INTEGER,
         raw_text TEXT NOT NULL,
+        error_message TEXT,
         error_reason TEXT,
         source VARCHAR(32) DEFAULT 'chat',
+        attempts INTEGER DEFAULT 1,
         created_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS user_id INTEGER",
+    "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS error_message TEXT",
+    "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS attempts INTEGER DEFAULT 1",
 
     # 29. working_contexts, projects, memory_versions
     """CREATE TABLE IF NOT EXISTS working_contexts (
-        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-        content TEXT NOT NULL,
+        chat_id BIGINT PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        active_project TEXT,
+        current_topic TEXT,
+        current_task TEXT,
+        last_connector TEXT,
+        document_context TEXT,
+        pending_action JSONB,
+        content TEXT,
         updated_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS chat_id BIGINT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS active_project TEXT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS current_topic TEXT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS current_task TEXT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS last_connector TEXT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS document_context TEXT",
+    "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS pending_action JSONB",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_working_contexts_chat_id ON working_contexts(chat_id) WHERE chat_id IS NOT NULL",
     """CREATE TABLE IF NOT EXISTS projects (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         name VARCHAR(255) NOT NULL,
+        objective TEXT,
+        tech_stack TEXT,
+        architecture TEXT,
+        current_tasks TEXT,
+        decisions TEXT,
         status VARCHAR(32) DEFAULT 'active',
         metadata JSONB DEFAULT '{}'::jsonb,
-        created_at TIMESTAMPTZ DEFAULT now()
+        created_at TIMESTAMPTZ DEFAULT now(),
+        updated_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS objective TEXT",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS tech_stack TEXT",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS architecture TEXT",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS current_tasks TEXT",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS decisions TEXT",
+    "ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
     """CREATE TABLE IF NOT EXISTS memory_versions (
         id SERIAL PRIMARY KEY,
-        memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
-        previous_content TEXT NOT NULL,
+        memory_id INTEGER NOT NULL,
+        user_id INTEGER,
+        old_content TEXT,
+        new_content TEXT,
+        change_reason TEXT,
+        previous_content TEXT,
+        created_at TIMESTAMPTZ DEFAULT now(),
         changed_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS user_id INTEGER",
+    "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS old_content TEXT",
+    "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS new_content TEXT",
+    "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS change_reason TEXT",
+    "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()",
 
     # 30. email_links, pending_followups, user_relationships, user_subscriptions
     """CREATE TABLE IF NOT EXISTS email_links (
         id SERIAL PRIMARY KEY,
-        chat_id BIGINT NOT NULL,
+        user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        chat_id BIGINT,
         email TEXT NOT NULL,
         code TEXT NOT NULL,
         verified BOOLEAN DEFAULT false,
         created_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE email_links ADD COLUMN IF NOT EXISTS user_id INTEGER",
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_email_links_user_id ON email_links(user_id) WHERE user_id IS NOT NULL",
     """CREATE TABLE IF NOT EXISTS pending_followups (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -442,10 +507,24 @@ DDL_STATEMENTS = [
     """CREATE TABLE IF NOT EXISTS user_relationships (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        person_name TEXT NOT NULL,
+        name TEXT,
+        person_name TEXT,
         relationship TEXT NOT NULL,
+        phone TEXT,
+        email TEXT,
+        birthday DATE,
+        notes TEXT,
+        last_interacted_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ DEFAULT now(),
         created_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS name TEXT",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS phone TEXT",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS email TEXT",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS birthday DATE",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS notes TEXT",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS last_interacted_at TIMESTAMPTZ",
+    "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
     """CREATE TABLE IF NOT EXISTS user_subscriptions (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

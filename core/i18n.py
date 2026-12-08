@@ -265,18 +265,16 @@ I18N: Dict[str, Dict[str, str]] = {
         "german": "Hier sind die verifizierten Repositories in Ihrem GitHub-Konto:\n\n{repos_list}"
     },
     "malls_verified_fallback": {
-        "english": "Verified popular shopping malls in Jodhpur include **Ashapurna Mall** (Shastri Nagar) and **Reliance Smart Mall**.",
-        "hinglish": "Jodhpur ke verified malls mein **Ashapurna Mall** (Shastri Nagar) aur **Reliance Smart Mall** popular shopping destinations hain."
+        "english": "I can't verify live shopping-center results right now. Please share your city or retry in a moment.",
+        "hinglish": "Abhi mere paas shopping-centers ki verified information nahi hai. Kripya apna city batayein ya thodi der baad try karein."
     },
     "local_transit_fallback": {
         "english": (
-            "Sardarpura to Ratanada is a local city drive of around **3–4 km** (~7–10 minutes via Sardarpura–Ratanada link road).\n\n"
-            "🚗 For live traffic and turn-by-turn directions, please check Google Maps:\n"
+            "I don't have live GPS navigation or real-time traffic access. You can check the live route and travel time on Google Maps:\n"
             "🔗 {maps_link}"
         ),
         "hinglish": (
-            "Sardarpura se Ratanada ka faasla sirf **3–4 km** ka local city drive hai (lagbhag 7–10 minute via Sardarpura–Ratanada link road).\n\n"
-            "🚗 Live traffic aur exact turn-by-turn route ke liye aap direct Google Maps link use kar sakte hain:\n"
+            "Mere paas live GPS navigation ya real-time traffic access nahi hai. Exact route aur travel time dekhne ke liye Google Maps link use karein:\n"
             "🔗 {maps_link}"
         )
     }

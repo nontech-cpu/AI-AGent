@@ -264,6 +264,8 @@ async def process_telegram_document(
         lower_name.endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp"]
     ):
         analysis = await analyze_image_with_groq(file_bytes, caption)
+        del file_bytes
+        release_memory()
         return {
             "file_name": file_name,
             "text": analysis,
@@ -285,9 +287,12 @@ async def process_telegram_document(
             content = file_bytes.decode("utf-8")
         except UnicodeDecodeError:
             content = file_bytes.decode("latin-1", errors="replace")
+        finally:
+            del file_bytes
+            release_memory()
 
-        if len(content) > 18000:
-            content = content[:18000] + "\n...[truncated]"
+        if len(content) > 12000:
+            content = content[:12000] + "\n...[truncated]"
 
         return {
             "file_name": file_name,

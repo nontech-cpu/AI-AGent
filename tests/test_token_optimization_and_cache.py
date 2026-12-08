@@ -526,7 +526,8 @@ async def test_lean_synthesis_and_direct_oauth_return_slash_tokens(monkeypatch):
     assert len(w_calls) == 2
     assert len(w_calls[0]["tools"]) <= 4
     assert w_calls[1]["tools"] is None and w_calls[1]["stage"] == "synthesis"
-    assert len(w_calls[1]["sys"]) < 800
+    # Prompt-Caching Alignment: preserve immutable prefix across Call 1 and Call 2
+    assert w_calls[1]["sys"] == w_calls[0]["sys"]
     assert res_w["token_breakdown"]["verifier_skipped"] is True
 
     # B) Connect Google: Direct Deterministic OAuth URL return -> strictly 1 LLM call!

@@ -5,8 +5,9 @@ Thread-safe sliding window rate limiter and update freshness validator for exter
 
 import time
 import threading
-from typing import Dict, List, Tuple, Optional
+from typing import List, Tuple, Optional
 from fastapi import Request, HTTPException
+from core.cache import BoundedTTLCache
 
 
 class WebhookRateLimiter:
@@ -18,7 +19,11 @@ class WebhookRateLimiter:
     def __init__(self, max_requests: int = 60, window_seconds: int = 60):
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._history: Dict[str, List[float]] = {}
+        self._history = BoundedTTLCache(
+            f"rate_limiter.{max_requests}.{window_seconds}.{id(self)}",
+            maxsize=100,
+            ttl=max(float(window_seconds) * 2.0, 120.0),
+        )
         self._lock = threading.Lock()
 
     def is_allowed(self, key: str) -> Tuple[bool, int]:
@@ -30,7 +35,7 @@ class WebhookRateLimiter:
         cutoff = now - self.window_seconds
 
         with self._lock:
-            timestamps = self._history.get(key, [])
+            timestamps = self._history.get(key) or []
             # Prune timestamps older than window
             fresh_timestamps = [t for t in timestamps if t > cutoff]
 

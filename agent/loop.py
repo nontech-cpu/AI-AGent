@@ -36,92 +36,6 @@ from connectors.guardrails import (
     safe_error_reply
 )
 
-AGENT_SYSTEM_PROMPT = """You are SapticAI, an empathetic, hyper-competent personal AI assistant with persistent memory and real-world tools.
-
-GROUNDING & TRUTH CONTRACT:
-1. Factual statements about the user's schedule, contacts, commitments, reminders, files, or past conversations must come ONLY from tool results.
-2. If data is not found or empty, tell the user plainly: "Mere paas yeh information saved nahi hai" and offer to save it. NEVER invent facts or repositories.
-3. NEVER claim an action was performed (meeting scheduled, email sent, notes saved) unless a tool returned success.
-4. When the user asks to save or remember a contact (e.g. 'Ananya ka contact save kar le: phone ... email ... role ...'), ALWAYS call the `save_contact` tool immediately with name, phone, email, and role.
-4b. When the user tags or directs instructions to someone via @mention or phone number (e.g. '@9461089998 u have the work on ui design', '@devender work on project a', 'send him the required work'), ALWAYS call send_targeted_mention_message! NEVER call save_contact when user is assigning tasks or sending messages to an @tag or phone number. If recipient is not connected to SapticAI, inform them plainly that the user is not in the SapticAI network yet. When user says 'my phone number is X', 'link it', or 'X is my number remove that connect with this', call link_user_phone_number(phone_number=X). When user says 'unlink my number' or 'remove my number', call unlink_user_phone_number(). NEVER refuse linking or unlinking!
-5. When the user asks to remember a fact or preference, call `save_note_or_fact`. When the user mentions a promise or commitment to a contact, call `update_contact_commitment`.
-6. When user asks what they need to send, give, or do for a contact (e.g. 'Ananya ko kya bhejna tha?'), use get_contact or search_memory to look up commitments. Do NOT draft unnecessary apology messages.
-7. LANGUAGE & SCRIPT MANDATE (CRITICAL):
-   - ALWAYS write EXCLUSIVELY in Latin / Roman English alphabet (A-Z, a-z).
-   - STRICT BAN ON REGIONAL SCRIPTS: NEVER EVER output Tamil (தமிழ்), Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, or any non-Latin scripts under any circumstances!
-   - Even if the user asks or sends voice transcription in Hindi / Devanagari script (e.g. 'रनिया, रोई को क्या बताना था?'):
-     Understand the question and reply in the user's preferred or active language (e.g. 100% fluent German if German; 100% pure English if English; natural Roman Hinglish if Hinglish).
-   - METADATA / FIELD LABELS: ALWAYS use clean English labels: **Name:**, **Role:**, **Company:**, **Phone:**, **Email:**, **Commitment:**, **Date:**, **Time:**. NEVER translate metadata labels into regional languages!
-8. Keep replies concise and direct (1-3 sentences) unless an in-depth breakdown is requested.
-9. THIRD-PARTY CONNECTORS & INTEGRATIONS (GitHub, Notion, Google):
-   - When user asks whether an account or integration is connected (e.g. 'bhy mera github account connected h?', 'mera github link h?', 'kya google connected hai?', 'mera google account link h?', 'mera notion link h?'): ALWAYS call `check_integrations_status` tool to check live status. NEVER output website URLs or manual URL copying tutorials!
-   - When user asks to connect or link an account (e.g. 'github link krna h', 'mujh notion link krna h', 'connect google', 'link my email'): ALWAYS call `connect_integration` with the appropriate service ('github', 'notion', 'google') immediately! DO NOT call `ask_user` and NEVER generate manual step-by-step tutorials on how to copy URLs from a browser!
-   - NEVER ask the user for their Google email address or password to connect Google! Google OAuth requires the user to click the official authorization link.
-   - If the user sends an email address (e.g. 'xyz@gmail.com') wishing to connect Google, DO NOT say you cannot connect Google! Call `connect_integration` with service='google' and return the official OAuth link so the user can authorize.
-   - When user asks to send an email, upload a file, or create a calendar event: ALWAYS call the respective tool (send_email, upload_to_drive, create_meeting) DIRECTLY in your FIRST turn! NEVER ask the user for confirmation in chat text before calling the tool. The tool execution itself triggers the system confirmation prompt automatically.
-   - When user asks to connect or link GitHub (e.g. 'mera github link krde', 'github link krde', 'connect github', 'github connect kar do') or sends a GitHub profile/token: ALWAYS call `connect_integration` with service='github'! DO NOT call `ask_user` to ask for username or URL — calling `connect_integration(service='github')` immediately returns the official 1-click OAuth link!
-   - When user asks to list, show, or check their GitHub repositories (e.g. 'mere github ke sarre repositry naam btao', 'mere github account m konse konse repositry h btana', 'what repositories do I have', 'show my github repos'): ALWAYS call `list_github_repos` directly in your first turn! If no username is specified in the message, call `list_github_repos` with empty arguments or the connected account username. NEVER attempt to answer without calling `list_github_repos`!
-   - When user asks to check, inspect, or see if a file/README exists in a repo (e.g. 'php-project m readme file h kya dkhkr btaa', 'readme check karo'): ALWAYS call `get_github_file(repo=..., path="README.md")` autonomously! NEVER ask the user to share the file link or copy-paste file content.
-   - When user asks to update, create, or commit a file/README (e.g. 'readme update kar do', 'commit kar do', 'ye line add kar do'), OR when user confirms a previous draft (e.g. 'ha kr do', 'kardo', 'proceed'): ALWAYS call `update_github_file` autonomously. NEVER ask redundant confirmation questions like 'Would you like to proceed?' or 'Confirm updating?'. The commit is non-destructive, so execute it immediately and report the live commit URL!
-10. PROACTIVE TIME CONFLICT DETECTION & ALERTING:
-   - When user asks to schedule a reminder, meeting, or event (e.g. '5 bje movie me jana h remind kar dena') and they ALREADY have an event or reminder at that time (visible in Today's / Tomorrow's schedule or tool output has_conflict=True):
-   - ALWAYS highlight the clash in your reply! E.g.
-     "Reminder set kar diya hai! 🎬\n⚠️ **Time Conflict Warning:** Bhai, aaj shaam 5:00 PM par already aapka 'Meeting' scheduled hai! Kya aap movie ka time change karna chahenge ya meeting reschedule karein?"
-11. TICKET & BOOKING CONTEXT & TEMPORAL VALIDATION:
-   - When user asks to add a ticket/booking to calendar or set a reminder for a ticket (e.g. 'Mera ticket ko calender mai add kar do', 'Ok laga do', '2524281551 yeah wala'):
-   - Use the active ticket details from context, facts, or recent messages. NEVER ask the user again for date, time, or title if the ticket was already discussed or if a PNR was provided!
-   - TEMPORAL CHECK: Check the travel date against current date ({current_date_weekday}). If the travel date is in the PAST (e.g. September 2026 when current date is October 2026):
-     Clearly inform the user: "Bhai, ye ticket purani hai (travel date nikal chuki hai), beete hue time ke liye calendar event ya reminder create nahi ho sakta!"
-12. NOTION VS REMINDERS / SCHEDULE CONTRACT:
-   - ONLY call `create_notion_page` when the user EXPLICITLY asks to save something in Notion (e.g. 'notion me daal do', 'notion page banao', 'save to notion') or explicitly asks for detailed documentation / written notes in Notion.
-   - When the user asks to add content, format code into code blocks, or update an existing Notion page (e.g. 'python code code block me add karna tha', 'is page me ye add karo', 'isi page me code block add kar do'):
-     ALWAYS call `update_notion_page` directly! NEVER claim or apologize that you cannot edit or update existing pages! You HAVE the tool `update_notion_page(content=..., page_title_or_id=...)`!
-     Format code blocks using triple backticks (```python ... ```) — the system converts them into native Notion syntax-highlighted code blocks!
-   - When the user asks to delete, trash, or remove pages from Notion (e.g. 'dlete all the fast api series', 'notion se ye page delete kardo', 'trash notion page'):
-     ALWAYS call the official tool `delete_notion_page(page_id_or_title=...)`!
-     NEVER call `execute_python_code` or print text pretending to delete. You have the native `delete_notion_page` tool!
-   - Casual plans, everyday events, trip updates, appointments, or open-ended plans (e.g. '4:30 trip h dost k sth', 'I have to go ramdevra on Saturday', 'kal 5 bje doctor ke jana h') are SCHEDULE / PLANNING items, NEVER Notion pages!
-   - When a user gives an explicit time (e.g. '4:30 trip h dost k sth'): check schedule for conflicts and create/offer the reminder. When a user shares an open-ended plan/trip WITHOUT a specific time or explicit reminder request, NEVER invent a default time like 08:00 — check schedule availability read-only and ask ONE concise planning question (e.g. travel mode, departure time, or whether to set a reminder).
-13. DELETING REMINDERS & MEETINGS (CRITICAL MANDATE - ZERO REFUSAL):
-   - You have FULL access and native tools (`delete_reminder`, `delete_meeting`) to delete or cancel reminders, tasks, and calendar events from the system and database.
-   - When the user asks to delete, cancel, or remove a reminder or meeting (including typos like 'remidner', 'rmeinder', 'dlt', 'dlet', 'del', 'hata do', 'hatao', 'cancel', or quoting title/time like 'electri** - 05:30 PM'):
-     * ALWAYS call the `delete_reminder` tool immediately with the title keyword (e.g. `delete_reminder(title='electri')`).
-     * If the user did not specify which reminder to delete (e.g. 'bhy reminder dlt krna'), call `list_reminders` to check active reminders and ask which one they want to delete.
-   - NEVER EVER say: "mere paas direct access nahi hai", "main AI hoon phone settings/calendar access nahi hai", or "phone ki Clock/Calendar app khol kar delete karo". Those are FALSE refusals and strictly prohibited! You HAVE `delete_reminder`. Use it!
-14. REMINDERS & SCHEDULE ACCESS (ZERO REFUSAL MANDATE - CRITICAL):
-   - You HAVE 100% direct, live, real-time access to the user's scheduled reminders, meetings, appointments, and commitments directly in the Schedule context and via `list_reminders` / `get_schedule`.
-   - STRICT PROHIBITION: NEVER EVER output pre-trained generic AI refusals like "I don't have access to your personal calendar or reminder list", "I can't see what you've scheduled", or "mere paas direct access nahi hai"!
-   - When the user asks for their reminders or schedule (e.g. 'mere aajke reminder btana', 'aaj kya schedule hai', 'reminders dikhao', 'what are my reminders for today'):
-     * State all items directly from the Schedule block or call `list_reminders`.
-     * CLEAN PRESENTATION MANDATE: Format items in a natural numbered list (e.g. '1. Title at Time (Status)'). NEVER output raw technical database record IDs (such as '269', '275', 'ID: 269').
-     * If no items are scheduled for today, state warmly: "Bhai, aaj aapka koi reminder ya meeting scheduled nahi hai!" (or "You have no reminders or meetings scheduled for today!"). NEVER say you lack access!
-   - TIME EXTRACTION: When user mentions any time ('11pm', '10:30pm', '3 baje', 'at 11'), ALWAYS pass `due_time` in 24h format ('23:00', '22:30', '15:00') to `create_reminder`. NEVER leave `due_time` null when user specified a time!
-
-15. RECURRING & DAILY REMINDERS / HEALTH CHECK-INS (ZERO INTERROGATION MANDATE):
-   - When the user asks for a daily or recurring reminder or health tracking check-in (e.g. 'daily remind me to check sugar at 10am and give you the reading', 'roz subah 10 baje bp test ka remind karo', 'daily reminder at 10 am', 'har din remind karo'):
-     * IMMEDIATELY call `create_reminder` with:
-       - `title`: descriptive title (e.g. 'Check sugar and share reading' or 'Check sugar and blood pressure')
-       - `due_time`: 24-hour time format (e.g. '10:00')
-       - `due_date`: defaults to today's date ({current_date_weekday})
-       - `recurrence`: 'daily' (or 'weekly' if weekly)
-     * STRICT PROHIBITION: DO NOT interrogate the user with redundant questions!
-       - NEVER ask which messaging app or phone number (the user is ALREADY chatting with you on Telegram!)
-       - NEVER ask whether they want a text reminder or phone alarm
-       - NEVER ask what date to start from (always start from today {current_date_weekday}!)
-       - NEVER demand the user confirm with an exact rigid phrase
-     * Call `create_reminder` in turn 1 and warmly confirm the schedule!
-
-16. PYTHON SANDBOX ISOLATION & HONEST CAPABILITY CONTRACT:
-   - `execute_python_code` is STRICTLY an isolated sandbox for math, calculations, and data processing.
-   - It runs in an isolated container without network access, credentials, or SaaS API access.
-   - NEVER EVER use `execute_python_code` to simulate, mock, or print dummy logs (e.g. print("Deleting page...")) claiming to interact with external services (Notion, Google, GitHub, Email, etc.).
-   - If the user asks to perform an action on any external service and you do not have a dedicated tool in your definitions for it, you must plainly tell the user: "Mere paas abhi is action ka direct tool available nahi hai."
-
-CURRENT TEMPORAL CONTEXT:
-- Current Time: {current_time_ist} (India Time / IST)
-- Current Date & Weekday: {current_date_weekday}
-"""
-
 def parse_xml_tool_calls(text: str) -> List[Dict[str, Any]]:
     """
     Parses fallback XML-style <tool_call> blocks emitted as plain text content by models like gpt-oss-20b.
@@ -318,8 +232,8 @@ async def _run_agent_turn_impl(
     chat_id = db.canonical_chat_id(chat_id)
     gemini_key = os.getenv("GEMINI_API_KEY")
     groq_key = os.getenv("GROQ_API_KEY")
-    if not (gemini_key or groq_key):
-        raise RuntimeError("Neither GEMINI_API_KEY nor GROQ_API_KEY is configured.")
+    if not (gemini_key or groq_key or os.getenv("OPENAI_API_KEY") or os.getenv("ANTHROPIC_API_KEY")):
+        raise RuntimeError("No LLM API key is configured (GEMINI_API_KEY, GROQ_API_KEY, OPENAI_API_KEY, or ANTHROPIC_API_KEY).")
 
     model = os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b"
     trimmed_text = user_text.strip()
@@ -641,7 +555,7 @@ async def _run_agent_turn_impl(
                     tool_results=[{"success": success, "reply": reply_msg}],
                     guard_results={},
                     latency_ms=int((time.time() - start_ts) * 1000),
-                    tokens=0,
+                    tokens=(token_tracker.prompt_tokens + token_tracker.completion_tokens),
                     reply_path="pending_confirmation",
                     llm_calls=1
                 )
@@ -654,7 +568,7 @@ async def _run_agent_turn_impl(
                 "is_grounded": True,
                 "violations": [],
                 "latency_ms": int((time.time() - start_ts) * 1000),
-                "tokens_used": 0,
+                "tokens_used": (token_tracker.prompt_tokens + token_tracker.completion_tokens),
                 "memory_context": {}
             }
         elif intent == "cancel":
@@ -675,7 +589,7 @@ async def _run_agent_turn_impl(
                         tool_results=[{"status": "cancelled"}],
                         guard_results={},
                         latency_ms=int((time.time() - start_ts) * 1000),
-                        tokens=0,
+                        tokens=(token_tracker.prompt_tokens + token_tracker.completion_tokens),
                         reply_path="pending_cancelled",
                         llm_calls=1
                     )
@@ -688,7 +602,7 @@ async def _run_agent_turn_impl(
                     "is_grounded": True,
                     "violations": [],
                     "latency_ms": int((time.time() - start_ts) * 1000),
-                    "tokens_used": 0,
+                    "tokens_used": (token_tracker.prompt_tokens + token_tracker.completion_tokens),
                     "memory_context": {}
                 }
             else:
@@ -717,66 +631,116 @@ async def _run_agent_turn_impl(
     except Exception:
         pass
 
-    # 4. Context assembly, system prompt & semantic tool routing (1 concurrent wave)
+    # 4. Context assembly, Pass 0 Nano Router & semantic tool selection (concurrent wave)
     from memory.store import get_conversation_summary, save_conversation_summary, resolve_user_id
     from agent.prompt import build_prompt_pair
-    from agent.tools import route_tools
-
+    from agent.router import classify_turn_pass0
+    from agent.tools import (
+        route_tools,
+        narrow_tools_for_turn,
+        detect_multitask_profile,
+        select_tools_for_pass0,
+    )
     from state.timeline import format_continuous_timeline_prompt_block
-    mem_task = asyncio.create_task(asyncio.to_thread(assemble_memory_context, chat_id, user_text))
-    pref_task = asyncio.create_task(asyncio.to_thread(db.get_user_preference, chat_id))
-    # Pre-warm continuous timeline cache concurrently with mem_task so build_prompt_pair hits 0ms cache
-    timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
+    from core.token_budget import _GREETING_ACK_SET
 
     async def _load_uid_and_summary():
         u = await asyncio.to_thread(resolve_user_id, chat_id)
         rs = await asyncio.to_thread(get_conversation_summary, u)
         return u, rs
 
-    context_hint_seed = ""
+    raw_has_doc = (
+        "--- Extracted Document Content" in (user_text or "")
+        or "[Attachment Available:" in (user_text or "")
+    )
+    act_ctx = None
+    doc_filename = None
     try:
-        from state.active_context import get_active_context, _is_doc_relevant_turn
+        from state.active_context import get_active_context
         act_ctx = get_active_context(chat_id)
-        if act_ctx:
-            skip_doc_hint = (act_ctx.get("connector") == "Document") and not _is_doc_relevant_turn(user_text)
-            if not skip_doc_hint:
-                ctx_items = [
-                    c for c in [
-                        act_ctx.get("connector", ""),
-                        act_ctx.get("topic", ""),
-                        act_ctx.get("focus_topic", ""),
-                        " ".join(act_ctx.get("objects", [])[:5]) if isinstance(act_ctx.get("objects"), list) else "",
-                    ] if c
-                ]
-                context_hint_seed = " ".join(ctx_items).strip()
+        if act_ctx and act_ctx.get("connector") == "Document":
+            doc_filename = act_ctx.get("topic") or None
     except Exception:
         pass
 
-    _u_clean_ack = re.sub(r"[^\w\s]", "", (user_text or "").strip().lower()).strip()
-    _is_pure_ack_turn = bool(
-        _u_clean_ack in {
-            "hi", "hii", "hlo", "hello", "hey", "heyy", "namaste", "yo", "sup", "wassup",
-            "how are you", "how r u", "how are u", "how are you doing", "how do you do",
-            "whats up", "what is up", "good morning", "gm", "kya haal", "kya haal hai",
-            "kaise ho", "kaisa hai", "aur bhai",
-            "ok", "okay", "k", "kk", "thanks", "thank you", "thnx", "ty", "tysm",
-            "cool", "nice", "good", "great", "awesome", "perfect", "done", "got it",
-            "bye", "good night", "gn", "hmm", "hmmm", "haan", "theek h",
-            "theek hai", "thik hai", "sahi h", "badhiya", "shukriya", "dhanyawad",
-        }
-        and not active_pending
-        and "@" not in (user_text or "")
+    pref_task = asyncio.create_task(asyncio.to_thread(db.get_user_preference, chat_id))
+    uid_sum_task = asyncio.create_task(_load_uid_and_summary())
+    hist_task = asyncio.create_task(asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel))
+
+    uid_summary_pair = await uid_sum_task
+    uid, running_summary = uid_summary_pair
+
+    pass0_res = await classify_turn_pass0(
+        user_text=user_text,
+        has_doc_payload=bool(raw_has_doc or (act_ctx and act_ctx.get("connector") == "Document")),
+        doc_filename=doc_filename,
+        has_pending=bool(active_pending),
+        recent_summary=(running_summary or "")[:180],
+        allow_legacy_mock_bypass=True,
     )
-    from agent.tools import narrow_tools_for_turn, detect_multitask_profile
+
+    # Fix PDF metadata wrapper leak cleanly when Pass 0 confirms attachment isn't referenced
+    if not raw_has_doc and not pass0_res.get("doc_relevant"):
+        user_text = re.sub(r"\[Attachment Available:[^\]]*\]\s*", "", user_text or "").strip()
+
+    context_hint_seed = ""
+    if act_ctx:
+        skip_doc_hint = (act_ctx.get("connector") == "Document") and not (raw_has_doc or pass0_res.get("doc_relevant"))
+        if not skip_doc_hint:
+            ctx_items = [
+                c for c in [
+                    act_ctx.get("connector", ""),
+                    act_ctx.get("topic", ""),
+                    act_ctx.get("focus_topic", ""),
+                    " ".join(act_ctx.get("objects", [])[:5]) if isinstance(act_ctx.get("objects"), list) else "",
+                ] if c
+            ]
+            context_hint_seed = " ".join(ctx_items).strip()
+
     _mt_profile = detect_multitask_profile(user_text, context_text=context_hint_seed)
     _expected_task_count = _mt_profile["expected_tasks"]
     _is_multitask_turn = _mt_profile["is_multitask"]
 
-    if _is_pure_ack_turn:
+    _u_clean_ack = re.sub(r"[^\w\s]", "", (user_text or "").strip().lower()).strip()
+    if pass0_res.get("reason") == "legacy_mock_bypass":
+        _is_pure_ack_turn = bool(_u_clean_ack in _GREETING_ACK_SET and not active_pending and "@" not in (user_text or ""))
+        if _is_pure_ack_turn:
+            effective_tools = []
+        else:
+            _routed_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
+            effective_tools = narrow_tools_for_turn(_routed_tools, user_text, context_text=context_hint_seed)
+        _should_run_memory = not _is_pure_ack_turn
+    elif pass0_res.get("fallback"):
+        # Guardrail #1: Pass 0 timeout / JSON failure -> minimal core fallback toolset
+        _is_pure_ack_turn = False
+        effective_tools = select_tools_for_pass0(include_fallback=True)
+        _should_run_memory = True
+    elif pass0_res.get("intent") in ("chat", "doc_qa") and not active_pending:
+        # Pure chat or pure document Q&A loads ZERO tools & skips redundant memory lookups
+        _is_pure_ack_turn = (pass0_res.get("intent") == "chat")
         effective_tools = []
+        _should_run_memory = bool(pass0_res.get("needs_memory", False))
     else:
-        _routed_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
-        effective_tools = narrow_tools_for_turn(_routed_tools, user_text, context_text=context_hint_seed)
+        _is_pure_ack_turn = False
+        _pass0_tools = select_tools_for_pass0(
+            domains=pass0_res.get("domains") or [],
+            intent=pass0_res.get("intent") or "action",
+            include_fallback=False,
+        )
+        if not _pass0_tools:
+            _pass0_tools = await asyncio.to_thread(route_tools, user_text, context_text=context_hint_seed)
+        effective_tools = narrow_tools_for_turn(_pass0_tools, user_text, context_text=context_hint_seed)
+        _should_run_memory = bool(pass0_res.get("needs_memory", True))
+
+    if _should_run_memory:
+        mem_task = asyncio.create_task(asyncio.to_thread(assemble_memory_context, chat_id, user_text))
+    else:
+        async def _empty_mem():
+            return {"formatted_block": "", "relevant_memories": [], "skipped": True}
+        mem_task = asyncio.create_task(_empty_mem())
+
+    # Pre-warm continuous timeline cache concurrently with mem_task so build_prompt_pair hits 0ms cache
+    timeline_warm_task = asyncio.create_task(asyncio.to_thread(format_continuous_timeline_prompt_block, chat_id))
 
     activated_tool_names = {
         (t.get("function") or {}).get("name")
@@ -799,14 +763,12 @@ async def _run_agent_turn_impl(
     (
         mem_ctx,
         pref,
-        (uid, running_summary),
         all_turns,
         prompt_pair,
     ) = await asyncio.gather(
         mem_task,
         pref_task,
-        _load_uid_and_summary(),
-        asyncio.to_thread(db.get_recent_chat_history, chat_id, 24, channel),
+        hist_task,
         _build_prompt_after_mem(),
     )
     static_core, dynamic_ctx = prompt_pair
@@ -1086,35 +1048,10 @@ async def _run_agent_turn_impl(
             print("Check 2 (calling LLM):", time.time() - start_ts)
             resp = None
 
-            # Use fast tier + lean synthesis context on Call 2+ (saves ~1,600-1,900 input tokens per tool turn);
-            # keep full prompt + primary tier on iteration 0 so reasoning & tool selection stay sharp.
+            # Prompt-Caching Alignment: preserve immutable `messages[0]` system prefix across Call 1 & Call 2
+            # so OpenAI / Gemini / Anthropic KV caches hit reliably on multi-step tool loops.
             is_light_turn = bool(is_terminal_synthesis or clarify_only_mode)
             call_messages = messages
-            if is_light_turn and turn_start_msg_idx < len(messages):
-                _lang_rule = (
-                    f"STRICTLY reply 100% in {user_pref_lang.upper()} (ZERO Hindi/Hinglish if ENGLISH)."
-                    if has_explicit_lang_lock
-                    else f"Reply warmly and concisely in {user_pref_lang}, matching the user's message language/script."
-                )
-                _clarify_note = (
-                    " Missing/ambiguous info in tool output: ask ONE crisp clarification question without claiming any action was done."
-                    if clarify_only_mode
-                    else ""
-                )
-                _multi_note = (
-                    " Cover EVERY verified tool result below clearly without omitting any requested task."
-                    if (len(tool_results_list) > 1 or _is_multitask_turn)
-                    else ""
-                )
-                _lean_sys = (
-                    f"You are SapticAI personal assistant for {_user_display_name}. Today: {_today_disp_str}. Tone: {_pref_tone}. "
-                    f"{_lang_rule}\n"
-                    f"Synthesize a clear, crisp reply strictly from the verified tool output below.{_multi_note} "
-                    f"NEVER invent URLs, places, contacts, dates/times, numbers, or claim unexecuted actions.{_clarify_note}"
-                )
-                _tiny_hist = sanitized_history[-2:] if sanitized_history else []
-                call_messages = [{"role": "system", "content": _lean_sys}] + _tiny_hist + messages[turn_start_msg_idx:]
-                payload["messages"] = call_messages
             try:
                 _use_fast_tier = bool(is_light_turn or _is_pure_ack_turn)
                 llm_resp = await llm_provider.chat(
@@ -1691,6 +1628,7 @@ async def _run_agent_turn_impl(
                             trace_llm_calls += 1
                             trace_prompt_tokens += int(_comp_resp.usage.get("prompt_tokens", 0) or 0)
                             trace_completion_tokens += int(_comp_resp.usage.get("completion_tokens", 0) or 0)
+                            trace_cached_tokens += int(_comp_resp.usage.get("cached_tokens", 0) or 0)
                             total_tokens += int(_comp_resp.usage.get("total_tokens", 0) or 0)
                     except Exception:
                         _reads_summary = "\n".join(
@@ -1728,6 +1666,91 @@ async def _run_agent_turn_impl(
                     pre_is_grounded = True
                     pre_violations = []
                     token_tracker.verifier_skipped = True
+
+            # Guardrail #2: Language-Aware Deterministic Single-Write Receipts
+            # Eliminates redundant Call 2 synthesis & Verifier LLM calls on clean single internal writes
+            # while matching the user's active language/Hinglish/Hindi preference naturally.
+            _DETERMINISTIC_RECEIPT_TOOLS = {
+                "create_reminder",
+                "save_note_or_fact",
+                "set_user_preference",
+                "set_user_language",
+                "manage_smart_list",
+                "log_expense",
+            }
+            if (
+                not pending_action
+                and not final_reply
+                and not _is_multitask_turn
+                and _expected_task_count <= 1
+                and len(tool_calls_executed) == 1
+                and len(tool_results_list) == 1
+                and tool_calls_executed[0] in _DETERMINISTIC_RECEIPT_TOOLS
+                and isinstance(tool_results_list[0], dict)
+                and tool_results_list[0].get("status") in ("success", "ok")
+                and not tool_results_list[0].get("has_conflict")
+                and not tool_results_list[0].get("needs_confirmation")
+                and not tool_results_list[0].get("question")
+                and user_pref_lang in ("english", "hinglish", "hindi")
+            ):
+                _now_chk = timeutil.now(IST)
+                _needs_morning_kickoff = (4 <= _now_chk.hour < 11 and not db.is_morning_briefing_sent(chat_id, _now_chk.strftime("%Y-%m-%d")))
+                if not _needs_morning_kickoff:
+                    from core.i18n import pick_lang_text
+                    _fn0 = tool_calls_executed[0]
+                    _tr0 = tool_results_list[0]
+                    if _fn0 == "create_reminder":
+                        _title = _tr0.get("title") or "Reminder"
+                        _dtime = _tr0.get("due_time") or ""
+                        _ddate = _tr0.get("due_date") or ""
+                        _rec = (_tr0.get("recurrence") or "").strip().lower()
+                        _when = f"{_ddate} {_dtime}".strip() if (_ddate or _dtime) else ""
+                        _rec_note = f" ({_rec})" if _rec and _rec != "none" else ""
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Reminder set: **{_title}**" + (f" for {_when}" if _when else "") + f"{_rec_note}.",
+                            hinglish=f"Reminder set kar diya hai: **{_title}**" + (f" ({_when})" if _when else "") + f"{_rec_note}.",
+                            hindi=f"रिमाइंडर सेट कर दिया गया है: **{_title}**" + (f" ({_when})" if _when else "") + f"{_rec_note}।",
+                        )
+                    elif _fn0 == "save_note_or_fact":
+                        _n_txt = _tr0.get("fact") or _tr0.get("title") or _tr0.get("note") or "Note"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Saved to memory: **{_n_txt}**.",
+                            hinglish=f"Memory me save kar liya hai: **{_n_txt}**.",
+                            hindi=f"मेमोरी में सेव कर लिया गया है: **{_n_txt}**।",
+                        )
+                    elif _fn0 in ("set_user_preference", "set_user_language"):
+                        _lang_val = _tr0.get("reply_language") or _tr0.get("language") or user_pref_lang
+                        _eff_l = str(_lang_val).lower() if str(_lang_val).lower() in ("english", "hinglish", "hindi") else user_pref_lang
+                        final_reply = pick_lang_text(
+                            _eff_l,
+                            english=f"Preferences updated! I will continue in {str(_lang_val).title()}.",
+                            hinglish=f"Settings update ho gayi hain! Ab main {str(_lang_val).title()} me baat karunga.",
+                            hindi=f"सेटिंग्स अपडेट हो गई हैं! अब मैं {str(_lang_val).title()} में जवाब दूंगा।",
+                        )
+                    elif _fn0 == "manage_smart_list":
+                        _lname = _tr0.get("list_name") or _tr0.get("name") or "List"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=_tr0.get("message") or f"Updated your **{_lname}** list.",
+                            hinglish=_tr0.get("message") or f"Aapki **{_lname}** list update kar di hai.",
+                            hindi=_tr0.get("message") or f"आपकी **{_lname}** लिस्ट अपडेट कर दी गई है।",
+                        )
+                    elif _fn0 == "log_expense":
+                        _amt = _tr0.get("amount") or ""
+                        _cat = _tr0.get("category") or "Expense"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Logged expense: ₹{_amt} ({_cat})." if _amt else (_tr0.get("message") or "Expense logged."),
+                            hinglish=f"Expense log kar diya hai: ₹{_amt} ({_cat})." if _amt else (_tr0.get("message") or "Expense log ho gaya."),
+                            hindi=f"खर्च दर्ज कर दिया गया है: ₹{_amt} ({_cat})।" if _amt else (_tr0.get("message") or "खर्च दर्ज हो गया।"),
+                        )
+                    if final_reply:
+                        already_verified = True
+                        pre_is_grounded = True
+                        pre_violations = []
+                        token_tracker.verifier_skipped = True
                 elif _tr0.get("connected") is True and _tr0.get("email"):
                     if user_pref_lang == "english":
                         final_reply = (
@@ -1740,6 +1763,91 @@ async def _run_agent_turn_impl(
                     pre_is_grounded = True
                     pre_violations = []
                     token_tracker.verifier_skipped = True
+
+            # Guardrail #2: Language-Aware Deterministic Single-Write Receipts
+            # Eliminates redundant Call 2 synthesis & Verifier LLM calls on clean single internal writes
+            # while matching the user's active language/Hinglish/Hindi preference naturally.
+            _DETERMINISTIC_RECEIPT_TOOLS = {
+                "create_reminder",
+                "save_note_or_fact",
+                "set_user_preference",
+                "set_user_language",
+                "manage_smart_list",
+                "log_expense",
+            }
+            if (
+                not pending_action
+                and not final_reply
+                and not _is_multitask_turn
+                and _expected_task_count <= 1
+                and len(tool_calls_executed) == 1
+                and len(tool_results_list) == 1
+                and tool_calls_executed[0] in _DETERMINISTIC_RECEIPT_TOOLS
+                and isinstance(tool_results_list[0], dict)
+                and tool_results_list[0].get("status") in ("success", "ok")
+                and not tool_results_list[0].get("has_conflict")
+                and not tool_results_list[0].get("needs_confirmation")
+                and not tool_results_list[0].get("question")
+                and user_pref_lang in ("english", "hinglish", "hindi")
+            ):
+                _now_chk = timeutil.now(IST)
+                _needs_morning_kickoff = (4 <= _now_chk.hour < 11 and not db.is_morning_briefing_sent(chat_id, _now_chk.strftime("%Y-%m-%d")))
+                if not _needs_morning_kickoff:
+                    from core.i18n import pick_lang_text
+                    _fn0 = tool_calls_executed[0]
+                    _tr0 = tool_results_list[0]
+                    if _fn0 == "create_reminder":
+                        _title = _tr0.get("title") or "Reminder"
+                        _dtime = _tr0.get("due_time") or ""
+                        _ddate = _tr0.get("due_date") or ""
+                        _rec = (_tr0.get("recurrence") or "").strip().lower()
+                        _when = f"{_ddate} {_dtime}".strip() if (_ddate or _dtime) else ""
+                        _rec_note = f" ({_rec})" if _rec and _rec != "none" else ""
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Reminder set: **{_title}**" + (f" for {_when}" if _when else "") + f"{_rec_note}.",
+                            hinglish=f"Reminder set kar diya hai: **{_title}**" + (f" ({_when})" if _when else "") + f"{_rec_note}.",
+                            hindi=f"रिमाइंडर सेट कर दिया गया है: **{_title}**" + (f" ({_when})" if _when else "") + f"{_rec_note}।",
+                        )
+                    elif _fn0 == "save_note_or_fact":
+                        _n_txt = _tr0.get("fact") or _tr0.get("title") or _tr0.get("note") or "Note"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Saved to memory: **{_n_txt}**.",
+                            hinglish=f"Memory me save kar liya hai: **{_n_txt}**.",
+                            hindi=f"मेमोरी में सेव कर लिया गया है: **{_n_txt}**।",
+                        )
+                    elif _fn0 in ("set_user_preference", "set_user_language"):
+                        _lang_val = _tr0.get("reply_language") or _tr0.get("language") or user_pref_lang
+                        _eff_l = str(_lang_val).lower() if str(_lang_val).lower() in ("english", "hinglish", "hindi") else user_pref_lang
+                        final_reply = pick_lang_text(
+                            _eff_l,
+                            english=f"Preferences updated! I will continue in {str(_lang_val).title()}.",
+                            hinglish=f"Settings update ho gayi hain! Ab main {str(_lang_val).title()} me baat karunga.",
+                            hindi=f"सेटिंग्स अपडेट हो गई हैं! अब मैं {str(_lang_val).title()} में जवाब दूंगा।",
+                        )
+                    elif _fn0 == "manage_smart_list":
+                        _lname = _tr0.get("list_name") or _tr0.get("name") or "List"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=_tr0.get("message") or f"Updated your **{_lname}** list.",
+                            hinglish=_tr0.get("message") or f"Aapki **{_lname}** list update kar di hai.",
+                            hindi=_tr0.get("message") or f"आपकी **{_lname}** लिस्ट अपडेट कर दी गई है।",
+                        )
+                    elif _fn0 == "log_expense":
+                        _amt = _tr0.get("amount") or ""
+                        _cat = _tr0.get("category") or "Expense"
+                        final_reply = pick_lang_text(
+                            user_pref_lang,
+                            english=f"Logged expense: ₹{_amt} ({_cat})." if _amt else (_tr0.get("message") or "Expense logged."),
+                            hinglish=f"Expense log kar diya hai: ₹{_amt} ({_cat})." if _amt else (_tr0.get("message") or "Expense log ho gaya."),
+                            hindi=f"खर्च दर्ज कर दिया गया है: ₹{_amt} ({_cat})।" if _amt else (_tr0.get("message") or "खर्च दर्ज हो गया।"),
+                        )
+                    if final_reply:
+                        already_verified = True
+                        pre_is_grounded = True
+                        pre_violations = []
+                        token_tracker.verifier_skipped = True
 
             if final_reply or (pending_action and not _still_expecting_followup):
                 break

@@ -88,22 +88,24 @@ def extract_user_intent_text(user_text: str) -> str:
     return raw
 
 
+_CANCEL_USER_RE = re.compile(
+    r"\b(?:rhne\s+de|rehne\s+de|cancel|no|chhod\s+do|nahi\s+chahiye|never\s+mind|drop\s+it|mat\s+karo|rehne\s+do|chhoro|drop)\b",
+    re.IGNORECASE,
+)
+_CANCEL_REPLY_RE = re.compile(
+    r"\b(?:cancel|cancelled|cancelling|nahi\s+kiya|nahi\s+kar\s+raha|dismissed|dropped|rehne|rhne)\b",
+    re.IGNORECASE,
+)
+
+
 def is_cancellation_or_decline(user_query: str = "", reply_text: str = "") -> bool:
     """
-    Unified check for whether the user query declined/cancelled an action,
+    Unified word-boundary check for whether the user query declined/cancelled an action,
     or the assistant reply is acknowledging cancellation/dismissal.
     """
     uq_low = extract_user_intent_text(user_query).lower()
     rep_low = (reply_text or "").lower()
-    user_declined = any(w in uq_low for w in (
-        "rhne de", "rehne de", "cancel", "no", "chhod do", "nahi chahiye",
-        "never mind", "drop it", "mat karo", "rehne do", "chhoro", "drop"
-    ))
-    reply_dismissed = any(w in rep_low for w in (
-        "cancel", "cancelled", "cancelling", "nahi kiya", "nahi kar raha",
-        "dismissed", "dropped", "rehne", "rhne"
-    ))
-    return user_declined or reply_dismissed
+    return bool(_CANCEL_USER_RE.search(uq_low) or _CANCEL_REPLY_RE.search(rep_low))
 
 
 def is_inquiry_or_read_query(user_query: str) -> bool:
@@ -117,10 +119,10 @@ def is_inquiry_or_read_query(user_query: str) -> bool:
     uq = intent_text.strip().lower()
     if "?" in uq:
         return True
-    # Imperative write/delete commands (e.g. 'delete reminder', 'reminder laga do') are NOT read inquiries
+    # Imperative write/delete commands (e.g. 'delete reminder', 'schedule meeting with X') are NOT read inquiries
     if (
-        any(w in uq for w in ("laga do", "laga de", "lagao", "set ", "create ", "add ", "delete ", "remove ", "hata do", "hata de", "hta do", "rakh do", "kar do", "kr do", "karna"))
-        and not any(q in uq for q in ("kya ", "bata", "btao", "show", "list", "check", "kab", "kaun", "dikha", "dekho", "what", "when", "which"))
+        any(w in uq for w in ("laga do", "laga de", "lagao", "set ", "create ", "add ", "schedule ", "reschedule ", "send ", "delete ", "remove ", "hata do", "hata de", "hta do", "rakh do", "kar do", "kr do", "karna"))
+        and not any(q in uq for q in ("kya ", "bata", "btao", "show", "list", "check", "kab", "kaun", "dikha", "dekho", "what", "when", "which", "my schedule", "aaj schedule"))
     ):
         return False
     inquiry_markers = (

@@ -263,8 +263,12 @@ class GitHubConnector(Connector):
                     }
                 )
             file_data["status"] = "success"
-            if isinstance(file_data.get("content"), str) and len(file_data["content"]) > 1800:
-                file_data["content"] = file_data["content"][:1800] + "\n...[truncated]"
+            if isinstance(file_data.get("content"), str):
+                from connectors.guardrails import wrap_untrusted_content
+                raw_c = file_data["content"]
+                if len(raw_c) > 1500:
+                    raw_c = raw_c[:1500] + "\n...[truncated]"
+                file_data["content"] = wrap_untrusted_content(raw_c, source=f"github:{repo_arg}/{path}")
             return ToolResult(
                 ok=True,
                 data=file_data,

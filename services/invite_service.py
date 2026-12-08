@@ -35,7 +35,12 @@ _SQLITE_MEM_LOCK = threading.Lock()
 def _get_code_lock(code: str) -> threading.Lock:
     with _REDEEM_LOCKS_GUARD:
         if len(_REDEEM_LOCKS) > 2000:
-            _REDEEM_LOCKS.clear()
+            # Evict ONLY unlocked locks so in-flight redemptions never lose mutual exclusion
+            for k in list(_REDEEM_LOCKS.keys()):
+                if len(_REDEEM_LOCKS) <= 1000:
+                    break
+                if k != code and not _REDEEM_LOCKS[k].locked():
+                    _REDEEM_LOCKS.pop(k, None)
         lock = _REDEEM_LOCKS.get(code)
         if lock is None:
             lock = threading.Lock()

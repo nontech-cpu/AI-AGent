@@ -110,13 +110,6 @@ def estimate_event_duration(title: str, kind: str = "general", route_or_summary:
 
     # 2. Travel: Bus
     if kind == "bus" or any(k in t_low for k in ("bus", "travels", "sleeper", "volvo", "roadstar", "redbus", "intercity")):
-        # Common routes check
-        if ("udaipur" in t_low and "ahmedabad" in t_low) or ("ahmedabad" in t_low and "udaipur" in t_low):
-            return 8.5
-        if ("delhi" in t_low and "jaipur" in t_low) or ("jaipur" in t_low and "delhi" in t_low):
-            return 6.0
-        if ("mumbai" in t_low and "pune" in t_low) or ("pune" in t_low and "mumbai" in t_low):
-            return 4.0
         return 8.0
 
     # 3. Travel: Trains
@@ -338,9 +331,9 @@ def check_timeline_collision(
     clean_cand_title = candidate_title.lower().strip()
 
     for span in spans:
-        # Don't conflict with itself (e.g. rescheduling identical item)
+        # Skip identical title collision ONLY when title matches exactly (never hide partial title overlaps)
         clean_span_title = span.title.lower().strip()
-        if clean_cand_title in clean_span_title or clean_span_title in clean_cand_title:
+        if clean_cand_title and clean_span_title == clean_cand_title and abs((span.start_dt - candidate_start_dt).total_seconds()) < 60:
             continue
 
         # Mathematical Interval Overlap condition:

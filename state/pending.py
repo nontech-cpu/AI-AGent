@@ -339,9 +339,9 @@ def complete_pending_action(
     status: str = "confirmed",
     execution_result: Optional[Any] = None,
     error_code: Optional[str] = None,
+    chat_id: Optional[int] = None,
 ) -> None:
     """Mark a pending action with its final lifecycle state and structured result in DB."""
-    _PENDING_ACTION_CACHE.clear()
     ensure_pending_table()
     res_json = None
     if execution_result is not None:
@@ -350,6 +350,10 @@ def complete_pending_action(
         except Exception:
             res_json = str(execution_result)
     with db.engine.begin() as conn:
+        if chat_id is None:
+            row = conn.execute(text("SELECT chat_id FROM pending_actions WHERE id = :id"), {"id": action_id}).first()
+            if row and row[0] is not None:
+                chat_id = row[0]
         conn.execute(text("""
             UPDATE pending_actions
             SET status = :status,
@@ -362,6 +366,10 @@ def complete_pending_action(
             "res_json": res_json,
             "err_code": error_code[:120] if error_code else None,
         })
+    if chat_id is not None:
+        _PENDING_ACTION_CACHE.pop(chat_id, None)
+    else:
+        _PENDING_ACTION_CACHE.clear()
 
 
 def cancel_pending_action(chat_id: int, action_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
@@ -454,7 +462,11 @@ async def classify_confirmation_intent_with_llm(
             messages=[{"role": "user", "content": prompt}],
             response_format={"type": "json_object"},
             temperature=0.0,
-            timeout=5.0
+            timeout=4.0,
+            max_retries_per_provider=0,
+            tier="nano",
+            max_tokens=80,
+            stage="pending_classifier",
         )
         data = json.loads(resp.text or "{}")
         intent = data.get("intent", "unrelated")
@@ -464,11 +476,11 @@ async def classify_confirmation_intent_with_llm(
             return (intent, extra_payload)
     except Exception as exc:
         logger.warning(f"Confirmation intent LLM classification error: {exc}")
-        if "?" in clean or any(q in low for q in ("kya", "kab", "kaise", "what", "when", "how", "details", "schedule", "free time")):
+        if "?" in clean or re.search(r"\b(?:kya|kab|kaise|what|when|how|details|schedule|free\s+time)\b", low):
             return ("cross_question", None)
-        if any(w in low for w in ("haan", "ha", "yes", "sure", "proceed", "kar do", "kardo", "theek hai", "bilkul", "create", "haanji")):
+        if re.search(r"\b(?:haan|haanji|yes|sure|proceed|kar\s*do|kardo|theek\s+hai|bilkul|create\s+it|confirm\s+it|send\s+it|save\s+it|schedule\s+it|go\s+ahead)\b", low):
             return ("confirm", None)
-        if any(w in low for w in ("nahi", "nahin", "no", "cancel", "mat karo", "rehne de", "rehne do", "rehnde", "chhoro", "drop", "galat", "stop")):
+        if re.search(r"\b(?:nahi|nahin|no|cancel|mat\s+karo|rehne\s+de|rehne\s+do|rehnde|chhoro|drop|stop|galat|wrong|abort|never\s+mind)\b", low):
             return ("cancel", None)
 
     return ("unrelated", None)
@@ -516,18 +528,24 @@ def classify_confirmation_intent(
         if loop and loop.is_running():
             import concurrent.futures
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                return pool.submit(lambda: asyncio.run(classify_confirmation_intent_with_llm(user_text, pending_action))).result(timeout=6.0)
+                return pool.submit(
+                    lambda: asyncio.run(
+                        classify_confirmation_intent_with_llm(user_text, pending_action, last_assistant_text=last_assistant_text)
+                    )
+                ).result(timeout=6.0)
         else:
-            return asyncio.run(classify_confirmation_intent_with_llm(user_text, pending_action))
+            return asyncio.run(
+                classify_confirmation_intent_with_llm(user_text, pending_action, last_assistant_text=last_assistant_text)
+            )
     except Exception:
         pass
 
-    # Graceful offline / timeout fallback:
-    if "?" in clean or any(q in low for q in ("kya", "kab", "kaise", "what", "when", "how", "details")):
+    # Graceful offline / timeout fallback (strict word-boundary checks):
+    if "?" in clean or re.search(r"\b(?:kya|kab|kaise|what|when|how|details)\b", low):
         return ("cross_question", None)
-    if any(w in low for w in ("haan", "ha", "yes", "sure", "proceed", "kar do", "kardo", "theek hai")):
+    if re.search(r"\b(?:haan|haanji|yes|sure|proceed|kar\s*do|kardo|theek\s+hai|bilkul)\b", low):
         return ("confirm", None)
-    if any(w in low for w in ("nahi", "nahin", "no", "cancel", "mat karo", "rehne de", "rehnde", "chhoro", "drop")):
+    if re.search(r"\b(?:nahi|nahin|no|cancel|mat\s+karo|rehne\s+de|rehnde|chhoro|drop)\b", low):
         return ("cancel", None)
     return ("unrelated", None)
 
@@ -594,7 +612,7 @@ def select_target_pending_actions(
         return list(actions), []
 
     low = (user_text or "").strip().lower()
-    if any(w in low for w in ("both", "all", "sab", "dono", "saare")):
+    if re.search(r"\b(?:both|all|sab|dono|saare)\b", low):
         return list(actions), []
 
     num_hits: set[int] = set()
@@ -751,10 +769,14 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                     parsed_dt = parsed_dt.replace(tzinfo=u_tz)
                 else:
                     parsed_dt = parsed_dt.astimezone(u_tz)
-                if parsed_dt < cur_now - _td(minutes=2):
+                if parsed_dt.year < cur_now.year:
                     target_d = cur_now.date() + _td(days=1)
                     parsed_dt = _dt.combine(target_d, parsed_dt.time(), tzinfo=u_tz)
                     start_iso = parsed_dt.isoformat()
+                elif parsed_dt < cur_now - _td(minutes=2):
+                    if action_id:
+                        complete_pending_action(action_id, status="expired", error_code="past_time", chat_id=chat_id)
+                    return False, "⚠️ The scheduled time for this meeting has already passed. Please confirm the exact date and time you want instead."
             except Exception:
                 pass
 
@@ -1139,6 +1161,12 @@ class PersistentPendingDict(dict):
     while persisting across server restarts.
     """
     def __setitem__(self, chat_id, val):
+        if len(self) >= 512 and chat_id not in self:
+            try:
+                oldest = next(iter(self))
+                super().__delitem__(oldest)
+            except Exception:
+                pass
         super().__setitem__(chat_id, val)
         try:
             if isinstance(val, dict):

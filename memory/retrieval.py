@@ -29,7 +29,8 @@ logger = logging.getLogger("memory.retrieval")
 from core.cache import BoundedTTLCache
 
 _MEM_CTX_CACHE = BoundedTTLCache("memory.retrieval_ctx", maxsize=256, ttl=120)
-RETRIEVAL_TIMEOUT_SECONDS = 7.0
+RETRIEVAL_TIMEOUT_SECONDS = 3.2
+_RETRIEVAL_POOL = None
 
 
 def sanitize_memory_content(text_val: Optional[str]) -> str:
@@ -143,7 +144,7 @@ def _execute_retrieval(chat_id: int, user_text: str) -> Dict[str, Any]:
             for rm in raw_mems:
                 if rm.get("status") in ("archived", "deleted"):
                     continue
-                if rm.get("memory_type") in ("reminder", "alarm", "task") or "remind" in (rm.get("content") or "").lower():
+                if rm.get("memory_type") in ("reminder", "alarm", "task"):
                     continue
                 if rm["id"] not in seen_ids:
                     seen_ids.add(rm["id"])
@@ -349,7 +350,7 @@ def _execute_retrieval(chat_id: int, user_text: str) -> Dict[str, Any]:
                 continue
             raw_c = (m.get("content") or "").strip()
             c_norm = normalize_fact_text(raw_c)
-            c_toks = set(re.findall(r"[a-zA-Z0-9]+", c_norm))
+            c_toks = set(re.findall(r"[\u0900-\u097Fa-zA-Z0-9]+", c_norm))
             if is_semantic_fact_duplicate(c_norm, c_toks, seen_mem_entries):
                 continue
             seen_mem_entries.append((c_norm, c_toks))
@@ -395,13 +396,19 @@ def assemble_memory_context(chat_id: int, user_text: str) -> Dict[str, Any]:
     if cached and (now_ts < cached["exp"]):
         return cached["data"]
 
-    # Attempt retrieval up to twice without blocking in shutdown(wait=True) on timeout
+    # Attempt retrieval up to twice using a bounded module-level pool
     import concurrent.futures
+    global _RETRIEVAL_POOL
+    if _RETRIEVAL_POOL is None:
+        from core.resource_profile import get_resource_profile
+        _RETRIEVAL_POOL = concurrent.futures.ThreadPoolExecutor(
+            max_workers=max(2, get_resource_profile().max_workers),
+            thread_name_prefix="mem_ret",
+        )
     last_err = None
     for attempt in (1, 2):
-        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         try:
-            future = executor.submit(_execute_retrieval, chat_id, user_text)
+            future = _RETRIEVAL_POOL.submit(_execute_retrieval, chat_id, user_text)
             res = future.result(timeout=RETRIEVAL_TIMEOUT_SECONDS)
             _MEM_CTX_CACHE[ck] = {"exp": now_ts + 15.0, "data": res}
             return res
@@ -409,8 +416,6 @@ def assemble_memory_context(chat_id: int, user_text: str) -> Dict[str, Any]:
             last_err = err
             if attempt == 1:
                 logger.warning(f"Memory retrieval attempt 1 failed/timed out: {err}. Retrying once...")
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
 
     logger.error(f"Memory retrieval attempt 2 failed/timed out: {last_err}")
     # Graceful degradation notice: model will ask user rather than guessing

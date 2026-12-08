@@ -24,7 +24,7 @@ Output JSON:
 CRITIC_SYNTHESIZER_PROMPT = """You are the Senior Research Analyst & Fact-Checker Agent.
 You are given raw gathered web search results from multiple angles for a user topic.
 Your mission:
-1. Synthesize an authoritative, structured, and crystal-clear executive research brief in natural Roman Hinglish.
+1. Synthesize an authoritative, structured, and crystal-clear executive research brief matching the user's language and tone.
 2. Structure with clean Markdown sections:
    - 📌 **Executive Summary** (2 lines)
    - 📊 **Key Options & Comparison** (Format as clean structured CARDS with bullet points, e.g. '📍 Option Name', '• Travel Time: ...', '• Cost: ...', '• Pros/Cons: ...'. STRICT RULE: NEVER output ASCII pipe tables '| col | col |' because they look broken and cluttered on mobile devices!)
@@ -34,18 +34,16 @@ Your mission:
 
 async def run_deep_research(topic: str, goal: Optional[str] = None) -> Dict[str, Any]:
     """Runs autonomous 3-agent research pipeline and returns a verified executive dossier."""
-    groq_key = os.getenv("GROQ_API_KEY")
-    if not groq_key:
-        return {"status": "error", "message": "GROQ_API_KEY missing"}
+    import llm.provider as llm_provider
+    if not llm_provider.get_available_providers():
+        return {"status": "error", "message": "No LLM provider configured"}
 
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
     clean_topic = topic.strip()
     clean_goal = (goal or clean_topic).strip()
 
-    # Pass 1: Decomposer Sub-Agent (Phase 2 LLM Adapter)
+    # Pass 1: Decomposer Sub-Agent (fast tier for cheap query planning)
     search_queries = [clean_topic]
     try:
-        import llm.provider as llm_provider
         resp = await llm_provider.chat(
             messages=[
                 {"role": "system", "content": DECOMPOSER_PROMPT},
@@ -53,7 +51,9 @@ async def run_deep_research(topic: str, goal: Optional[str] = None) -> Dict[str,
             ],
             response_format={"type": "json_object"},
             temperature=0.2,
-            timeout=15.0
+            timeout=15.0,
+            tier="fast",
+            stage="deep_research_decompose",
         )
         if resp.text:
             parsed = json.loads(resp.text)
@@ -103,7 +103,8 @@ async def run_deep_research(topic: str, goal: Optional[str] = None) -> Dict[str,
                 }
             ],
             temperature=0.3,
-            timeout=25.0
+            timeout=25.0,
+            stage="deep_research_synthesize",
         )
         if syn_resp.text:
             final_dossier = syn_resp.text.strip()

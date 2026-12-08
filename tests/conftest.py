@@ -24,6 +24,11 @@ if PROD_DB_FINGERPRINT in _raw_incoming_db:
 os.environ["TELEGRAM_BOT_TOKEN"] = "123456:TEST_TELEGRAM_BOT_TOKEN"
 os.environ["WEBHOOK_SECRET"] = "test_webhook_secret_key_12345678"
 os.environ["GROQ_API_KEY"] = "gsk_test_mock_groq_api_key"
+os.environ["GROQ_API_KEY_BACKUP"] = ""
+os.environ["GEMINI_API_KEY"] = "test_mock_gemini_api_key"
+os.environ["GEMINI_API_KEY_BACKUP"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
 os.environ["GROQ_MODEL"] = "openai/gpt-oss-120b"
 os.environ["GROQ_STT_MODEL"] = "whisper-large-v3-turbo"
 os.environ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com"
@@ -48,18 +53,21 @@ import multimodal
 
 @pytest.fixture(autouse=True)
 def reset_provider_cooldowns_fixture():
-    """Ensure LLM provider cooldowns, frozen test clocks, and auth rate limiters are cleared before and after each test."""
+    """Ensure LLM provider cooldowns, frozen test clocks, consent cache, and auth rate limiters are cleared before and after each test."""
+    import db
     from llm.provider import reset_provider_cooldowns
     from core.security import admin_login_limiter, otp_start_limiter, otp_verify_limiter
     from core import timeutil
     timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
+    db._CONSENTED_CHAT_IDS_CACHE.clear()
     admin_login_limiter.reset()
     otp_start_limiter.reset()
     otp_verify_limiter.reset()
     yield
     timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
+    db._CONSENTED_CHAT_IDS_CACHE.clear()
     admin_login_limiter.reset()
     otp_start_limiter.reset()
     otp_verify_limiter.reset()

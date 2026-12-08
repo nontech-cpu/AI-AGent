@@ -28,8 +28,6 @@ class BoundedTTLCache:
                 prof = get_resource_profile()
                 if prof.is_free_tier or prof.cache_scale < 1.0:
                     eff_maxsize = min(eff_maxsize, 100)
-                    if eff_ttl is not None and eff_ttl > 300.0:
-                        eff_ttl = 300.0
                 elif prof.cache_scale > 1.0:
                     eff_maxsize = min(4096, max(eff_maxsize, int(round(eff_maxsize * prof.cache_scale))))
             except Exception:
@@ -221,3 +219,44 @@ def get_all_cache_metrics() -> Dict[str, Any]:
         "total_evictions": sum(c["evictions"] for c in per_cache),
         "caches": per_cache,
     }
+
+
+class BoundedSetCache:
+    """Thread-safe, resource-profile-bounded set backed by BoundedTTLCache."""
+
+    def __init__(self, name: str, maxsize: int = 2048, ttl: Optional[float] = 3600.0):
+        self._inner = BoundedTTLCache(name=name, maxsize=maxsize, ttl=ttl)
+
+    def add(self, item: Any) -> None:
+        self._inner[item] = True
+
+    def discard(self, item: Any) -> None:
+        self._inner.pop(item, None)
+
+    def remove(self, item: Any) -> None:
+        if item not in self._inner:
+            raise KeyError(item)
+        self._inner.pop(item, None)
+
+    def clear(self) -> None:
+        self._inner.clear()
+
+    def __contains__(self, item: Any) -> bool:
+        return item in self._inner
+
+    def __iter__(self):
+        return iter(self._inner.keys())
+
+    def __len__(self) -> int:
+        return len(self._inner)
+
+    def __bool__(self) -> bool:
+        return len(self._inner) > 0
+
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, (set, frozenset)):
+            return set(self._inner.keys()) == set(other)
+        if isinstance(other, BoundedSetCache):
+            return set(self._inner.keys()) == set(other._inner.keys())
+        return NotImplemented
+

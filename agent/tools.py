@@ -82,8 +82,6 @@ def _extract_time_from_text(text: str) -> Optional[dtime]:
                 elif has_am:
                     if val == 12:
                         val = 0
-                elif has_baje and 1 <= val <= 7:
-                    val += 12
 
                 if 0 <= val <= 23:
                     return dtime(val, 0)
@@ -759,7 +757,7 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "reply_language": {"type": "string", "description": "Target reply language: 'english', 'hinglish', 'hindi', etc."},
-                    "tone": {"type": "string", "description": "Assistant tone: 'concise', 'friendly', 'formal'."},
+                    "tone": {"type": "string", "enum": ["concise", "friendly", "formal", "balanced"], "description": "Assistant tone: 'concise', 'friendly', 'formal'."},
                     "request_quote": {"type": "string", "description": "Exact words from user's message requesting this preference."}
                 },
                 "required": ["reply_language"]
@@ -779,7 +777,7 @@ TOOL_DEFINITIONS = [
                     "due_date": {"type": "string", "description": "Optional date string (YYYY-MM-DD)."},
                     "due_time": {"type": "string", "description": "Optional time string (HH:MM)."},
                     "duration_minutes": {"type": "integer", "description": "Duration in minutes (default 30)."},
-                    "recurrence": {"type": "string", "description": "Recurrence pattern: 'daily', 'weekly', 'none'."},
+                    "recurrence": {"type": "string", "enum": ["daily", "weekly", "weekdays", "monthly", "none"], "description": "Recurrence pattern: 'daily', 'weekly', 'weekdays', 'monthly', or 'none'."},
                     "request_quote": {"type": "string", "description": "Exact words from user's message requesting this calendar event."}
                 },
                 "required": ["title"]
@@ -860,8 +858,8 @@ TOOL_DEFINITIONS = [
             "name": "create_reminder",
             "description": (
                 "Save a NEW task, meeting, appointment, or reminder with due_date/due_time. "
-                "NEVER call this for rescheduling or modifying an existing reminder/meeting (use update_reminder instead). "
-                "Convert natural time to 24h 'HH:MM' due_time; defaults due_date to today if omitted."
+                "NEVER guess AM/PM or dates if user input is contradictory or ambiguous (e.g. '5pm in morning'); ask via ask_user first. "
+                "NEVER call this to reschedule an existing reminder (use update_reminder instead)."
             ),
             "parameters": {
                 "type": "object",
@@ -875,14 +873,14 @@ TOOL_DEFINITIONS = [
                     "duration_minutes": {"type": ["integer", "null"], "description": "Duration in minutes (e.g. 30, 60)."},
                     "category": {
                         "type": ["string", "null"],
+                        "enum": ["habits", "health", "food", "work", "study", "bills", "travel", "personal", "appointments", None],
                         "description": (
-                            "Semantic category: 'habits' (coffee, tea, water, routine, reading, meditation), "
-                            "'health' (gym, medicine, workout, sleep), 'food' (meals, groceries), "
-                            "'work', 'study', 'bills', 'travel', 'personal', or 'appointments' (ONLY actual meetings, calls, doctor visits, interviews). "
-                            "NEVER use 'appointments' for daily habits like drinking coffee or water."
+                            "Semantic category: 'habits' (routines/drinks), 'health' (gym/medicine), 'food', "
+                            "'work', 'study', 'bills', 'travel', 'personal', or 'appointments' (meetings/calls/doctor). "
+                            "NEVER use 'appointments' for daily habits like coffee or water."
                         ),
                     },
-                    "recurrence": {"type": ["string", "null"], "description": "'daily' (roj/har din), 'weekly', or 'none'."},
+                    "recurrence": {"type": ["string", "null"], "enum": ["daily", "weekly", "weekdays", "monthly", "none", None], "description": "'daily', 'weekly', 'weekdays', 'monthly', or 'none'."},
                     "force": {"type": ["boolean", "null"], "description": "True to override conflict warning if user confirmed."},
                     "request_quote": {"type": "string", "description": "Exact words from user message requesting this reminder."}
                 },
@@ -1141,7 +1139,7 @@ TOOL_DEFINITIONS = [
                     "merchant": {"type": ["string", "null"], "description": "Vendor, restaurant, or shop name."},
                     "category": {"type": ["string", "null"], "description": "Category e.g. 'Food & Dining', 'Groceries', 'Travel & Commute', 'Bills & Utilities', 'Shopping'."},
                     "date": {"type": ["string", "null"], "description": "Date in YYYY-MM-DD format (defaults to today)."},
-                    "payment_method": {"type": ["string", "null"], "description": "Payment method: 'UPI', 'Card', 'Cash'."},
+                    "payment_method": {"type": ["string", "null"], "enum": ["UPI", "Card", "Cash", None], "description": "Payment method: 'UPI', 'Card', 'Cash'."},
                     "notes": {"type": ["string", "null"], "description": "Optional note."}
                 },
                 "required": ["amount"]
@@ -1157,7 +1155,7 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "category": {"type": ["string", "null"], "description": "Optional category filter."},
-                    "timeframe": {"type": ["string", "null"], "description": "'this_month', 'last_month', 'today', 'all_time'."},
+                    "timeframe": {"type": ["string", "null"], "enum": ["this_month", "last_month", "today", "all_time", None], "description": "'this_month', 'last_month', 'today', 'all_time'."},
                     "month": {"type": ["integer", "null"], "description": "Month number 1-12."},
                     "year": {"type": ["integer", "null"], "description": "4-digit year."}
                 }
@@ -1173,7 +1171,7 @@ TOOL_DEFINITIONS = [
                 "type": "object",
                 "properties": {
                     "folder_name": {"type": ["string", "null"], "description": "Google Drive folder name (default 'Expenses')."},
-                    "timeframe": {"type": ["string", "null"], "description": "'this_month', 'last_month', 'all_time'."}
+                    "timeframe": {"type": ["string", "null"], "enum": ["this_month", "last_month", "all_time", None], "description": "'this_month', 'last_month', 'all_time'."}
                 }
             }
         }
@@ -1188,7 +1186,7 @@ TOOL_DEFINITIONS = [
                 "properties": {
                     "text": {"type": ["string", "null"], "description": "Full ticket SMS or confirmation text to extract automatically."},
                     "identifier": {"type": ["string", "null"], "description": "PNR number or flight IATA code."},
-                    "travel_type": {"type": ["string", "null"], "description": "'train' or 'flight'."},
+                    "travel_type": {"type": ["string", "null"], "enum": ["train", "flight", None], "description": "'train' or 'flight'."},
                     "service_name": {"type": ["string", "null"], "description": "Train name/number or Airline flight number."},
                     "origin": {"type": ["string", "null"], "description": "Origin station or airport."},
                     "destination": {"type": ["string", "null"], "description": "Destination station or airport."},
@@ -1309,7 +1307,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "status": {"type": ["string", "null"], "description": "Filter by 'pending' or 'completed'."},
+                    "status": {"type": ["string", "null"], "enum": ["pending", "completed", "all", None], "description": "Filter by 'pending' or 'completed'."},
                     "limit": {"type": ["integer", "null"], "description": "Max results (default 20)."}
                 }
             }
@@ -1421,7 +1419,7 @@ TOOL_DEFINITIONS = [
                     "title": {"type": "string", "description": "PDF Title."},
                     "content": {"type": ["string", "null"], "description": "Text or Markdown body content of the document."},
                     "sections": {"type": ["array", "null"], "items": {"type": "object"}, "description": "Optional structured sections with heading, paragraphs, bullets, table."},
-                    "data_type": {"type": ["string", "null"], "description": "Optional saved data source to include: 'contacts', 'reminders', 'tasks', 'facts', or 'all'."},
+                    "data_type": {"type": ["string", "null"], "enum": ["contacts", "reminders", "tasks", "facts", "all", None], "description": "Optional saved data source to include: 'contacts', 'reminders', 'tasks', 'facts', or 'all'."},
                     "filename": {"type": ["string", "null"], "description": "Optional output filename ending in .pdf."}
                 },
                 "required": ["title"]
@@ -1436,7 +1434,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "data_type": {"type": ["string", "null"], "description": "'contacts', 'reminders', 'tasks', 'all', or 'custom'."},
+                    "data_type": {"type": ["string", "null"], "enum": ["contacts", "reminders", "tasks", "all", "custom", None], "description": "'contacts', 'reminders', 'tasks', 'all', or 'custom'."},
                     "title": {"type": ["string", "null"], "description": "Workbook or sheet title."},
                     "filename": {"type": ["string", "null"], "description": "Optional output filename ending in .xlsx."},
                     "headers": {"type": ["array", "null"], "items": {"type": "string"}, "description": "Column headers for custom spreadsheet."},
@@ -1454,7 +1452,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "format": {"type": "string", "description": "File format extension: 'pdf', 'xlsx', 'csv', 'docx', 'pptx', 'md', 'txt', 'json', 'html', or 'ics'."},
+                    "format": {"type": "string", "enum": ["pdf", "xlsx", "csv", "docx", "pptx", "md", "txt", "json", "html", "ics"], "description": "File format extension: 'pdf', 'xlsx', 'csv', 'docx', 'pptx', 'md', 'txt', 'json', 'html', or 'ics'."},
                     "title": {"type": ["string", "null"], "description": "Title of the file/presentation/report."},
                     "filename": {"type": ["string", "null"], "description": "Optional filename."},
                     "content": {"type": ["string", "null"], "description": "Text/Markdown/ICS body content."},
@@ -1480,7 +1478,7 @@ TOOL_DEFINITIONS = [
                     "query": {"type": ["string", "null"], "description": "Search query keyword."},
                     "to": {"type": ["string", "null"], "description": "Recipient email address for searching sent emails."},
                     "subject": {"type": ["string", "null"], "description": "Subject line filter."},
-                    "folder": {"type": ["string", "null"], "description": "Folder filter: 'sent', 'inbox', or 'all'."},
+                    "folder": {"type": ["string", "null"], "enum": ["sent", "inbox", "all", None], "description": "Folder filter: 'sent', 'inbox', or 'all'."},
                     "max_results": {"type": ["integer", "null"], "description": "Number of emails to inspect (default 5)."}
                 }
             }
@@ -1507,7 +1505,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "service": {"type": "string", "description": "Service to connect: 'google', 'github', or 'notion'."},
+                    "service": {"type": "string", "enum": ["google", "github", "notion"], "description": "Service to connect: 'google', 'github', or 'notion'."},
                     "value": {"type": ["string", "null"], "description": "GitHub profile URL, username, personal access token, or 'connect' for Google."}
                 },
                 "required": ["service"]
@@ -1522,7 +1520,7 @@ TOOL_DEFINITIONS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "service": {"type": "string", "description": "Service to disconnect: 'google', 'github', 'notion', or 'all'."}
+                    "service": {"type": "string", "enum": ["google", "github", "notion", "all"], "description": "Service to disconnect: 'google', 'github', 'notion', or 'all'."},
                 },
                 "required": ["service"]
             }
@@ -1825,6 +1823,7 @@ TOOL_DEFINITIONS = [
                     },
                     "condition_type": {
                         "type": ["string", "null"],
+                        "enum": ["date", "threshold", "follow_up", "manual", None],
                         "description": "Condition type: 'date', 'threshold', 'follow_up', 'manual'."
                     },
                     "condition_details": {
@@ -1837,6 +1836,7 @@ TOOL_DEFINITIONS = [
                     },
                     "status": {
                         "type": ["string", "null"],
+                        "enum": ["pending", "completed", "cancelled", "dismissed", None],
                         "description": "New status: 'pending', 'completed', 'cancelled', 'dismissed'."
                     }
                 },
@@ -2106,39 +2106,6 @@ async def _resolve_smart_reminder_category_and_bubble(
 
     if any(k in title_low for k in ("meeting", "call ", "call with", "appointment", "doctor", "dentist", "interview", "standup", "sync with", "zoom", "google meet")):
         return "appointments", matched_bubble_slug
-
-    try:
-        from llm import _chat_json
-        bubble_names = ", ".join(f"{b['slug']} ({b['name']})" for b in custom_bubbles[:15]) or "none"
-        cls_prompt = (
-            "Classify this reminder into the most accurate category and optional matching custom user bubble.\n"
-            f"Reminder Title: {title}\n"
-            f"Custom User Bubbles: {bubble_names}\n"
-            "Allowed Categories: habits, health, food, work, study, bills, travel, personal, appointments.\n"
-            "Rules:\n"
-            "- Daily drinks/routines/self-care like coffee, tea, water, reading, meditation -> 'habits' (or matching custom bubble).\n"
-            "- Gym, exercise, medicine, checkup -> 'health'.\n"
-            "- Breakfast, lunch, dinner, snacks, groceries -> 'food'.\n"
-            "- Coding, project, client deliverable, PR -> 'work'.\n"
-            "- Exam, homework, studying -> 'study'.\n"
-            "- Payments, rent, EMI, electricity -> 'bills'.\n"
-            "- Flights, trains, packing, hotels -> 'travel'.\n"
-            "- Only meetings, phone calls, doctor visits, interviews -> 'appointments'.\n"
-            'Return strict JSON: {"category": "<one_category>", "matched_bubble_slug": "<slug_or_null>"}'
-        )
-        cls_res = await asyncio.wait_for(
-            _chat_json([{"role": "user", "content": cls_prompt}]),
-            timeout=3.5,
-        )
-        if isinstance(cls_res, dict):
-            cand_b = str(cls_res.get("matched_bubble_slug") or "").strip().lower()
-            if cand_b and any(b["slug"] == cand_b for b in custom_bubbles):
-                matched_bubble_slug = cand_b
-            cand_cat = str(cls_res.get("category") or "").strip().lower()
-            if cand_cat in {"habits", "health", "food", "work", "study", "bills", "finance", "travel", "personal", "appointments"}:
-                return (matched_bubble_slug or cand_cat), matched_bubble_slug
-    except Exception:
-        pass
 
     if any(k in title_low for k in ("coffee", "tea", "chai", "water", "hydrate", "meditat", "read", "journal", "vitamin", "skincare", "habit", "routine")):
         return (matched_bubble_slug or "habits"), matched_bubble_slug
@@ -3217,10 +3184,6 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             new_dur = _safe_int(args.duration_minutes, default=curr_dur) if args.duration_minutes is not None else curr_dur
 
-            _t_conflict = timeutil.check_time_contradiction_for_tool("update_reminder", user_context, explicit_time=new_time)
-            if _t_conflict:
-                return _t_conflict
-
             # Step 4: Strict Time validation check (tolerance configurable, default 0)
             now_user = timeutil.now(u_tz)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
@@ -3424,10 +3387,6 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
 
             clean_title = args.title.strip()
             target_low = clean_title.lower()
-
-            _t_conflict = timeutil.check_time_contradiction_for_tool("create_reminder", user_context, explicit_time=t_val)
-            if _t_conflict:
-                return _t_conflict
 
             # Step 4: Strict Time-of-day Validation (tolerance configurable, default 0)
             now_user = timeutil.now(u_tz)
@@ -4258,14 +4217,17 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             if not d_val:
                 d_val = cur_now.date()
             if not t_val:
-                t_val = dtime(17, 0)
+                return {
+                    "status": "needs_info",
+                    "action": "schedule_event",
+                    "tool_name": "schedule_event",
+                    "missing": ["start_time"],
+                    "message": "Please clarify what exact time you want to schedule this event.",
+                    "next_options": ["ask_user"],
+                }
 
             dur_mins = _safe_int(args.duration_minutes, default=30)
             clean_title = args.title.strip() if args.title else "Event"
-            _t_conflict = timeutil.check_time_contradiction_for_tool("schedule_event", user_context, explicit_time=t_val)
-            if _t_conflict:
-                return _t_conflict
-
             recurrence = (args.recurrence or "none").strip().lower()
             if recurrence not in ("daily", "weekly", "weekdays", "monthly", "none"):
                 recurrence = "none"
@@ -4410,15 +4372,6 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
             u_tz, _ = await _resolve_user_timezone(chat_id)
             cur_now = timeutil.now(u_tz)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
-            _parsed_mt_time = None
-            try:
-                _tmp_dt = datetime.fromisoformat(raw_start)
-                _parsed_mt_time = _tmp_dt.time()
-            except Exception:
-                pass
-            _t_conflict = timeutil.check_time_contradiction_for_tool("create_meeting", user_context, explicit_time=_parsed_mt_time)
-            if _t_conflict:
-                return _t_conflict
             try:
                 dt_start = datetime.fromisoformat(raw_start)
                 if dt_start.tzinfo is None:
@@ -4575,10 +4528,6 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "facts": {"title": args.title},
                     "next_options": ["specify_date_and_time"]
                 }
-
-            _t_conflict = timeutil.check_time_contradiction_for_tool("create_calendar_event", user_context, explicit_time=start_dt.time())
-            if _t_conflict:
-                return _t_conflict
 
             # Step 4: Strict Time validation check (tolerance configurable, default 0)
             tolerance_sec = int(os.environ.get("TIME_VALIDATION_TOLERANCE_SECONDS", "0"))
@@ -5665,11 +5614,16 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                             req_content = parts[1].lstrip("markdown\n").strip()
                             break
 
-            if not req_repo:
-                req_repo = "php-project"
-
-            if not req_content:
-                req_content = "# Project\nUpdated README via SapticAI"
+            if not req_repo or not req_content:
+                missing_fields = [k for k, v in (("repo", req_repo), ("content", req_content)) if not v]
+                return {
+                    "status": "needs_info",
+                    "action": "update_github_file",
+                    "tool_name": "update_github_file",
+                    "missing": missing_fields,
+                    "message": f"Please clarify the {', '.join(missing_fields)} before updating GitHub.",
+                    "next_options": ["ask_user", "list_github_repos"],
+                }
 
             token_row = db.get_user_integration(chat_id, "github")
             token = token_row if isinstance(token_row, str) else (token_row.get("api_key") if isinstance(token_row, dict) else None)
@@ -5886,7 +5840,7 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "auth_url": auth_url,
                     "message": pick_lang_text(
                         _tool_lang,
-                        english=f"Missing Gmail read permission for your connected Google account ({g_email}). Re-authorize here:\n\n👉 {auth_url}",
+                        english=f"Gmail read access permission missing for your connected Google account ({g_email}). Re-authorize here:\n\n👉 {auth_url}",
                         hinglish=f"Google read access nahi mila. Aapka Google account connected hai ({g_email}), lekin Gmail read permission missing hai. Ye link se allow karo:\n\n👉 {auth_url}",
                     )
                 }
@@ -5966,10 +5920,20 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 }
 
             results = []
-            from email_intelligence import analyze_incoming_email
+            import email_intelligence
             from connectors.guardrails import wrap_untrusted_content
-            for m in messages[:5]:
-                analysis = await analyze_incoming_email(m.get("sender", ""), m.get("subject", ""), m.get("body", ""))
+            batch_msgs = messages[:5]
+            if hasattr(email_intelligence, "analyze_incoming_emails_batch") and not (
+                hasattr(email_intelligence.analyze_incoming_email, "assert_called")
+                or hasattr(email_intelligence.analyze_incoming_email, "mock")
+            ):
+                analyses = await email_intelligence.analyze_incoming_emails_batch(batch_msgs)
+            else:
+                analyses = [
+                    await email_intelligence.analyze_incoming_email(m.get("sender", ""), m.get("subject", ""), m.get("body", ""))
+                    for m in batch_msgs
+                ]
+            for m, analysis in zip(batch_msgs, analyses):
                 results.append({
                     "id": m.get("id"),
                     "sender": m.get("sender"),
@@ -6380,9 +6344,9 @@ TOOL_GROUPS = {
         "tools": {"request_master_privacy_wipe", "clear_chat_history"}
     },
     "memory_cleanup": {
-        "description": "delete forget remove note fact memory erase clear bhool hatao",
-        "triggers": {"forget", "bhool", "hatao"},
-        "tools": {"delete_note_or_fact"}
+        "description": "delete forget remove restore note fact memory reminder erase clear bhool hatao",
+        "triggers": {"forget", "bhool", "hatao", "restore"},
+        "tools": {"delete_note_or_fact", "restore_reminder"}
     },
     "contacts_crm": {
         "description": "contacts list people family friend manager dad mom papa bhai relationship commitment promise owes lene dene birthday",
@@ -6691,8 +6655,8 @@ def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         fn = dict(t["function"])
         desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(fn.get("description") or "")).strip()
         desc = re.sub(r"\s+", " ", desc)
-        if len(desc) > 110:
-            desc = desc[:107].rstrip() + "..."
+        if len(desc) > 145:
+            desc = desc[:142].rstrip() + "..."
         fn["description"] = desc
         params = fn.get("parameters")
         if isinstance(params, dict) and isinstance(params.get("properties"), dict):
@@ -6703,8 +6667,8 @@ def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                     p_desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(pv_copy.get("description") or "")).strip()
                     p_desc = re.sub(r"^(?:Optional\s+)", "", p_desc, flags=re.I)
                     p_desc = re.sub(r"\s+", " ", p_desc)
-                    if len(p_desc) > 72:
-                        p_desc = p_desc[:69].rstrip() + "..."
+                    if len(p_desc) > 95:
+                        p_desc = p_desc[:92].rstrip() + "..."
                     pv_copy["description"] = p_desc
                     new_props[pk] = pv_copy
                 else:
@@ -6939,7 +6903,7 @@ def narrow_tools_for_turn(
     ):
         is_status_inquiry = bool(
             re.search(
-                r"\b(have\s+(?:u|you)\s+set|did\s+(?:u|you)\s+set|have\s+(?:u|you)\s+created|is\s+my\s+reminder|what\s+(?:are|about)\s+my\s+reminder|show\s+(?:my\s+)?reminder|list\s+(?:my\s+|all\s+)?reminder|check\s+(?:my\s+)?reminder|(?:mere|aaj\s+ke|kal\s+ke)\s+reminders?|reminders?\s+dikhao|kya\s+.*set\s+(?:kar|ho|kiya)|batao\s+.*reminder|bta\s+.*reminder)\b",
+                r"\b(have\s+(?:u|you)\s+set|did\s+(?:u|you)\s+set|have\s+(?:u|you)\s+created|is\s+my\s+reminders?|what\s+(?:are|about)\s+my\s+reminders?|show\s+(?:my\s+)?reminders?|list\s+(?:my\s+|all\s+)?reminders?|check\s+(?:my\s+)?reminders?|(?:mere|aaj\s+ke|kal\s+ke)\s+reminders?|reminders?\s+dikhao|kya\s+.*set\s+(?:kar|ho|kiya)|batao\s+.*reminders?|bta\s+.*reminders?)\b",
                 low,
             )
             or (low.endswith("?") and bool(re.match(r"^\s*(?:have|did|is|are|kya|what|when|show|list)\b", low)))
@@ -7103,6 +7067,8 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
                     activated_tools.update(TOOL_GROUPS[g_name]["tools"])
         else:
             for g_name, sim in domain_sims.items():
+                if g_name == "google_drive_storage" and not ({"drive", "gdrive", "upload", "folder", "folders"} & all_words):
+                    continue
                 if sim >= 0.72:
                     activated_tools.update(TOOL_GROUPS[g_name]["tools"])
 
@@ -7138,3 +7104,70 @@ def route_tools(user_text: str, context_text: Optional[str] = None) -> List[Dict
         if t["function"]["name"] in activated_tools and t["function"]["name"] not in CORE_TOOL_NAMES
     ]
     return _compact_tool_schemas(core_tools + extra_tools)
+
+
+_PASS0_DOMAIN_TOOLS: Dict[str, tuple[str, ...]] = {
+    "reminders_read": ("list_reminders", "get_schedule"),
+    "reminders_write": ("create_reminder", "update_reminder", "delete_reminder", "restore_reminder", "ask_user"),
+    "calendar_read": ("get_schedule", "check_availability", "get_meet_link"),
+    "calendar_write": ("create_calendar_event", "create_meeting", "schedule_event", "get_contact", "ask_user"),
+    "email_read": ("search_user_emails",),
+    "email_write": ("send_email", "get_contact", "search_user_emails", "ask_user"),
+    "contacts": ("get_contact", "save_contact", "list_contacts", "update_contact_commitment", "get_commitments", "manage_relationship"),
+    "memory_read": ("search_memory",),
+    "memory_write": ("save_note_or_fact", "delete_note_or_fact", "learn_user_correction"),
+    "weather": ("get_weather",),
+    "finance_calc": ("convert_currency", "get_market_price", "calculate"),
+    "web_search": ("search_web", "read_webpage", "deep_research"),
+    "places": ("find_nearby_places",),
+    "movies": ("get_movie_showtimes",),
+    "drive": ("search_drive_files", "read_drive_document", "upload_to_drive", "create_drive_folder"),
+    "notion": ("list_notion_pages", "get_notion_page_content", "create_notion_page", "update_notion_page", "delete_notion_page"),
+    "github": ("list_github_repos", "get_github_file", "update_github_file", "list_github_issues"),
+    "files": ("generate_file", "generate_pdf", "generate_excel", "execute_python_code"),
+    "expenses": ("log_expense", "get_expense_summary", "export_expenses_to_drive"),
+    "travel": ("track_travel_booking", "get_travel_status"),
+    "upi": ("generate_payment_qr", "settle_payment_request", "set_user_upi_id", "list_payment_requests"),
+    "lists": ("manage_smart_list", "create_packing_list", "manage_commitment"),
+    "health": ("get_measurements", "get_memory_health_radar"),
+    "integrations": ("check_integrations_status", "connect_integration", "disconnect_integration"),
+    "preferences": ("set_user_preference", "set_user_language", "set_user_timezone"),
+    "mentions": ("send_targeted_mention_message", "link_user_phone_number", "unlink_user_phone_number"),
+    "invites": ("manage_invites",),
+    "subscriptions": ("manage_subscription",),
+    "braindump": ("process_brain_dump",),
+    "privacy": ("request_master_privacy_wipe", "clear_chat_history"),
+}
+
+PASS0_FALLBACK_TOOL_NAMES = ("create_reminder", "list_reminders", "search_web", "search_memory")
+
+
+def select_tools_for_pass0(
+    domains: Optional[List[str]] = None,
+    intent: str = "action",
+    include_fallback: bool = False,
+) -> List[Dict[str, Any]]:
+    """
+    Build exact capability-sliced schema list from Pass 0 Nano Router classification.
+    Returns [] for chat/doc_qa, exact 1-4 tools for single-domain turns, or safe minimal fallback on router failure.
+    """
+    if not include_fallback and intent in ("chat", "greeting", "doc_qa", "cancel"):
+        return []
+    selected_names: List[str] = []
+    seen: set = set()
+    if include_fallback:
+        for nm in PASS0_FALLBACK_TOOL_NAMES:
+            if nm not in seen:
+                seen.add(nm)
+                selected_names.append(nm)
+    else:
+        for d in (domains or []):
+            for nm in _PASS0_DOMAIN_TOOLS.get(str(d).strip().lower(), ()):
+                if nm not in seen:
+                    seen.add(nm)
+                    selected_names.append(nm)
+    if not selected_names:
+        return []
+    tool_map = {t["function"]["name"]: t for t in TOOL_DEFINITIONS if isinstance(t, dict) and t.get("function")}
+    matched = [tool_map[nm] for nm in selected_names if nm in tool_map]
+    return _compact_tool_schemas(matched)

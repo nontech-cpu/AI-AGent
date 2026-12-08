@@ -412,14 +412,22 @@ def deterministic_verify(
                 if clean_item not in real_repos and item.lower() not in real_repos and clean_item not in stop_words and len(clean_item) > 2 and not clean_item.isdigit():
                     violations.append(f"Fabricated GitHub repository: {item}")
 
-    # 4. Fabricated Malls & Unverified Business Entities Check
+    # 4. Fabricated Malls & Unverified Shopping Complex Listings Check
     intent_query = extract_user_intent_text(user_query)
     low_query = intent_query.lower()
     low_rep = draft_reply.lower()
-    if any(w in low_query for w in ('mall', 'malls', 'shopping complex')):
-        fake_mall_tokens = ['mohan mall', 'madhav mall', 'madhav shopping', 'ratan mall', 'jodhpur city mall', 'gurgaon mall (jodhpur)']
-        if any(fm in low_rep for fm in fake_mall_tokens):
-            violations.append('Fabricated mall names detected in reply')
+    if any(w in low_query for w in ('mall', 'malls', 'shopping complex')) and not any(
+        isinstance(tr, dict)
+        and str(tr.get("tool_name") or tr.get("action") or "").lower() in ("find_nearby_places", "search_web", "web_search")
+        and tr.get("status") == "success"
+        for tr in (tool_results or [])
+    ):
+        named_malls = re.findall(
+            r"\b[A-Z][a-zA-Z0-9&'\-]{1,24}(?:\s+[A-Z][a-zA-Z0-9&'\-]{1,20}){0,2}\s+(?:Mall|Shopping\s+(?:Mall|Complex|Center|Plaza)|Complex)\b",
+            draft_reply,
+        )
+        if len(named_malls) >= 2:
+            violations.append('Fabricated mall names (unsubstantiated external fact) detected without verified place/search evidence')
             has_place_results = any(isinstance(tr, dict) and tr.get('results') for tr in tool_results)
             if has_place_results:
                 verified_items = []
@@ -428,16 +436,18 @@ def deterministic_verify(
                         if r.get('title'):
                             verified_items.append(f"• **{r['title']}**: {r.get('snippet', '')[:100]}...")
                 if verified_items:
-                    header = "Verified shopping destinations:\n\n" if eff_lang == "english" else "Jodhpur ke live verified shopping destinations:\n\n"
+                    header = "Verified shopping destinations:\n\n"
                     return False, header + "\n".join(verified_items[:4]), violations
             return False, get_i18n_string("malls_verified_fallback", lang=eff_lang), violations
 
     # 5. Route & Travel Time Grounding without Navigation Tool
     has_nav_tool = any(isinstance(tr, dict) and tr.get("tool_name") in ("google_maps", "get_directions", "navigation") for tr in tool_results)
     if not has_nav_tool and _ROUTE_QUERY_RE.search(intent_query):
-        # Check fabricated highway for local transit
-        if any(w in low_query for w in ('sardarpura', 'sardapura', 'ratanada', 'shastri nagar', 'paota')) and any(bad in low_rep for bad in ('nh-48', '35-40 km', '40 km', '45-50 min', '50 min', 'bypass')):
-            violations.append('Fabricated highway & inflated distance for local city transit')
+        # Check fabricated highway / distance / duration without navigation or grounded web route
+        has_highway = bool(re.search(r"\b(?:nh-\d+|sh-\d+|highway|expressway|bypass)\b", low_rep))
+        has_dist_or_eta = bool(re.search(r"\b\d+(?:\.\d+)?(?:\s*-\s*\d+(?:\.\d+)?)?\s*(?:km|min|mins|minute|minutes)\b", low_rep))
+        if has_highway and has_dist_or_eta and not any(isinstance(tr, dict) and "route" in tr for tr in tool_results):
+            violations.append('Fabricated highway & unverified distance claimed without maps tool')
             maps_link = _build_google_maps_directions_url(intent_query)
             revised = get_i18n_string("local_transit_fallback", lang=eff_lang, maps_link=maps_link)
             return False, revised, violations
@@ -565,7 +575,7 @@ async def audit_claims_with_llm(
 
     claims_route = any(w in low for w in ("road", "rasta", "route", "hote hue", "highway", "bypass", "flyover", "shortest rasta")) or bool(re.search(r'\b\d+(?:-\d+)?\s*(?:minute|min|ghante|hours?)\b', low))
     has_ext_fact = (
-        any(w in low for w in ("mall", "malls", "km", "order tha:", "order", "rupees", "₹", "works at", "email is", "seattle", "microsoft"))
+        any(w in low for w in ("mall", "malls", "km", "order tha:", "order", "rupees", "₹", "works at", "email is"))
         or bool(EMAIL_PATTERN.search(draft_reply))
     )
     claims_unavail = any(w in low for w in ("book a ticket", "ticket book kar", "ticket book kr", "book kar doon", "book kr du", "order food", "make payment"))
@@ -656,7 +666,7 @@ async def verify_and_ground_reply(
     # B) Structured single-domain read/URL tool whose URLs, emails, and numeric facts match tool_results verbatim
     low_d = clean_reply_stripped.lower()
     has_route_or_booking_words = any(
-        w in low_d for w in ("mall", "route", "highway", "bypass", "booked", "book kr", "book kar", "order", "seattle", "microsoft")
+        w in low_d for w in ("mall", "route", "highway", "bypass", "booked", "book kr", "book kar", "order")
     )
     has_risky_surface = (
         has_hinglish_leak

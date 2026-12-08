@@ -42,8 +42,10 @@ def clean_text_for_speech(text: str) -> str:
 
 
 async def synthesize_elevenlabs(text: str, voice_id: Optional[str] = None) -> Optional[bytes]:
-    """Calls ElevenLabs Text-to-Speech API."""
-    key = os.getenv("ELEVENLABS_API_KEY") or "sk_73eab67382a2720ed4e74601b83c89d2aaad8f0ef77d2bba"
+    """Calls ElevenLabs Text-to-Speech API using configured ELEVENLABS_API_KEY env var."""
+    key = (os.getenv("ELEVENLABS_API_KEY") or "").strip()
+    if not key:
+        return None
     v_id = voice_id or DEFAULT_ELEVENLABS_VOICE_ID
     url = f"https://api.elevenlabs.io/v1/text-to-speech/{v_id}"
 
@@ -130,16 +132,14 @@ async def generate_morning_audio_briefing(chat_id: int) -> Tuple[Optional[bytes]
     Generates an executive spoken audio briefing for today.
     Returns (audio_bytes, text_script).
     """
-    from morning_briefing import generate_briefing_content
-    from datetime import datetime
+    from morning_briefing import build_morning_briefing_message
     from timing import IST
     import core.timeutil as timeutil
 
-    today_str = timeutil.today(IST).isoformat()
-    text_briefing = generate_briefing_content(chat_id, today_str)
-    
-    clean_speech = clean_text_for_speech(text_briefing)
-    audio_bytes = await synthesize_speech(clean_speech)
+    text_briefing, _ = await build_morning_briefing_message(chat_id, {}, timeutil.today(IST))
 
-    return audio_bytes, text_briefing
+    clean_speech = clean_text_for_speech(text_briefing or "")
+    audio_bytes = await synthesize_speech(clean_speech) if clean_speech else None
+
+    return audio_bytes, text_briefing or ""
 

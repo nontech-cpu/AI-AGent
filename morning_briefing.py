@@ -616,8 +616,8 @@ async def morning_briefing_job():
 
 async def morning_briefing_loop():
     """Background monitoring loop running inside FastAPI lifespan."""
-    # Delay initial execution slightly so server startup is fast, but catches up within 10s
-    await asyncio.sleep(10)
+    # Delay past initial _warmup catch-up pass so startup never fires duplicate concurrent jobs
+    await asyncio.sleep(65)
     while True:
         try:
             await morning_briefing_job()

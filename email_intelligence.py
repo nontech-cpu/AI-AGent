@@ -121,13 +121,17 @@ def _heuristic_analyze(sender: str, subject: str, body: str) -> Dict[str, Any]:
         not is_job_board_blast
         and any(
             w in combined_lower
-            for w in ("interview scheduled", "invitation to interview", "interview invitation", "round 1", "round 2", "take-home assignment")
+            for w in (
+                "interview scheduled", "invitation to interview", "interview invitation",
+                "technical interview", "hr interview", "interview schedule", "zoom interview",
+                "round 1", "round 2", "take-home assignment",
+            )
         )
     )
     meeting_signals = any(
         w in combined_lower
         for w in ("meeting scheduled", "calendar invitation", "scheduled a meeting", "video call")
-    ) or (meet_url is not None and any(w in combined_lower for w in ("meet", "call", "discussion", "sync", "agenda")))
+    ) or (meet_url is not None and any(w in combined_lower for w in ("interview", "meet", "call", "discussion", "sync", "agenda", "zoom", "teams")))
 
     if interview_signals or meeting_signals:
         company = "Company"
@@ -626,3 +630,33 @@ async def analyze_incoming_email(sender: str, subject: str, body: str) -> Dict[s
         "alert_text": alert,
         "raw_data": heur,
     }
+
+
+async def analyze_incoming_emails_batch(emails: list[Dict[str, Any]], use_ai: bool = True) -> list[Dict[str, Any]]:
+    """
+    Analyze a batch of incoming emails concurrently using bounded ResourceProfile concurrency
+    so `search_user_emails` avoids sequential N-call bottlenecks while honoring 512 MB caps.
+    """
+    if not emails:
+        return []
+    import asyncio as _asyncio
+    from core.resource_profile import get_resource_profile
+
+    sem = _asyncio.Semaphore(max(1, min(4, get_resource_profile().max_workers)))
+
+    async def _one(em: Dict[str, Any]) -> Dict[str, Any]:
+        async with sem:
+            sender = str(em.get("sender") or "")
+            subject = str(em.get("subject") or "")
+            body = str(em.get("body") or "")
+            if not use_ai:
+                heur = _heuristic_analyze(sender, subject, body)
+                return {
+                    "is_important": heur.get("is_important", False),
+                    "category": heur.get("category", "other"),
+                    "alert_text": _format_alert(heur) if heur.get("is_important") else None,
+                    "raw_data": heur,
+                }
+            return await analyze_incoming_email(sender, subject, body)
+
+    return list(await _asyncio.gather(*[_one(e) for e in emails]))

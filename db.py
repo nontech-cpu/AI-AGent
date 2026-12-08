@@ -8,9 +8,9 @@ import logging
 import contextvars
 from typing import Optional, List, Dict, Any, Union
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, text, bindparam
 from core.json_safe import safe_json_dumps
-from core.cache import BoundedTTLCache
+from core.cache import BoundedTTLCache, BoundedSetCache
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +123,7 @@ def give_consent(chat_id):
         pass
 
 
-_CONSENTED_CHAT_IDS_CACHE: set = set()
+_CONSENTED_CHAT_IDS_CACHE = BoundedSetCache("db.consented_chats", maxsize=2048, ttl=3600.0)
 
 
 def has_consent(chat_id):
@@ -473,9 +473,42 @@ def items_for_date_range(chat_id, start_d, end_d):
     if not rows:
         return []
 
+    from datetime import date as _dt_date, timedelta as _dt_td
+    def _coerce_d(val):
+        if isinstance(val, _dt_date):
+            return val
+        if isinstance(val, str):
+            try:
+                return _dt_date.fromisoformat(val.strip()[:10])
+            except Exception:
+                return None
+        return None
+
+    s_date = _coerce_d(start_d)
+    e_date = _coerce_d(end_d)
+    if s_date is None or e_date is None or e_date < s_date:
+        return [r[:7] for r in rows]
+
     projected = []
     for r in rows:
-        projected.append(r[:7])
+        rec = ((r[7] if len(r) > 7 else "none") or "none").strip().lower()
+        row_due_d = _coerce_d(r[4])
+        if rec == "none" or row_due_d is None:
+            projected.append(r[:7])
+            continue
+        cur = max(s_date, row_due_d)
+        while cur <= e_date:
+            match = (
+                rec == "daily"
+                or (rec == "weekdays" and cur.weekday() < 5)
+                or (rec == "weekly" and cur.weekday() == row_due_d.weekday())
+            )
+            if match:
+                cur_val = cur.isoformat() if isinstance(r[4], str) else cur
+                projected.append((r[0], r[1], r[2], r[3], cur_val, r[5], r[6]))
+            cur += _dt_td(days=1)
+
+    projected.sort(key=lambda item: (str(item[4] or ""), str(item[3] or ""), int(item[5] or 0)))
     return projected
 
 
@@ -1296,21 +1329,21 @@ def get_most_active_chat_id(chat_id: int) -> int:
         return cid_int
 
     try:
+        stmt_tt = text("SELECT chat_id FROM turn_traces WHERE chat_id IN :cids ORDER BY id DESC LIMIT 1").bindparams(
+            bindparam("cids", expanding=True)
+        )
         with engine.connect() as conn:
-            # Query recent turn_traces across all linked IDs
-            row = conn.execute(
-                text("SELECT chat_id FROM turn_traces WHERE chat_id = ANY(:cids) ORDER BY id DESC LIMIT 1"),
-                {"cids": linked}
-            ).first()
+            row = conn.execute(stmt_tt, {"cids": linked}).first()
             if row and row[0]:
                 return int(row[0])
     except Exception:
         try:
+            stmt_cl = text(
+                "SELECT u.telegram_chat_id FROM chat_logs cl JOIN users u ON cl.user_id = u.id "
+                "WHERE u.telegram_chat_id IN :cids ORDER BY cl.id DESC LIMIT 1"
+            ).bindparams(bindparam("cids", expanding=True))
             with engine.connect() as conn:
-                row = conn.execute(
-                    text("SELECT u.telegram_chat_id FROM chat_logs cl JOIN users u ON cl.user_id = u.id WHERE u.telegram_chat_id = ANY(:cids) ORDER BY cl.id DESC LIMIT 1"),
-                    {"cids": linked}
-                ).first()
+                row = conn.execute(stmt_cl, {"cids": linked}).first()
                 if row and row[0]:
                     return int(row[0])
         except Exception:
@@ -1501,9 +1534,9 @@ def find_meetings_before(chat_id, due_date, before_time):
                 "WHERE u.telegram_chat_id = :c AND m.category = 'appointments' "
                 "AND (m.status IS NULL OR m.status != 'deleted') "
                 "AND m.due_date = :d AND m.due_time IS NOT NULL AND m.due_time < :t "
-                "AND (m.title ILIKE '%meeting%' OR m.title ILIKE '%metting%' "
-                "OR m.title ILIKE '%meetting%' OR m.title ILIKE '%meetng%' "
-                "OR m.title ILIKE '%call%' OR m.title ILIKE '%appointment%') "
+                "AND (LOWER(m.title) LIKE '%meeting%' OR LOWER(m.title) LIKE '%metting%' "
+                "OR LOWER(m.title) LIKE '%meetting%' OR LOWER(m.title) LIKE '%meetng%' "
+                "OR LOWER(m.title) LIKE '%call%' OR LOWER(m.title) LIKE '%appointment%') "
                 "ORDER BY m.due_time, m.id"
             ),
             {"c": chat_id, "d": due_date, "t": before_time},
@@ -1665,8 +1698,8 @@ def delete_memory_items(chat_id, item_ids):
         owned = conn.execute(
             text(
                 "SELECT m.id FROM memory_items m JOIN users u ON u.id = m.user_id "
-                "WHERE u.telegram_chat_id = :c AND m.id = ANY(:ids)"
-            ),
+                "WHERE u.telegram_chat_id = :c AND m.id IN :ids"
+            ).bindparams(bindparam("ids", expanding=True)),
             {"c": chat_id, "ids": ids},
         ).fetchall()
         safe_ids = [int(row[0]) for row in owned]
@@ -1674,11 +1707,11 @@ def delete_memory_items(chat_id, item_ids):
             return 0
 
         conn.execute(
-            text("DELETE FROM reminders WHERE item_id = ANY(:ids)"),
+            text("DELETE FROM reminders WHERE item_id IN :ids").bindparams(bindparam("ids", expanding=True)),
             {"ids": safe_ids},
         )
         result = conn.execute(
-            text("DELETE FROM memory_items WHERE id = ANY(:ids)"),
+            text("DELETE FROM memory_items WHERE id IN :ids").bindparams(bindparam("ids", expanding=True)),
             {"ids": safe_ids},
         )
         return result.rowcount or 0
@@ -2180,6 +2213,7 @@ def delete_contact_memory(chat_id, contact_id):
 
 
 def update_contact_commitment(chat_id, contact_name, commitments=None, context_notes=None):
+    chat_id = canonical_chat_id(chat_id)
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -2188,7 +2222,7 @@ def update_contact_commitment(chat_id, contact_name, commitments=None, context_n
                 "context_notes = CASE "
                 "WHEN CAST(:ctx AS VARCHAR) IS NOT NULL AND context_notes IS NOT NULL THEN context_notes || ' | ' || CAST(:ctx AS VARCHAR) "
                 "WHEN CAST(:ctx AS VARCHAR) IS NOT NULL THEN CAST(:ctx AS VARCHAR) ELSE context_notes END "
-                "WHERE user_id IN (SELECT id FROM users WHERE telegram_chat_id = :cid OR id IN (SELECT user_id FROM google_tokens LIMIT 1)) "
+                "WHERE user_id = (SELECT id FROM users WHERE telegram_chat_id = :cid) "
                 "AND LOWER(name) LIKE LOWER(:pattern)"
             ),
             {
@@ -2514,7 +2548,6 @@ def get_chat_turns_mentioning_keyword(chat_id, keyword, limit=10):
 
 
 import base64
-import hashlib
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 SENSITIVE_FACT_KEYWORDS = {
@@ -3662,8 +3695,8 @@ def get_all_connected_google_users() -> list[dict]:
         return []
 
 
-_MORNING_BRIEFING_SENT_CACHE: set = set()
-_EVENING_WRAPUP_SENT_CACHE: set = set()
+_MORNING_BRIEFING_SENT_CACHE = BoundedSetCache("db.morning_sent", maxsize=2048, ttl=86400.0)
+_EVENING_WRAPUP_SENT_CACHE = BoundedSetCache("db.evening_sent", maxsize=2048, ttl=86400.0)
 
 
 def _init_morning_briefing_table():
@@ -4889,13 +4922,92 @@ def update_memory_calendar_id(chat_id, item_id: int, cal_event_id: str):
 # =============================================================================
 
 def resolve_user_id(chat_id_or_uid: int) -> Optional[int]:
-    """Resolves primary database users.id from either integer user_id or telegram_chat_id."""
+    """Resolves primary database users.id preferring telegram_chat_id before id."""
     with engine.connect() as conn:
         row = conn.execute(
-            text("SELECT id FROM users WHERE id = :x OR telegram_chat_id = :x"),
+            text("SELECT id FROM users WHERE telegram_chat_id = :x OR id = :x ORDER BY CASE WHEN telegram_chat_id = :x THEN 0 ELSE 1 END LIMIT 1"),
             {"x": chat_id_or_uid}
         ).first()
         return row[0] if row else None
+
+
+def reconcile_frontier_schema() -> List[str]:
+    """
+    Guardrail #3: Non-destructive, idempotent schema reconciliation for the 8 runtime tables
+    so live production Postgres and local SQLite have all required runtime columns and indexes.
+    """
+    applied: List[str] = []
+    try:
+        is_pg = engine.dialect.name == "postgresql"
+        if is_pg:
+            ddl_stmts = [
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS user_id INTEGER",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS subject_entity_id INTEGER",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS metric TEXT",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS value DOUBLE PRECISION",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS unit TEXT",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS measured_at TIMESTAMPTZ",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS context TEXT",
+                "ALTER TABLE measurements ADD COLUMN IF NOT EXISTS source_memory_id INTEGER",
+                "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS user_id INTEGER",
+                "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS error_message TEXT",
+                "ALTER TABLE failed_extractions ADD COLUMN IF NOT EXISTS attempts INTEGER DEFAULT 1",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS chat_id BIGINT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS active_project TEXT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS current_topic TEXT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS current_task TEXT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS last_connector TEXT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS document_context TEXT",
+                "ALTER TABLE working_contexts ADD COLUMN IF NOT EXISTS pending_action JSONB",
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_working_contexts_chat_id ON working_contexts(chat_id) WHERE chat_id IS NOT NULL",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS objective TEXT",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS tech_stack TEXT",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS architecture TEXT",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS current_tasks TEXT",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS decisions TEXT",
+                "ALTER TABLE projects ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
+                "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS user_id INTEGER",
+                "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS old_content TEXT",
+                "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS new_content TEXT",
+                "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS change_reason TEXT",
+                "ALTER TABLE memory_versions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()",
+                "ALTER TABLE active_contexts ADD COLUMN IF NOT EXISTS chat_id BIGINT",
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_active_contexts_chat_id ON active_contexts(chat_id) WHERE chat_id IS NOT NULL",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS name TEXT",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS phone TEXT",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS email TEXT",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS birthday DATE",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS notes TEXT",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS last_interacted_at TIMESTAMPTZ",
+                "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
+                "ALTER TABLE email_links ADD COLUMN IF NOT EXISTS user_id INTEGER",
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_email_links_user_id ON email_links(user_id) WHERE user_id IS NOT NULL",
+            ]
+            with engine.begin() as conn:
+                for stmt in ddl_stmts:
+                    try:
+                        conn.execute(text(stmt))
+                        applied.append(stmt.split(" ADD COLUMN IF NOT EXISTS ")[-1] if "ADD COLUMN" in stmt else stmt)
+                    except Exception:
+                        pass
+                for relax in (
+                    "ALTER TABLE measurements ALTER COLUMN metric_name DROP NOT NULL",
+                    "ALTER TABLE measurements ALTER COLUMN metric_value DROP NOT NULL",
+                    "ALTER TABLE failed_extractions ALTER COLUMN error_message DROP NOT NULL",
+                    "ALTER TABLE working_contexts ALTER COLUMN user_id DROP NOT NULL",
+                    "ALTER TABLE working_contexts ALTER COLUMN content DROP NOT NULL",
+                    "ALTER TABLE memory_versions ALTER COLUMN previous_content DROP NOT NULL",
+                    "ALTER TABLE active_contexts ALTER COLUMN user_id DROP NOT NULL",
+                    "ALTER TABLE user_relationships ALTER COLUMN person_name DROP NOT NULL",
+                    "ALTER TABLE email_links ALTER COLUMN chat_id DROP NOT NULL",
+                ):
+                    try:
+                        conn.execute(text(relax))
+                    except Exception:
+                        pass
+    except Exception as exc:
+        logger.debug(f"reconcile_frontier_schema notice: {exc}")
+    return applied
 
 
 _MENTIONS_TABLES_INITIALIZED = False
@@ -6020,15 +6132,23 @@ def _init_user_sync_state_table():
         logger.warning(f"_init_user_sync_state_table error: {exc}")
 
 
+_SYNC_PERSIST_EXECUTOR = None
+
 def bump_user_sync_version(chat_id: int, source: str = "system") -> int:
-    """Atomically increments per-user sync version so all surfaces refresh instantaneously."""
+    """Atomically increments per-user sync version with bounded worker persistence & 100ms coalesce."""
     import time as _pytime
-    import threading as _threading
+    from concurrent.futures import ThreadPoolExecutor as _TPE
+    global _SYNC_PERSIST_EXECUTOR
     cid = canonical_chat_id(chat_id)
     now_ms = int(_pytime.time() * 1000)
-    prev = _SYNC_VERSION_MEMORY.get(cid, {}).get("version", 0)
+    prev_entry = _SYNC_VERSION_MEMORY.get(cid) or {}
+    prev = int(prev_entry.get("version") or 0)
+    prev_ts = int(prev_entry.get("ts") or 0)
     next_ver = max(prev + 1, now_ms)
     _SYNC_VERSION_MEMORY[cid] = {"version": next_ver, "last_source": source, "ts": now_ms}
+
+    if source != "init" and prev_ts and (now_ms - prev_ts) < 100:
+        return next_ver
 
     def _persist_sync():
         try:
@@ -6054,7 +6174,9 @@ def bump_user_sync_version(chat_id: int, source: str = "system") -> int:
     if engine.dialect.name == "sqlite":
         _persist_sync()
     else:
-        _threading.Thread(target=_persist_sync, daemon=True).start()
+        if _SYNC_PERSIST_EXECUTOR is None:
+            _SYNC_PERSIST_EXECUTOR = _TPE(max_workers=2, thread_name_prefix="sync_ver")
+        _SYNC_PERSIST_EXECUTOR.submit(_persist_sync)
     return next_ver
 
 

@@ -145,40 +145,39 @@ def clear_active_context(chat_id: int):
     except Exception as exc:
         logger.debug(f"Active context DB delete notice for {chat_id}: {exc}")
 
-_DOC_QUERY_CUES = (
-    "pdf", "document", "doc", "file", "summary", "summarize", "summarise",
-    "explain", "attached", "attachment", "upload", "uploaded", "read", "page",
-    "pages", "report", "excerpt", "content", "translated", "translate",
-    "--- extracted document content", "[attachment available:",
-)
-
-
-def _is_doc_relevant_turn(user_text: Optional[str]) -> bool:
+def _is_doc_relevant_turn(user_text: Optional[str], doc_relevant: Optional[bool] = None) -> bool:
+    if doc_relevant is not None:
+        return bool(doc_relevant)
     if user_text is None:
         return True
     low = user_text.strip().lower()
     if not low:
         return False
-    return any(cue in low for cue in _DOC_QUERY_CUES)
+    return (
+        "--- extracted document content" in low
+        or "[attachment available:" in low
+        or any(w in low for w in ("pdf", "document", "attachment", "summarize", "summary", "uploaded file"))
+    )
 
 
 def format_active_context(
     chat_id: int,
     recent_history: Optional[List[Dict[str, Any]]] = None,
     user_text: Optional[str] = None,
+    doc_relevant: Optional[bool] = None,
 ) -> str:
     """Formats active context into a concise string for runtime system prompt injection."""
     ctx = dict(get_active_context(chat_id))
-    doc_relevant = _is_doc_relevant_turn(user_text)
-    # If in-memory context has no connector or topic, check recent in-memory turns
+    is_doc_rel = _is_doc_relevant_turn(user_text, doc_relevant=doc_relevant)
+    # Restore last URL/topic from recent turns only if explicitly pasted URL/repo
     if not ctx.get("connector") or not ctx.get("topic"):
         if recent_history:
             try:
                 import re
                 for t in reversed(recent_history):
                     txt = t.get("text", "")
-                    m = re.search(r'\b([a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+|[a-zA-Z0-9_-]+-project)\b', txt)
-                    if m:
+                    m = re.search(r'\b([a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+)\b', txt)
+                    if m and "http" not in m.group(1):
                         ctx["connector"] = "GitHub"
                         ctx["topic"] = f"repo: {m.group(1)}"
                         break
@@ -186,13 +185,13 @@ def format_active_context(
                 pass
 
     parts = []
-    if ctx.get("connector") and not (ctx.get("connector") == "Document" and not doc_relevant):
+    if ctx.get("connector") and not (ctx.get("connector") == "Document" and not is_doc_rel):
         parts.append(f"Last Connector: {ctx['connector']}")
-    if ctx.get("topic") and not (str(ctx.get("topic", "")).startswith("Document:") and not doc_relevant):
+    if ctx.get("topic") and not (str(ctx.get("topic", "")).startswith("Document:") and not is_doc_rel):
         parts.append(f"Focus Topic/Person: {ctx['topic']}")
     if ctx.get("last_url"):
         parts.append(f"Last Created URL/Link: {ctx['last_url']}")
-    if ctx.get("objects") and not (ctx.get("connector") == "Document" and not doc_relevant):
+    if ctx.get("objects") and not (ctx.get("connector") == "Document" and not is_doc_rel):
         obj_list = ", ".join([f"[{i+1}] {obj}" for i, obj in enumerate(ctx["objects"])])
         parts.append(f"Last Displayed Objects: {obj_list}")
 
@@ -203,7 +202,7 @@ def format_active_context(
         ev_date = ev.get("date_str") or ev.get("due_date") or ""
         parts.append(f"Recent Active Event/Meeting: '{ev_title}' ({ev_time} {ev_date})".strip())
 
-    if ctx.get("last_document") and doc_relevant:
+    if ctx.get("last_document") and is_doc_rel:
         doc = ctx["last_document"]
         fname = doc.get("filename", "Uploaded File")
         sample = doc.get("content", "")[:400].replace("\n", " ").strip()
@@ -216,13 +215,9 @@ def format_active_context(
 
 def set_active_document(chat_id: int, doc_info: Dict[str, Any]):
     """Stores the active document details so follow-ups work immediately."""
-    ctx = _ACTIVE_CONTEXT_STORE.setdefault(chat_id, {
-        "connector": None,
-        "topic": None,
-        "objects": [],
-        "updated_at": None
-    })
+    ctx = get_active_context(chat_id)
     ctx["last_document"] = doc_info
+    _ACTIVE_CONTEXT_STORE[chat_id] = ctx
     fname = doc_info.get("filename") or "Document"
     update_active_context(
         chat_id,
@@ -252,13 +247,9 @@ def get_active_document(chat_id: int) -> Optional[Dict[str, Any]]:
 
 def set_active_ticket(chat_id: int, ticket_info: Dict[str, Any]):
     """Stores the active ticket details so follow-ups work immediately."""
-    ctx = _ACTIVE_CONTEXT_STORE.setdefault(chat_id, {
-        "connector": None,
-        "topic": None,
-        "objects": [],
-        "updated_at": None
-    })
+    ctx = get_active_context(chat_id)
     ctx["last_ticket"] = ticket_info
+    _ACTIVE_CONTEXT_STORE[chat_id] = ctx
     pnr = ticket_info.get("pnr") or "Ticket"
     carrier = ticket_info.get("carrier") or "Travel Provider"
     route = ticket_info.get("route") or ""
@@ -273,13 +264,9 @@ def set_active_ticket(chat_id: int, ticket_info: Dict[str, Any]):
 
 def set_active_event(chat_id: int, event_info: Dict[str, Any]):
     """Stores the active meeting/event details so conversational follow-ups work immediately."""
-    ctx = _ACTIVE_CONTEXT_STORE.setdefault(chat_id, {
-        "connector": None,
-        "topic": None,
-        "objects": [],
-        "updated_at": None
-    })
+    ctx = get_active_context(chat_id)
     ctx["last_event"] = event_info
+    _ACTIVE_CONTEXT_STORE[chat_id] = ctx
     title = event_info.get("title") or "Meeting"
     time_str = event_info.get("time_str") or event_info.get("due_time") or ""
     date_str = event_info.get("date_str") or event_info.get("due_date") or ""
@@ -292,22 +279,28 @@ def set_active_event(chat_id: int, event_info: Dict[str, Any]):
 
 
 def get_active_event(chat_id: int) -> Optional[Dict[str, Any]]:
-    """Retrieves the last active meeting/event details."""
-    ctx = _ACTIVE_CONTEXT_STORE.get(chat_id)
+    """Retrieves the last active meeting/event details (with DB restore)."""
+    ctx = get_active_context(chat_id)
     if ctx and ctx.get("last_event"):
         return ctx["last_event"]
     return None
 
 
 def clear_active_ticket(chat_id: int):
-    """Clears the active ticket so it doesn't linger."""
-    ctx = _ACTIVE_CONTEXT_STORE.get(chat_id)
-    if ctx:
+    """Clears the active ticket from both memory cache and persistent DB context."""
+    ctx = get_active_context(chat_id)
+    changed = False
+    if "last_ticket" in ctx:
         ctx.pop("last_ticket", None)
-        if ctx.get("connector") == "Ticket":
-            ctx["connector"] = None
-            ctx["topic"] = None
-            ctx["objects"] = []
+        changed = True
+    if ctx.get("connector") == "Ticket":
+        ctx["connector"] = None
+        ctx["topic"] = None
+        ctx["objects"] = []
+        changed = True
+    if changed:
+        _ACTIVE_CONTEXT_STORE[chat_id] = ctx
+        update_active_context(chat_id)
 
 
 def get_active_ticket(chat_id: int) -> Optional[Dict[str, Any]]:
@@ -392,10 +385,12 @@ def get_episodic_context(chat_id: int) -> Dict[str, Any]:
         try:
             import db
             loc_state = db.get_user_location_state(chat_id)
-            if loc_state and loc_state.get("city"):
-                home_city = loc_state["city"]
-                area = loc_state.get("area") or ""
-                known_loc = f"{area}, {home_city}".strip(", ") if area else home_city
+            if loc_state:
+                city_val = loc_state.get("current_city") or loc_state.get("home_city") or loc_state.get("city")
+                if city_val:
+                    home_city = city_val
+                    area = loc_state.get("region") or loc_state.get("area") or ""
+                    known_loc = f"{area}, {home_city}".strip(", ") if area else home_city
         except Exception:
             pass
 

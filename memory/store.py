@@ -291,11 +291,12 @@ def embed_text(content: str, is_query: bool = False) -> Optional[List[float]]:
         except Exception as exc:
             logger.warning(f"embed_text error: {exc}")
 
-    # Deterministic test harness fallback when external cloud embedding API is rate-limited (HTTP 429)
+    # Deterministic test harness fallback when external cloud embedding API is unavailable/rate-limited
     if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("USE_FAKE_LLM", "0") in ("1", "true"):
-        import hashlib, math
-        seed = int(hashlib.sha256(content.strip().encode()).hexdigest()[:16], 16)
-        raw_vec = [math.sin(seed + i) for i in range(384)]
+        import hashlib, math, random
+        digest = hashlib.sha256(content.strip().encode()).digest()
+        rng = random.Random(digest)
+        raw_vec = [rng.gauss(0.0, 1.0) for _ in range(384)]
         norm = math.sqrt(sum(x * x for x in raw_vec)) or 1.0
         normalized = [x / norm for x in raw_vec]
         if len(_EMBED_QUERY_CACHE) > 1000:
@@ -503,6 +504,7 @@ def invalidate_memory_caches(user_id: Optional[int] = None):
         _CORE_PROFILE_CACHE.pop(user_id, None)
         _CONV_SUMMARY_CACHE.pop(user_id, None)
         _PROJECTS_CACHE.pop(user_id, None)
+        _WORKING_CTX_CACHE.pop(user_id, None)
         for k in list(_RECENT_ACTIONS_CACHE.keys()):
             if k[0] == user_id:
                 _RECENT_ACTIONS_CACHE.pop(k, None)
@@ -1692,7 +1694,7 @@ def get_recent_actions_for_user(
                 query += " AND m.subject_entity_id = :eid"
                 params["eid"] = entity_id
         if action_type:
-            query += " AND m.structured LIKE :atype"
+            query += " AND (CAST(m.structured AS text) LIKE :atype)" if db.engine.dialect.name == "postgresql" else " AND m.structured LIKE :atype"
             params["atype"] = f"%{action_type}%"
         query += " ORDER BY m.created_at DESC LIMIT :lim"
 
@@ -1728,7 +1730,8 @@ def consolidate_memory_item(
     memory_type: Optional[str] = None,
     importance: int = 3,
     confidence: float = 0.9,
-    entity_id: Optional[int] = None
+    entity_id: Optional[int] = None,
+    structured_extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Intelligent memory consolidation (Phase 3 single source of truth):
@@ -1767,24 +1770,45 @@ def consolidate_memory_item(
 
     if act == "UPDATE":
         with db.engine.connect() as conn:
-            # Match existing active memory for same topic/entity/category
-            old_mem = conn.execute(
+            # Match existing active memory strictly by topic/entity/semantic similarity (never wildcard by memory_type!)
+            candidate_rows = conn.execute(
                 text("""
-                    SELECT id, content FROM memories
+                    SELECT id, content, subject_entity_id, structured FROM memories
                     WHERE user_id = :uid AND status = 'active' AND valid_to IS NULL
-                      AND (subject_entity_id = :eid OR :eid IS NULL)
-                      AND (LOWER(content) LIKE LOWER(:cat_match) OR LOWER(content) LIKE LOWER(:c_prefix) OR memory_type = :mtype)
-                    ORDER BY id DESC LIMIT 1
+                    ORDER BY id DESC LIMIT 25
                 """),
-                {"uid": user_id, "eid": entity_id, "cat_match": f"%{category}%", "c_prefix": f"%{clean_c[:20]}%", "mtype": eff_mtype}
-            ).fetchone()
+                {"uid": user_id}
+            ).fetchall()
 
+            old_mem = None
+            best_score = 0.0
+            c_low = clean_c.lower()
+            c_words = {w for w in re.findall(r"[a-zA-Z0-9\u0900-\u097F]+", c_low) if len(w) >= 3}
+            cat_low = (category or "").strip().lower()
+            for r in candidate_rows:
+                cand_txt = (r[1] or "").strip()
+                cand_low = cand_txt.lower()
+                if entity_id is not None and r[2] == entity_id:
+                    score = 0.90
+                else:
+                    seq = difflib.SequenceMatcher(None, c_low, cand_low).ratio()
+                    cand_words = {w for w in re.findall(r"[a-zA-Z0-9\u0900-\u097F]+", cand_low) if len(w) >= 3}
+                    overlap = len(c_words & cand_words) / max(1, min(len(c_words), len(cand_words))) if c_words and cand_words else 0.0
+                    same_cat = (cat_low and cat_low != "general" and cat_low in str(r[3] or "").lower())
+                    score = max(seq, overlap * 0.85) + (0.12 if same_cat else 0.0)
+                if score >= 0.55 and score > best_score:
+                    best_score = score
+                    old_mem = (r[0], r[1])
+
+            _upd_struct = {"category": category, "confidence": confidence}
+            if isinstance(structured_extra, dict):
+                _upd_struct.update({k: v for k, v in structured_extra.items() if v is not None})
             new_id = save_memory_item(
                 user_id=user_id,
                 content=clean_c,
                 memory_type=eff_mtype,
                 subject_entity_id=entity_id,
-                structured={"category": category, "confidence": confidence},
+                structured=_upd_struct,
                 importance=eff_importance
             )
 
@@ -1807,12 +1831,15 @@ def consolidate_memory_item(
                 return {"status": "added", "id": new_id}
 
     # Default ADD
+    _add_struct = {"category": category, "confidence": confidence}
+    if isinstance(structured_extra, dict):
+        _add_struct.update({k: v for k, v in structured_extra.items() if v is not None})
     new_id = save_memory_item(
         user_id=user_id,
         content=clean_c,
         memory_type=eff_mtype,
         subject_entity_id=entity_id,
-        structured={"category": category, "confidence": confidence},
+        structured=_add_struct,
         importance=eff_importance
     )
     invalidate_memory_caches(user_id)
@@ -1947,6 +1974,7 @@ def save_project_context(
                 "arch": architecture, "tasks": current_tasks, "dec": decisions, "status": status
             })
             conn.commit()
+            _PROJECTS_CACHE.pop(user_id, None)
             return existing[0]
         else:
             if db.engine.dialect.name == "postgresql":
@@ -1969,6 +1997,7 @@ def save_project_context(
                 })
                 pid = conn.execute(text("SELECT last_insert_rowid()")).scalar()
             conn.commit()
+            _PROJECTS_CACHE.pop(user_id, None)
             return pid
 
 
