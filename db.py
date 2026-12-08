@@ -4982,34 +4982,47 @@ def reconcile_frontier_schema() -> List[str]:
                 "ALTER TABLE user_relationships ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
                 "ALTER TABLE email_links ADD COLUMN IF NOT EXISTS user_id INTEGER",
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_email_links_user_id ON email_links(user_id) WHERE user_id IS NOT NULL",
+                """CREATE TABLE IF NOT EXISTS embedding_retry_queue (
+                    id SERIAL PRIMARY KEY,
+                    memory_id INTEGER NOT NULL,
+                    attempts INTEGER DEFAULT 0,
+                    last_error TEXT,
+                    status TEXT DEFAULT 'pending',
+                    next_retry_at TIMESTAMPTZ DEFAULT now(),
+                    created_at TIMESTAMPTZ DEFAULT now(),
+                    updated_at TIMESTAMPTZ DEFAULT now()
+                )""",
                 "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending'",
                 "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ DEFAULT now()",
                 "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
             ]
-            with engine.begin() as conn:
-                for stmt in ddl_stmts:
-                    try:
+            # Execute each DDL in its own independent transaction so a single constraint/index failure
+            # in PostgreSQL never triggers InFailedSqlTransaction for subsequent migrations.
+            for stmt in ddl_stmts:
+                try:
+                    with engine.begin() as conn:
                         conn.execute(text(stmt))
-                        applied.append(stmt.split(" ADD COLUMN IF NOT EXISTS ")[-1] if "ADD COLUMN" in stmt else stmt)
-                    except Exception:
-                        pass
-                for relax in (
-                    "ALTER TABLE measurements ALTER COLUMN metric_name DROP NOT NULL",
-                    "ALTER TABLE measurements ALTER COLUMN metric_value DROP NOT NULL",
-                    "ALTER TABLE failed_extractions ALTER COLUMN error_message DROP NOT NULL",
-                    "ALTER TABLE working_contexts ALTER COLUMN user_id DROP NOT NULL",
-                    "ALTER TABLE working_contexts ALTER COLUMN content DROP NOT NULL",
-                    "ALTER TABLE memory_versions ALTER COLUMN previous_content DROP NOT NULL",
-                    "ALTER TABLE active_contexts ALTER COLUMN user_id DROP NOT NULL",
-                    "ALTER TABLE user_relationships ALTER COLUMN person_name DROP NOT NULL",
-                    "ALTER TABLE email_links ALTER COLUMN chat_id DROP NOT NULL",
-                ):
-                    try:
+                    applied.append(stmt.split(" ADD COLUMN IF NOT EXISTS ")[-1] if "ADD COLUMN" in stmt else stmt.strip().splitlines()[0][:64])
+                except Exception as stmt_exc:
+                    logger.warning(f"reconcile_frontier_schema stmt skipped: {stmt.strip().splitlines()[0][:64]} -> {stmt_exc}")
+            for relax in (
+                "ALTER TABLE measurements ALTER COLUMN metric_name DROP NOT NULL",
+                "ALTER TABLE measurements ALTER COLUMN metric_value DROP NOT NULL",
+                "ALTER TABLE failed_extractions ALTER COLUMN error_message DROP NOT NULL",
+                "ALTER TABLE working_contexts ALTER COLUMN user_id DROP NOT NULL",
+                "ALTER TABLE working_contexts ALTER COLUMN content DROP NOT NULL",
+                "ALTER TABLE memory_versions ALTER COLUMN previous_content DROP NOT NULL",
+                "ALTER TABLE active_contexts ALTER COLUMN user_id DROP NOT NULL",
+                "ALTER TABLE user_relationships ALTER COLUMN person_name DROP NOT NULL",
+                "ALTER TABLE email_links ALTER COLUMN chat_id DROP NOT NULL",
+            ):
+                try:
+                    with engine.begin() as conn:
                         conn.execute(text(relax))
-                    except Exception:
-                        pass
+                except Exception:
+                    pass
     except Exception as exc:
-        logger.debug(f"reconcile_frontier_schema notice: {exc}")
+        logger.warning(f"reconcile_frontier_schema notice: {exc}")
     return applied
 
 
