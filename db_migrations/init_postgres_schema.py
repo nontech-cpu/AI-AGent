@@ -143,9 +143,14 @@ DDL_STATEMENTS = [
         memory_id INTEGER NOT NULL REFERENCES memories(id) ON DELETE CASCADE,
         attempts INTEGER DEFAULT 0,
         last_error TEXT,
+        status TEXT DEFAULT 'pending',
+        next_retry_at TIMESTAMPTZ DEFAULT now(),
         created_at TIMESTAMPTZ DEFAULT now(),
         updated_at TIMESTAMPTZ DEFAULT now()
     )""",
+    "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'pending'",
+    "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ DEFAULT now()",
+    "ALTER TABLE embedding_retry_queue ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT now()",
 
     # 10. commitments
     """CREATE TABLE IF NOT EXISTS commitments (
