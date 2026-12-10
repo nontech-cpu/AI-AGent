@@ -11,10 +11,12 @@ import logging
 from typing import Dict, Any, Optional, Tuple
 from pathlib import Path
 
+from security.upload_guard import MAX_DOCUMENT_BYTES, PRIVATE_UPLOAD_DIR, detect_magic_type
+
 logger = logging.getLogger("peculiar_storage")
 
-# Local upload directory fallback
-LOCAL_UPLOAD_DIR = Path("static/uploads")
+# Private upload directory (isolated outside public /static)
+LOCAL_UPLOAD_DIR = PRIVATE_UPLOAD_DIR
 LOCAL_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 def get_s3_client():
@@ -66,13 +68,14 @@ def upload_asset(
             "filename": original_filename
         }
     """
-    ext = Path(filename).suffix.lower() if filename else ".bin"
-    if not content_type:
-        content_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    if not file_bytes or len(file_bytes) > MAX_DOCUMENT_BYTES:
+        raise ValueError("Uploaded asset is empty or exceeds maximum allowed size.")
 
-    unique_id = uuid.uuid4().hex[:12]
-    safe_name = "".join(c for c in Path(filename).stem if c.isalnum() or c in "-_")[:40] or "asset"
-    key = f"user_{user_id}/{unique_id}_{safe_name}{ext}"
+    _kind, verified_mime, safe_ext = detect_magic_type(file_bytes[:4096], declared_filename=filename or "")
+    content_type = verified_mime
+    unique_id = uuid.uuid4().hex
+    safe_name = "".join(c for c in Path(filename or "asset").stem if c.isalnum() or c in "-_")[:40] or "asset"
+    key = f"user_{int(user_id)}/{unique_id}_{safe_name}{safe_ext}"
 
     s3 = get_s3_client()
     bucket = os.getenv("R2_BUCKET_NAME") or os.getenv("AWS_BUCKET_NAME")
@@ -101,21 +104,25 @@ def upload_asset(
         except Exception as exc:
             logger.error(f"S3/R2 upload failed, falling back to local disk: {exc}")
 
-    # Local fallback
-    user_dir = LOCAL_UPLOAD_DIR / f"user_{user_id}"
+    # Local fallback (stored privately outside /static and served via auth-gated endpoint)
+    clean_uid = int(user_id or 0)
+    user_dir = (LOCAL_UPLOAD_DIR / f"user_{clean_uid}").resolve()
+    if LOCAL_UPLOAD_DIR not in user_dir.parents and user_dir != LOCAL_UPLOAD_DIR:
+        raise ValueError("Invalid upload directory.")
     user_dir.mkdir(parents=True, exist_ok=True)
-    local_path = user_dir / f"{unique_id}_{safe_name}{ext}"
+    local_filename = f"{unique_id}_{safe_name}{safe_ext}"
+    local_path = (user_dir / local_filename).resolve()
 
     with open(local_path, "wb") as f:
         f.write(file_bytes)
 
-    local_url = f"/static/uploads/user_{user_id}/{local_path.name}"
-    logger.info(f"Saved asset locally: {local_url}")
+    local_url = f"/api/v1/files/upload/{local_path.name}"
+    logger.info("Saved private asset locally for user_%s (%s)", clean_uid, local_path.name)
     return {
         "url": local_url,
         "key": f"local:{local_path.name}",
         "storage_type": "local",
-        "filename": filename
+        "filename": os.path.basename(filename or local_path.name)
     }
 
 

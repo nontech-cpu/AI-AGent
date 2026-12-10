@@ -355,12 +355,20 @@ async def test_loop_adaptive_max_tokens_pure_ack_and_trace_telemetry(monkeypatch
     )
     assert tid.startswith("tr_")
 
-    from api.v1.admin import _ensure_admin_tables, _issue_admin_token
+    from api.v1.admin import _ensure_admin_tables, _issue_admin_token, _hash_password
     monkeypatch.setenv("ENABLE_ADMIN_PANEL", "true")
     monkeypatch.delenv("ADMIN_ALLOWED_IPS", raising=False)
     _ensure_admin_tables()
+    with db.engine.begin() as conn:
+        row = conn.execute(db.text("SELECT id, username, COALESCE(session_version, 1) FROM admin_accounts WHERE username = 'token_admin'")).fetchone()
+        if not row:
+            conn.execute(
+                db.text("INSERT INTO admin_accounts (username, display_name, password_hash, role, is_active, session_version) VALUES ('token_admin', 'Token Admin', :ph, 'superadmin', 1, 1)"),
+                {"ph": _hash_password("StrongTestPass!123")},
+            )
+            row = conn.execute(db.text("SELECT id, username, COALESCE(session_version, 1) FROM admin_accounts WHERE username = 'token_admin'")).fetchone()
     client = TestClient(app)
-    token = _issue_admin_token(1, "token_admin")
+    token = _issue_admin_token(int(row[0]), str(row[1]), session_version=int(row[2]))
     headers = {"Authorization": f"Bearer {token}"}
 
     r_ov = client.get("/api/v1/admin/overview", headers=headers)

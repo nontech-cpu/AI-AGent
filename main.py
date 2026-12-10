@@ -15,7 +15,7 @@ from datetime import date, datetime, time, timedelta
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 import smtplib
 from email.message import EmailMessage
 
@@ -84,6 +84,8 @@ from google_auth import (
 )
 
 load_dotenv()
+from core.logging_utils import install_log_redaction
+install_log_redaction()
 from core.rate_limiter import webhook_limiter, validate_webhook_freshness
 # Reverse-proxy deployment note: run this FastAPI app on port 8001; proxy.py owns port 8000.
 TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -316,9 +318,20 @@ async def tg(method, payload):
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(f"{API}/{method}", json=payload)
+            if resp is not None and resp.status_code in (429, 500, 502, 503, 504):
+                try:
+                    from schedule.shutdown import record_telegram_dead_letter
+                    record_telegram_dead_letter(method, payload, error_reason=f"http_{resp.status_code}")
+                except Exception:
+                    pass
             return resp
     except Exception as exc:
-        logging.getLogger("uvicorn").warning(f"Telegram tg({method}) error: {exc}")
+        logging.getLogger("uvicorn").warning(f"Telegram tg({method}) error: {type(exc).__name__}")
+        try:
+            from schedule.shutdown import record_telegram_dead_letter
+            record_telegram_dead_letter(method, payload, error_reason=type(exc).__name__)
+        except Exception:
+            pass
         return None
 
 
@@ -1512,6 +1525,22 @@ async def handle_mail(m):
     for p_chat_id, p_info in pending_items:
         p_code = str(p_info.get("code", "")).strip().lower()
         if p_code and p_code in mail_text:
+            # Pillar 13: Enforce SPF/DKIM (`authenticated=True`) and verified sender identity BEFORE wiping!
+            if m.get("authenticated") is not True:
+                logger.warning("Blocked unauthenticated/unverified SPF-DKIM email wipe attempt from %s", sender_clean)
+                return
+            expected_email = (p_info.get("email") or "").strip().lower()
+            sender_verified_for_chat = bool(expected_email and sender_clean == expected_email)
+            if not sender_verified_for_chat and not expected_email:
+                try:
+                    link_check = get_link_by_email(sender_clean)
+                    if link_check and int(link_check[0]) == int(p_chat_id) and bool(link_check[2]):
+                        sender_verified_for_chat = True
+                except Exception:
+                    sender_verified_for_chat = False
+            if not sender_verified_for_chat:
+                logger.warning("Blocked email wipe code from unlinked/mismatched sender %s for chat %s", sender_clean, p_chat_id)
+                return
             if _time.time() <= p_info.get("expires_at", 0) + 300:
                 PENDING_WIPE_CODES.pop(p_chat_id, None)
                 set_state(p_chat_id, None)
@@ -2070,10 +2099,14 @@ def _google_callback_page(title, message, success=False, redirect_url=None):
     redirect_script = ""
     redirect_link = "<p>You can close this page and return to your chat.</p>"
     if redirect_url:
-        safe_url = _html.escape(redirect_url)
+        low_r = str(redirect_url).strip().lower()
+        if not (low_r.startswith("https://") or low_r.startswith("http://") or low_r.startswith("/")):
+            redirect_url = "/"
+        safe_url = _html.escape(redirect_url, quote=True)
+        js_url = json.dumps(redirect_url).replace("<", "\\u003c").replace(">", "\\u003e")
         redirect_script = f"""
         <meta http-equiv="refresh" content="2;url={safe_url}">
-        <script>setTimeout(function() {{ window.location.href = "{safe_url}"; }}, 1500);</script>
+        <script>setTimeout(function() {{ window.location.href = {js_url}; }}, 1500);</script>
         """
         redirect_link = f"""
         <p style="margin-top:20px;">
@@ -2332,7 +2365,7 @@ async def handle_google_confirmation(chat_id, clean, raw_text=""):
             except Exception:
                 await say(chat_id, "Google account connected nahi hai. Google Calendar use karne ke liye pehle apna Google account connect karein.")
         else:
-            await say(chat_id, f"Google action complete nahi ho paya: {str(exc)}. Please check your connection and try again.")
+            await say(chat_id, "Google action complete nahi ho paya. Please check your connection and try again.")
         return True
 
 
@@ -3866,6 +3899,17 @@ async def process_voice(chat_id, voice):
                                "I never store those, so I ignored it.")
             return
 
+        # Pre-LLM STT quota check (Pillar 14)
+        try:
+            from security.quota_manager import check_user_quota, record_user_quota_usage, format_quota_exceeded_message
+            _q_ok, _q_info = check_user_quota(db.canonical_chat_id(chat_id), estimated_tokens=200)
+            if not _q_ok:
+                await say(chat_id, format_quota_exceeded_message(_q_info, get_language(chat_id)))
+                return
+            record_user_quota_usage(db.canonical_chat_id(chat_id), tokens=200, requests=1, cost_usd=0.002)
+        except Exception:
+            pass
+
         # User ko dikhao ki bot ne kya suna (galat amount/date pakadne ke liye)
         await say_raw(chat_id, f"🎙️ “{transcript}”")
 
@@ -3974,6 +4018,17 @@ async def process_photo(chat_id, photo_list, caption=""):
 
         reply_lang.set(get_language(chat_id))
         set_state(chat_id, None)
+
+        # Pre-Vision quota check (Pillar 14)
+        try:
+            from security.quota_manager import check_user_quota, record_user_quota_usage, format_quota_exceeded_message
+            _q_ok, _q_info = check_user_quota(db.canonical_chat_id(chat_id), estimated_tokens=600)
+            if not _q_ok:
+                await say(chat_id, format_quota_exceeded_message(_q_info, get_language(chat_id)))
+                return
+            record_user_quota_usage(db.canonical_chat_id(chat_id), tokens=400, requests=1, cost_usd=0.003)
+        except Exception:
+            pass
 
         await say(chat_id, "🔍 Analyzing image...")
         best_photo = photo_list[-1]
@@ -4157,13 +4212,12 @@ async def process_photo(chat_id, photo_list, caption=""):
             except Exception as sched_err:
                 print("photo sched error:", repr(sched_err))
 
-        agent_prompt = (
-            f"User uploaded photo.\n"
-            f"[Attachment Available: filename='Photo.jpg', path='{photo_path}']\n\n"
-            f"--- Image Analysis Details ---\n"
-            f"{analysis[:3000]}\n"
-            f"--- End Image Analysis ---\n\n"
-            f"User instruction: {caption.strip()}"
+        from security.prompt_guard import build_structured_attachment_prompt
+        agent_prompt = build_structured_attachment_prompt(
+            attachment_meta=f"User uploaded photo.\n[Attachment Available: filename='Photo.jpg', path='{photo_path}']",
+            untrusted_body=analysis[:3000],
+            user_instruction=caption.strip(),
+            source="image_ocr",
         )
         await handle_active(chat_id, agent_prompt)
         return
@@ -4192,6 +4246,16 @@ async def process_document(chat_id, doc, caption=""):
         set_state(chat_id, None)
 
         file_name = doc.get("file_name", "document")
+
+        # Pre-Document AI quota check (Pillar 14)
+        try:
+            from security.quota_manager import check_user_quota, format_quota_exceeded_message
+            _q_ok, _q_info = check_user_quota(db.canonical_chat_id(chat_id), estimated_tokens=600)
+            if not _q_ok:
+                await say(chat_id, format_quota_exceeded_message(_q_info, get_language(chat_id)))
+                return
+        except Exception:
+            pass
         file_id = doc["file_id"]
         mime_type = doc.get("mime_type", "")
 
@@ -4262,13 +4326,12 @@ async def process_document(chat_id, doc, caption=""):
             print("document travel extract error:", e_trav)
 
         if caption.strip():
-            agent_prompt = (
-                f"User uploaded document '{file_name}'.\n"
-                f"[Attachment Available: filename='{file_name}', path='{file_path}', file_id='{file_id}']\n\n"
-                f"--- Extracted Document Content (first 5000 chars) ---\n"
-                f"{text_content[:5000]}\n"
-                f"--- End Document Content ---\n\n"
-                f"User instruction: {caption.strip()}"
+            from security.prompt_guard import build_structured_attachment_prompt
+            agent_prompt = build_structured_attachment_prompt(
+                attachment_meta=f"User uploaded document '{file_name}'.\n[Attachment Available: filename='{file_name}', path='{file_path}', file_id='{file_id}']",
+                untrusted_body=text_content[:5000],
+                user_instruction=caption.strip(),
+                source="pdf_document",
             )
             await handle_active(chat_id, agent_prompt)
             try:
@@ -4546,9 +4609,10 @@ async def run_startup_catchup_pass():
 
 
 async def reminder_loop():
+    from schedule.shutdown import is_shutting_down
     # Wait past startup catchup pass so boot never runs redundant overlapping queries
     await asyncio.sleep(12)
-    while True:
+    while not is_shutting_down():
         try:
             await run_reminders(worker_id=f"worker_loop_{os.getpid()}")
         except Exception as e:
@@ -4558,8 +4622,8 @@ async def reminder_loop():
 
 async def run_commitment_nudges():
     try:
-        from memory.store import get_commitments_due_for_nudge, update_commitment_status
-        due_items = await asyncio.to_thread(get_commitments_due_for_nudge)
+        from memory.store import claim_commitments_due_for_nudge, update_commitment_status
+        due_items = await asyncio.to_thread(claim_commitments_due_for_nudge)
         for item in due_items:
             cid = item["id"]
             chat_id = item["chat_id"]
@@ -4589,8 +4653,9 @@ async def run_commitment_nudges():
 
 
 async def commitment_nudge_loop():
+    from schedule.shutdown import is_shutting_down
     await asyncio.sleep(6)
-    while True:
+    while not is_shutting_down():
         try:
             await run_commitment_nudges()
         except Exception as e:
@@ -4601,6 +4666,11 @@ async def commitment_nudge_loop():
 @asynccontextmanager
 async def lifespan(app):
     import sys
+    from schedule.shutdown import (
+        install_signal_handlers,
+        ensure_scheduler_resilience_tables,
+        drain_background_work,
+    )
     validate_startup_environment()
     if os.getenv("PYTEST_CURRENT_TEST") or "pytest" in sys.modules or os.getenv("TESTING") == "1":
         # Avoid spawning daemon scheduler/catchup loops inside pytest sessions,
@@ -4608,6 +4678,8 @@ async def lifespan(app):
         yield
         return
 
+    install_signal_handlers()
+    ensure_scheduler_resilience_tables(engine)
     from morning_briefing import morning_briefing_loop
     from heartbeat import heartbeat_loop
 
@@ -4621,6 +4693,8 @@ async def lifespan(app):
                 db._init_memory_items_calendar_id_column()
                 db._init_reminders_scheduler_columns()
                 db.reconcile_frontier_schema()
+                from db_migrations.phase5_security_indexes import ensure_phase5_security_and_indexes
+                ensure_phase5_security_and_indexes(engine)
             except Exception as mig_err:
                 logging.getLogger("uvicorn").warning(f"Startup schema migration notice: {mig_err}")
         except Exception as db_ping_err:
@@ -4693,8 +4767,7 @@ async def lifespan(app):
         asyncio.create_task(heartbeat_loop()),
     ]
     yield
-    for t in tasks:
-        t.cancel()
+    await drain_background_work(bg_tasks=BG_TASKS, daemon_tasks=tasks, timeout_seconds=8.0)
 
 
 # ---------- Temporary website verification via Telegram (not SMS) ----------
@@ -5045,9 +5118,30 @@ app = FastAPI(
     redoc_url="/redoc" if _enable_api_docs else None,
     openapi_url="/openapi.json" if _enable_api_docs else None,
 )
+from middleware.error_handler import register_error_handlers
+register_error_handlers(app)
 
-# CORS: explicit configured origins only (no wildcard third-party hosting regexes or ngrok tunnels).
+from security.schemas import (
+    WebVerifyStartReq,
+    WebVerifyCheckReq,
+    WebEmailLinkStartReq,
+    WebEmailLinkStatusReq,
+    WebSessionActionReq,
+    WebGoogleStartReq,
+    WebGoogleStatusReq,
+    WebIntegrationSaveReq,
+    WebIntegrationDisconnectReq,
+    WebOAuthStartReq,
+    WebChatReq,
+)
+
+# CORS: explicit configured origins, methods & headers only (no wildcard allowlists).
 from core.security import get_allowed_cors_origins, get_allowed_cors_origin_regex
+from middleware.security_headers import (
+    ALLOWED_CORS_METHODS,
+    ALLOWED_CORS_HEADERS,
+    register_security_middleware,
+)
 
 _allowed_origins = get_allowed_cors_origins()
 _allowed_origin_regex = get_allowed_cors_origin_regex()
@@ -5057,8 +5151,8 @@ app.add_middleware(
     allow_origins=_allowed_origins,
     allow_origin_regex=_allowed_origin_regex,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=ALLOWED_CORS_METHODS,
+    allow_headers=ALLOWED_CORS_HEADERS,
 )
 
 from api import api_router
@@ -5073,31 +5167,29 @@ _static_path = os.path.join(os.path.dirname(__file__), "static")
 os.makedirs(_static_path, exist_ok=True)
 app.mount("/static", StaticFiles(directory=_static_path), name="static")
 
+register_security_middleware(app)
+
 
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
-    response = await call_next(request)
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-    response.headers["Permissions-Policy"] = "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)"
-    if request.headers.get("x-forwarded-proto", "").lower() == "https":
-        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-    if request.url.path.startswith("/api/v1/admin") or request.url.path.startswith("/api/v1/security"):
-        response.headers["Cache-Control"] = "no-store"
-    return response
+async def enforce_tiered_rate_limits(request: Request, call_next):
+    try:
+        from security.rate_limiter import check_tiered_route_limit
+        check_tiered_route_limit(request)
+    except HTTPException as exc:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"detail": exc.detail},
+            headers=exc.headers or {},
+        )
+    return await call_next(request)
 
 
 @app.post("/web/verification/start")
-async def web_verification_start(request: Request):
+async def web_verification_start(body: WebVerifyStartReq, request: Request):
     from core.security import otp_start_limiter, get_client_ip
     otp_start_limiter.check_request(request, key_override=get_client_ip(request))
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    phone = str(body.get("phone", "")).strip() if isinstance(body, dict) else ""
-    device_id = str(body.get("device_id", "")).strip() or request.headers.get("X-Device-Id", "").strip() or None
+    phone = body.phone
+    device_id = body.device_id or request.headers.get("X-Device-Id", "").strip() or None
     if not re.fullmatch(r"\+?[0-9 ()-]{7,20}", phone):
         raise HTTPException(status_code=400, detail="Enter a valid phone number")
     if not OTP_BOT_TOKEN:
@@ -5147,17 +5239,13 @@ async def web_verification_status(verification_id: str):
 
 
 @app.post("/web/verification/verify")
-async def web_verification_verify(request: Request):
+async def web_verification_verify(body: WebVerifyCheckReq, request: Request):
     import time as _time
     from core.security import otp_verify_limiter, get_client_ip
     otp_verify_limiter.check_request(request, key_override=get_client_ip(request))
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    token = str(body.get("verification_id", "")).strip() if isinstance(body, dict) else ""
-    otp = str(body.get("otp", "")).strip() if isinstance(body, dict) else ""
-    device_id = str(body.get("device_id", "")).strip() or request.headers.get("X-Device-Id", "").strip() or None
+    token = body.verification_id
+    otp = body.otp
+    device_id = body.device_id or request.headers.get("X-Device-Id", "").strip() or None
     if not token or not re.fullmatch(r"\d{6}", otp):
         raise HTTPException(status_code=400, detail="Enter the 6-digit code")
 
@@ -5322,18 +5410,11 @@ async def web_verification_verify(request: Request):
 
 
 @app.post("/web/email-link/start")
-async def web_email_link_start(request: Request):
+@app.post("/web/email-link/start")
+async def web_email_link_start(body: WebEmailLinkStartReq, request: Request):
     """Prepare an email-link verification draft for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    addr = str(body.get("email", "")).strip().lower()
-    verification_id = str(body.get("verification_id", "")).strip()
+    addr = body.email
+    verification_id = body.verification_id
 
     if not EMAIL_OK.fullmatch(addr):
         raise HTTPException(status_code=400, detail="Enter a valid email address")
@@ -5412,20 +5493,13 @@ async def web_email_link_start(request: Request):
 
 
 @app.post("/web/email-link/status")
-async def web_email_link_status(request: Request):
+async def web_email_link_status(body: WebEmailLinkStatusReq):
     """Check email-link status for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
-    addr = str(body.get("email", "")).strip().lower()
+    addr = str(body.email or "").strip().lower()
 
     # 1. If an explicit email was provided, check only that specific email for this account
     if addr and EMAIL_OK.fullmatch(addr):
@@ -5476,16 +5550,9 @@ async def web_email_link_status(request: Request):
 
 
 @app.post("/web/email-link/unlink")
-async def web_email_link_unlink(request: Request):
+async def web_email_link_unlink(body: WebSessionActionReq):
     """Unlink email for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
@@ -5494,18 +5561,11 @@ async def web_email_link_unlink(request: Request):
 
 
 @app.post("/web/google/start")
-async def web_google_start(request: Request):
+async def web_google_start(body: WebGoogleStartReq, request: Request):
     """Initiate Google OAuth for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
-    device_id = str(body.get("device_id", "")).strip() or request.headers.get("X-Device-Id", "").strip() or None
-    return_url = str(body.get("return_url", "")).strip() or None
+    verification_id = body.verification_id
+    device_id = body.device_id or request.headers.get("X-Device-Id", "").strip() or None
+    return_url = body.return_url
 
     session_info = _get_web_session_info(verification_id)
     chat_id = session_info["chat_id"]
@@ -5516,7 +5576,7 @@ async def web_google_start(request: Request):
     give_consent(chat_id)
 
     is_connected, google_email = await get_valid_google_connection_by_chat_id(chat_id)
-    force_change = bool(body.get("force") or body.get("change_account") or body.get("reconnect"))
+    force_change = bool(body.force or body.change_account or body.reconnect)
 
     if is_connected and not force_change:
         with engine.connect() as conn:
@@ -5551,17 +5611,10 @@ async def web_google_start(request: Request):
 
 
 @app.post("/web/google/status")
-async def web_google_status(request: Request):
+async def web_google_status(body: WebGoogleStatusReq, request: Request):
     """Retrieve Google connection status for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
-    device_id = str(body.get("device_id", "")).strip() or request.headers.get("X-Device-Id", "").strip() or None
+    verification_id = body.verification_id
+    device_id = body.device_id or request.headers.get("X-Device-Id", "").strip() or None
 
     session_info = _get_web_session_info(verification_id)
     chat_id = session_info["chat_id"]
@@ -5615,16 +5668,9 @@ async def web_google_status(request: Request):
 
 
 @app.post("/web/google/disconnect")
-async def web_google_disconnect(request: Request):
+async def web_google_disconnect(body: WebSessionActionReq):
     """Disconnect Google for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
 
     with engine.connect() as conn:
@@ -5639,16 +5685,9 @@ async def web_google_disconnect(request: Request):
 
 
 @app.post("/web/integrations/status")
-async def web_integrations_status(request: Request):
+async def web_integrations_status(body: WebSessionActionReq):
     """Retrieve Notion and GitHub connection statuses for a Telegram-verified web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
@@ -5657,22 +5696,15 @@ async def web_integrations_status(request: Request):
 
 
 @app.post("/web/integrations/save")
-async def web_integrations_save(request: Request):
+async def web_integrations_save(body: WebIntegrationSaveReq):
     """Validate, encrypt, and save a third-party token (Notion, GitHub) for a web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
-    service = str(body.get("service", "")).strip().lower()
-    api_key = str(body.get("api_key", "")).strip()
-    config = body.get("config") or {}
+    service = body.service.lower()
+    api_key = body.api_key
+    config = body.config or {}
 
     if not api_key:
         raise HTTPException(status_code=400, detail="Token/API Key cannot be empty.")
@@ -5736,19 +5768,12 @@ async def web_integrations_save(request: Request):
 
 
 @app.post("/web/integrations/disconnect")
-async def web_integrations_disconnect(request: Request):
+async def web_integrations_disconnect(body: WebIntegrationDisconnectReq):
     """Disconnect and delete an integration token for a web session."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    verification_id = str(body.get("verification_id", "")).strip()
+    verification_id = body.verification_id
     chat_id = _resolve_web_session(verification_id)
 
-    service = str(body.get("service", "")).strip().lower()
+    service = body.service.lower()
     delete_user_integration(chat_id, service)
     return {"disconnected": True, "service": service, "message": f"{service.capitalize()} disconnected successfully"}
 
@@ -5761,10 +5786,10 @@ def web_google_diagnostic():
         cb_uri = callback_url()
         configured = True
         err = None
-    except Exception as exc:
+    except Exception:
         cb_uri = None
         configured = False
-        err = str(exc)
+        err = "OAuth configuration incomplete."
 
     return {
         "status": "ok",
@@ -6049,10 +6074,14 @@ def _github_callback_page(title, message, success=False, redirect_url=None, bot_
     redirect_script = ""
     redirect_link = "<p>You can close this page and return to your chat.</p>"
     if redirect_url:
-        safe_url = _html.escape(redirect_url)
+        low_r = str(redirect_url).strip().lower()
+        if not (low_r.startswith("https://") or low_r.startswith("http://") or low_r.startswith("/")):
+            redirect_url = "/"
+        safe_url = _html.escape(redirect_url, quote=True)
+        js_url = json.dumps(redirect_url).replace("<", "\\u003c").replace(">", "\\u003e")
         redirect_script = f"""
         <meta http-equiv="refresh" content="2;url={safe_url}">
-        <script>setTimeout(function() {{ window.location.href = "{safe_url}"; }}, 1500);</script>
+        <script>setTimeout(function() {{ window.location.href = {js_url}; }}, 1500);</script>
         """
         redirect_link = f"""
         <p style="margin-top:20px;">
@@ -6101,7 +6130,7 @@ async def github_oauth_callback(request: Request):
     chat_id = None
     if state:
         try:
-            state_data = verify_state_payload(state)
+            state_data = verify_state_payload(state, consume=True)
             chat_id = state_data.get("user_id")
             is_web = (state_data.get("source") == "web")
             return_url = state_data.get("return_url")
@@ -6197,49 +6226,71 @@ async def github_oauth_callback(request: Request):
         )
 
     except Exception as exc:
-        print("GitHub OAuth callback error:", repr(exc))
+        logger.error("GitHub OAuth callback error: %s", type(exc).__name__)
+        safe_err_msg = "GitHub connection could not be completed. Please try again from your chat."
         if is_web and return_url:
             from urllib.parse import quote
-            target_url = _safe_web_redirect(return_url, f"github_status=error&github_message={quote(str(exc)[:100])}")
-            return _github_callback_page("GitHub connection failed", str(exc), success=False, redirect_url=target_url)
-        return _github_callback_page("GitHub connection failed", str(exc), success=False, bot_username=bot_user)
+            target_url = _safe_web_redirect(return_url, f"github_status=error&github_message={quote(safe_err_msg)}")
+            return _github_callback_page("GitHub connection failed", safe_err_msg, success=False, redirect_url=target_url)
+        return _github_callback_page("GitHub connection failed", safe_err_msg, success=False, bot_username=bot_user)
+
+
+def _resolve_oauth_start_chat_id(request: Request) -> int:
+    """Authenticates direct browser GET OAuth start routes via Bearer/query signed token or dev flag."""
+    from core.security import decode_user_token, is_unverified_chat_id_allowed
+
+    auth_hdr = request.headers.get("Authorization", "").strip()
+    tok = None
+    if auth_hdr.lower().startswith("bearer "):
+        tok = auth_hdr.split(" ", 1)[1].strip()
+    elif request.query_params.get("token"):
+        tok = request.query_params.get("token", "").strip()
+
+    chat_id_raw = request.query_params.get("chat_id")
+    if tok:
+        decoded = decode_user_token(tok)
+        if not decoded or decoded.get("cid") is None:
+            raise HTTPException(status_code=401, detail="Invalid or expired session token.")
+        cid = int(decoded["cid"])
+        if int(decoded.get("sv", 1)) != db.get_user_session_version(cid):
+            raise HTTPException(status_code=401, detail="Session has been revoked.")
+        if chat_id_raw and chat_id_raw.isdigit() and int(chat_id_raw) != cid:
+            raise HTTPException(status_code=403, detail="Access denied: chat_id mismatch.")
+        return cid
+
+    if is_unverified_chat_id_allowed() and chat_id_raw and chat_id_raw.isdigit():
+        return int(chat_id_raw)
+
+    raise HTTPException(status_code=401, detail="Authentication required to initiate OAuth.")
 
 
 @app.get("/auth/github/start")
 @app.get("/github/start")
 async def github_oauth_start(request: Request):
-    """Initiates 1-click GitHub OAuth via direct browser GET redirect."""
+    """Initiates 1-click GitHub OAuth via authenticated browser GET redirect."""
     from github_auth import is_github_oauth_configured, build_github_auth_url
-    chat_id_raw = request.query_params.get("chat_id")
+    chat_id = _resolve_oauth_start_chat_id(request)
     source = request.query_params.get("source", "tg")
     return_url = request.query_params.get("return_url")
-
-    if not chat_id_raw or not chat_id_raw.isdigit():
-        raise HTTPException(status_code=400, detail="Valid chat_id query parameter is required.")
 
     if not is_github_oauth_configured():
         raise HTTPException(status_code=503, detail="GitHub OAuth is not configured on this server.")
 
-    chat_id = int(chat_id_raw)
     ensure_user(chat_id)
     try:
         auth_url = build_github_auth_url(chat_id, source=source, return_url=return_url)
         from fastapi.responses import RedirectResponse
         return RedirectResponse(url=auth_url, status_code=307)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Unable to initiate GitHub OAuth.")
 
 
 @app.post("/web/github/start")
-async def web_github_start(request: Request):
+async def web_github_start(body: WebOAuthStartReq):
     """Initiates 1-click GitHub OAuth for a web session."""
     from github_auth import is_github_oauth_configured, build_github_auth_url
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    verification_id = str(body.get("verification_id", "")).strip()
-    return_url = str(body.get("return_url", "")).strip() or None
+    verification_id = body.verification_id
+    return_url = body.return_url
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
@@ -6249,8 +6300,8 @@ async def web_github_start(request: Request):
     try:
         auth_url = build_github_auth_url(chat_id, source="web", return_url=return_url)
         return {"auth_url": auth_url, "already_connected": False}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Unable to initiate GitHub OAuth.")
 
 
 # ---------- Notion OAuth Endpoints ----------
@@ -6271,7 +6322,7 @@ async def notion_oauth_callback(request: Request):
     chat_id = None
     if state:
         try:
-            state_data = verify_state_payload(state)
+            state_data = verify_state_payload(state, consume=True)
             chat_id = state_data.get("user_id")
             is_web = (state_data.get("source") == "web")
             return_url = state_data.get("return_url")
@@ -6363,48 +6414,42 @@ async def notion_oauth_callback(request: Request):
 
         return _github_callback_page("Notion Connected!", success_msg, success=True, bot_username=bot_user)
     except Exception as exc:
-        print("Notion OAuth callback error:", repr(exc))
+        logger.error("Notion OAuth callback error: %s", type(exc).__name__)
+        safe_err_msg = "Notion connection could not be completed. Please try again from your chat."
         if is_web and return_url:
-            target_url = _safe_web_redirect(return_url, f"notion_status=error&notion_message={str(exc)}")
-            return _github_callback_page("Notion connection failed", str(exc), success=False, redirect_url=target_url)
-        return _github_callback_page("Notion connection failed", str(exc), success=False, bot_username=bot_user)
+            from urllib.parse import quote
+            target_url = _safe_web_redirect(return_url, f"notion_status=error&notion_message={quote(safe_err_msg)}")
+            return _github_callback_page("Notion connection failed", safe_err_msg, success=False, redirect_url=target_url)
+        return _github_callback_page("Notion connection failed", safe_err_msg, success=False, bot_username=bot_user)
 
 
 @app.get("/auth/notion/start")
 @app.get("/notion/start")
 async def notion_oauth_start(request: Request):
-    """Initiates 1-click Notion OAuth via direct browser GET redirect."""
+    """Initiates 1-click Notion OAuth via authenticated browser GET redirect."""
     from notion_auth import is_notion_oauth_configured, build_notion_auth_url
-    chat_id_raw = request.query_params.get("chat_id")
+    chat_id = _resolve_oauth_start_chat_id(request)
     source = request.query_params.get("source", "tg")
     return_url = request.query_params.get("return_url")
-
-    if not chat_id_raw or not chat_id_raw.isdigit():
-        raise HTTPException(status_code=400, detail="Valid chat_id query parameter is required.")
 
     if not is_notion_oauth_configured():
         raise HTTPException(status_code=503, detail="Notion OAuth is not configured on this server.")
 
-    chat_id = int(chat_id_raw)
     ensure_user(chat_id)
     try:
         auth_url = build_notion_auth_url(chat_id, source=source, return_url=return_url)
         from fastapi.responses import RedirectResponse
         return RedirectResponse(url=auth_url, status_code=307)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Unable to initiate Notion OAuth.")
 
 
 @app.post("/web/notion/start")
-async def web_notion_start(request: Request):
+async def web_notion_start(body: WebOAuthStartReq):
     """Initiates 1-click Notion OAuth for a web session."""
     from notion_auth import is_notion_oauth_configured, build_notion_auth_url
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-    verification_id = str(body.get("verification_id", "")).strip()
-    return_url = str(body.get("return_url", "")).strip() or None
+    verification_id = body.verification_id
+    return_url = body.return_url
     chat_id = _resolve_web_session(verification_id)
     ensure_user(chat_id)
 
@@ -6414,8 +6459,8 @@ async def web_notion_start(request: Request):
     try:
         auth_url = build_notion_auth_url(chat_id, source="web", return_url=return_url)
         return {"auth_url": auth_url, "already_connected": False}
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=500, detail="Unable to initiate Notion OAuth.")
 
 
 @app.get("/app", response_class=HTMLResponse)
@@ -6505,7 +6550,8 @@ def health(response: Response):
         db_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         db_ok = True
     except Exception as exc:
-        db_error = str(exc)
+        logger.error("Health check DB error: %s", type(exc).__name__)
+        db_error = "Database connectivity check failed."
 
     gemini_key = bool(os.getenv("GEMINI_API_KEY"))
     groq_key = bool(os.getenv("GROQ_API_KEY"))
@@ -6638,18 +6684,18 @@ async def internal_cron_tick(request: Request):
 def _require_debug_access(request: Request):
     """
     Debug endpoints are disabled in production unless ENABLE_DEBUG_ROUTES=true
-    OR the caller presents a valid Admin Bearer token.
+    OR the caller presents a valid Admin session cookie or Bearer token.
     """
     from core.security import is_debug_routes_enabled
-    from api.v1.admin import _decode_admin_token
+    from admin.auth import authenticate_admin_request
 
     if is_debug_routes_enabled():
         return
-    auth = request.headers.get("authorization", "")
-    if auth.lower().startswith("bearer "):
-        tok = auth.split(" ", 1)[1].strip()
-        if _decode_admin_token(tok):
+    try:
+        if authenticate_admin_request(request, engine, authorization=request.headers.get("authorization")):
             return
+    except HTTPException:
+        pass
     raise HTTPException(status_code=404, detail="Not Found")
 
 
@@ -6727,25 +6773,35 @@ async def debug_test_turn(request: Request):
         q = request.query_params.get("q") or request.query_params.get("text") or "hi"
         res = await run_agent_turn(int(cid_raw), q)
         return res
-    except BaseException as e:
-        return {"status": "error", "error": repr(e)}
+    except Exception as e:
+        logger.error("debug_test_turn error: %s", type(e).__name__)
+        return {"status": "error", "error": type(e).__name__}
 
 
 @app.post("/web/chat")
-async def web_chat(request: Request):
+async def web_chat(body: WebChatReq, request: Request):
     """Web-only text chat. It never executes account actions or writes user data."""
-    try:
-        body = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON body")
-
-    message = str(body.get("message", "")).strip() if isinstance(body, dict) else ""
+    message = body.message
+    history = body.history
     if not message:
         raise HTTPException(status_code=400, detail="Message is required")
     if len(message) > 4000:
         raise HTTPException(status_code=413, detail="Message is too long (maximum 4000 characters)")
     if is_sensitive(message):
         return {"reply": "Please don't send passwords, OTPs, card numbers, or other secrets here. I ignored that message."}
+
+    # Web chat quota enforcement per client IP bucket (Pillar 14)
+    from security.rate_limiter import get_trusted_client_ip
+    from security.quota_manager import check_user_quota, record_user_quota_usage, format_quota_exceeded_message
+    _web_ip = get_trusted_client_ip(request)
+    _web_quota_id = -(int(hashlib.sha256(_web_ip.encode("utf-8")).hexdigest()[:12], 16) or 1)
+    _wq_ok, _wq_info = check_user_quota(_web_quota_id, estimated_tokens=300)
+    if not _wq_ok:
+        raise HTTPException(
+            status_code=429,
+            detail=format_quota_exceeded_message(_wq_info, "english"),
+            headers={"Retry-After": str((_wq_info or {}).get("retry_after", 3600))},
+        )
 
     # Classify first. Until a verified web identity is linked to the existing user
     # record, do not run reminder, email, calendar, memory, or deletion workflows.
@@ -6759,7 +6815,6 @@ async def web_chat(request: Request):
     if intent != "chat":
         return {"reply": "I understood this as a request to use a SapticAI feature, but web actions aren't enabled until this browser account is securely linked to your assistant account. No reminder, email, calendar event, or data change was made. For now, use your existing Telegram bot for that action."}
 
-    history = body.get("history", []) if isinstance(body, dict) else []
     messages = [{
         "role": "system",
         "content": (
@@ -6789,6 +6844,18 @@ async def web_chat(request: Request):
             timeout=30.0
         )
         reply = (resp.text or "").strip()
+        try:
+            u = getattr(resp, "usage", {}) or {}
+            record_user_quota_usage(
+                _web_quota_id,
+                tokens=int(u.get("total_tokens") or (len(message) + len(reply)) // 4),
+                requests=1,
+                prompt_tokens=int(u.get("prompt_tokens") or 0),
+                completion_tokens=int(u.get("completion_tokens") or 0),
+                model=getattr(resp, "model", None),
+            )
+        except Exception:
+            pass
         return {"reply": reply[:6000]}
     except Exception as exc:
         print("web chat completion error:", repr(exc))
@@ -6796,12 +6863,22 @@ async def web_chat(request: Request):
 
 
 @app.post("/telegram/otp-webhook")
-async def telegram_otp_webhook(request: Request):
+async def telegram_otp_webhook(
+    request: Request,
+    x_telegram_bot_api_secret_token: str = Header(None),
+):
     """Webhook dedicated to the OTP bot; never invokes the main assistant handler."""
+    from security.webhook_guard import verify_otp_webhook_secret, claim_webhook_event
+
+    if not verify_otp_webhook_secret(x_telegram_bot_api_secret_token):
+        raise HTTPException(status_code=403, detail="Forbidden: Invalid secret token")
     webhook_limiter.check_request(request)
     if not OTP_BOT_TOKEN:
         raise HTTPException(status_code=503, detail="OTP bot is not configured")
     update = await request.json()
+    uid = update.get("update_id")
+    if uid is not None and not claim_webhook_event(f"tg_otp:{uid}", channel="telegram_otp"):
+        return {"ok": True}
     message = update.get("message") or {}
     text_value = message.get("text", "").strip()
     chat = message.get("chat") or {}
@@ -6837,9 +6914,7 @@ async def _safe_handle_user_text(chat_id: int, incoming_text: str):
     except asyncio.CancelledError:
         pass
     except Exception as exc:
-        print("Webhook handle_user_text error:", repr(exc))
-        import traceback
-        traceback.print_exc()
+        logger.error("Webhook handle_user_text error for %s: %s", chat_id, type(exc).__name__)
         try:
             recent = db.get_recent_chat_history(chat_id, limit=2)
             has_recent_reply = any(r.get("role") == "assistant" for r in recent[-1:])
@@ -6849,25 +6924,59 @@ async def _safe_handle_user_text(chat_id: int, incoming_text: str):
             pass
 
 
+@app.post("/whatsapp/webhook")
+async def whatsapp_webhook(
+    request: Request,
+    x_hub_signature_256: str = Header(None),
+):
+    """Meta WhatsApp Cloud API webhook verified strictly via X-Hub-Signature-256 + replay dedupe."""
+    from security.webhook_guard import verify_whatsapp_signature, claim_webhook_event
+    import json
+
+    raw_body = await request.body()
+    if not verify_whatsapp_signature(raw_body, x_hub_signature_256):
+        raise HTTPException(status_code=403, detail="Forbidden: Invalid WhatsApp signature")
+    webhook_limiter.check_request(request)
+    try:
+        payload = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    for entry in (payload.get("entry") or []):
+        for change in (entry.get("changes") or []):
+            val = change.get("value") or {}
+            for msg in (val.get("messages") or []):
+                mid = msg.get("id")
+                if mid and not claim_webhook_event(f"wa:{mid}", channel="whatsapp"):
+                    return {"ok": True, "deduped": True}
+    return {"ok": True}
+
+
 @app.post("/telegram/webhook")
 async def telegram_webhook(
     request: Request,
     x_telegram_bot_api_secret_token: str = Header(None),
 ):
-    webhook_limiter.check_request(request)
-    if not SECRET or not x_telegram_bot_api_secret_token or not secrets.compare_digest(x_telegram_bot_api_secret_token, SECRET):
+    from security.webhook_guard import (
+        verify_telegram_webhook_secret,
+        validate_webhook_timestamp_strict,
+        claim_webhook_event,
+    )
+
+    if not verify_telegram_webhook_secret(x_telegram_bot_api_secret_token, SECRET):
         raise HTTPException(status_code=403, detail="Forbidden: Invalid secret token")
+    webhook_limiter.check_request(request)
 
     update = await request.json()
 
-    # Replay defense: Drop updates older than freshness threshold
-    if not validate_webhook_freshness(update):
+    # Strict replay freshness validation (fails closed in production when timestamp missing/stale)
+    if not validate_webhook_timestamp_strict(update):
         return {"ok": True, "status": "ignored_stale_update"}
 
-    # Telegram retry kare to dobara process nahi karna
+    # Durable PostgreSQL/SQLite deduplication across Render restarts
     uid = update.get("update_id")
     if uid is not None:
-        if uid in SEEN_UPDATES:
+        if not claim_webhook_event(f"tg:{uid}", channel="telegram"):
             return {"ok": True}
         SEEN_UPDATES.append(uid)
 

@@ -217,7 +217,11 @@ def test_serve_connect_portal_and_active_profile():
     assert resp_conn.status_code == 200
     assert "text/html" in resp_conn.headers.get("content-type", "")
 
-    resp_prof = client.get("/api/v1/user/active-profile")
+    # Unauthenticated call without identity must be rejected (401)
+    unauth_prof = client.get("/api/v1/user/active-profile")
+    assert unauth_prof.status_code == 401
+
+    resp_prof = client.get("/api/v1/user/active-profile", headers={"X-Chat-Id": "8899001122"})
     assert resp_prof.status_code == 200
     data = resp_prof.json()
     assert data["status"] == "ok"

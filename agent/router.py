@@ -70,7 +70,8 @@ PASS0_ROUTER_PROMPT = (
     '- intent="clarify": user request needs tools or action, possibly underspecified.\n'
     "- Choose ONLY minimal needed domains (0-4 max) from:\n"
     f"  {', '.join(PASS0_VALID_DOMAINS)}\n"
-    "- Reminder-Only Rule: When user is setting, updating, or listing a reminder (even with a person's name like 'call Raj'), output ONLY 'reminders_write' or 'reminders_read' — NEVER add 'contacts' unless user explicitly asks to look up contact details, send an email/message, or invite someone to a calendar meeting.\n"
+    "- Multi-Step Compound Rule: When user asks to look up something AND save/send/schedule/remember it (e.g., find a business number and save contact, search web and email it), include BOTH the lookup domain (web_search/places) AND the write domain (contacts/memory_write/email_write/reminders_write/calendar_write).\n"
+    "- Reminder-Only Rule: When user is setting, updating, or listing a reminder (even with a person's name like 'call Raj'), output ONLY 'reminders_write' or 'reminders_read' — NEVER add 'contacts' unless user explicitly asks to look up or save contact details, send an email/message, or invite someone to a calendar meeting.\n"
     "- Never add unrelated domains (e.g., no contacts on a pure reminder; no github/notion unless requested).\n"
     "- needs_memory=true ONLY when personal history, past facts, contacts, relationships, or preferences may help.\n"
     "- doc_relevant=true ONLY when an attachment exists AND the user refers to that document."

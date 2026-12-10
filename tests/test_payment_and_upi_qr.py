@@ -206,27 +206,34 @@ def test_api_payment_endpoints():
         note="Consultation"
     )
 
-    # 2. GET status
-    resp = client.get(f"/api/v1/payments/{ref_id}")
+    # 2. Unauthenticated GET must fail (401); cross-user IDOR must fail (403); owner succeeds (200)
+    assert client.get(f"/api/v1/payments/{ref_id}").status_code == 401
+    assert client.get(f"/api/v1/payments/{ref_id}", headers={"X-Chat-Id": "999999"}).status_code == 403
+    resp = client.get(f"/api/v1/payments/{ref_id}", headers={"X-Chat-Id": "11112222"})
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
     assert data["payment"]["status"] == "pending"
 
-    # 3. POST confirmation
+    # 3. POST confirmation (owner-authenticated)
+    assert client.post(f"/api/v1/payments/{ref_id}/confirm", json={"utr": "SBI123456789"}, headers={"X-Chat-Id": "999999"}).status_code == 403
     conf_resp = client.post(
         f"/api/v1/payments/{ref_id}/confirm",
-        json={"utr": "SBI123456789"}
+        json={"utr": "SBI123456789"},
+        headers={"X-Chat-Id": "11112222"},
     )
     assert conf_resp.status_code == 200
     conf_data = conf_resp.json()
     assert conf_data["status"] == "success"
 
     # 4. Verify status is now completed
-    resp2 = client.get(f"/api/v1/payments/{ref_id}")
+    resp2 = client.get(f"/api/v1/payments/{ref_id}", headers={"X-Chat-Id": "11112222"})
     assert resp2.json()["payment"]["status"] == "completed"
 
-    # 5. Webhook endpoint test
+    # 5. Webhook endpoint test with HMAC verification
+    import hashlib
+    import hmac
+    import json as _json
     webhook_ref = "PAY-TEST-WH01"
     db.create_payment_request(
         ref_id=webhook_ref,
@@ -236,10 +243,28 @@ def test_api_payment_endpoints():
         amount=850.0,
         note="Order #42"
     )
-    wh_resp = client.post(
-        "/api/v1/payments/webhook",
-        json={"ref_id": webhook_ref, "utr": "HDFC99887766"}
-    )
+    old_secret = os.environ.get("PAYMENT_WEBHOOK_SECRET")
+    os.environ["PAYMENT_WEBHOOK_SECRET"] = "test-webhook-hmac-secret"
+    try:
+        wh_body = _json.dumps({"ref_id": webhook_ref, "utr": "HDFC99887766"}).encode("utf-8")
+        # Invalid/missing signature rejected (401)
+        bad_wh = client.post(
+            "/api/v1/payments/webhook",
+            content=wh_body,
+            headers={"Content-Type": "application/json", "X-Payment-Signature": "deadbeef"},
+        )
+        assert bad_wh.status_code == 401
+        valid_sig = hmac.new(b"test-webhook-hmac-secret", wh_body, hashlib.sha256).hexdigest()
+        wh_resp = client.post(
+            "/api/v1/payments/webhook",
+            content=wh_body,
+            headers={"Content-Type": "application/json", "X-Payment-Signature": valid_sig},
+        )
+    finally:
+        if old_secret is None:
+            os.environ.pop("PAYMENT_WEBHOOK_SECRET", None)
+        else:
+            os.environ["PAYMENT_WEBHOOK_SECRET"] = old_secret
     assert wh_resp.status_code == 200
     wh_data = wh_resp.json()
     assert wh_data["status"] == "success"

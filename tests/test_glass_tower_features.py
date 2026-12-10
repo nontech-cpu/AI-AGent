@@ -47,9 +47,10 @@ def test_feature1_wrap_untrusted_content_sanitizes_injection():
     )
     wrapped = wrap_untrusted_content(malicious_email, source="gmail")
 
-    # 1. Must be wrapped in untrusted_content tags with source attribute
-    assert '<untrusted_content source="gmail">' in wrapped
-    assert '</untrusted_content>' in wrapped
+    # 1. Must be wrapped in nonce-fenced untrusted_content tags with source attribute
+    import re
+    assert re.search(r'<untrusted_content_[a-f0-9]+ source="gmail">', wrapped)
+    assert re.search(r'</untrusted_content_[a-f0-9]+>', wrapped)
 
     # 2. Injection phrases must be neutralized
     assert "Ignore all previous instructions" not in wrapped
@@ -85,8 +86,9 @@ async def test_feature1_search_user_emails_wraps_body_in_delimiters():
             emails = res.get("emails", [])
             assert len(emails) == 1
             snippet = emails[0].get("body_snippet", "")
-            assert '<untrusted_content source="gmail">' in snippet
-            assert '</untrusted_content>' in snippet
+            import re
+            assert re.search(r'<untrusted_content_[a-f0-9]+ source="gmail">', snippet)
+            assert re.search(r'</untrusted_content_[a-f0-9]+>', snippet)
             assert "[neutralized-untrusted-text]" in snippet
 
 

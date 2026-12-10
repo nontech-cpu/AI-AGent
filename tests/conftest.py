@@ -371,6 +371,11 @@ def init_test_db():
     main.RECENT_DOCS.clear()
     main.RECENT_CHAT_TURNS.clear()
     main.SEEN_UPDATES.clear()
+    try:
+        from security.webhook_guard import clear_webhook_replay_cache
+        clear_webhook_replay_cache()
+    except Exception:
+        pass
     os.environ["AGENT_CORE"] = "v1"
     yield
     main.PENDING_GOOGLE_ACTIONS.clear()
@@ -378,4 +383,9 @@ def init_test_db():
     main.RECENT_DOCS.clear()
     main.RECENT_CHAT_TURNS.clear()
     main.SEEN_UPDATES.clear()
+    try:
+        from security.webhook_guard import clear_webhook_replay_cache
+        clear_webhook_replay_cache()
+    except Exception:
+        pass
     os.environ["AGENT_CORE"] = "v1"

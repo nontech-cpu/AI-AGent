@@ -8,53 +8,21 @@ import threading
 from typing import List, Tuple, Optional
 from fastapi import Request, HTTPException
 from core.cache import BoundedTTLCache
+from security.rate_limiter import PersistentRateLimiter, get_trusted_client_ip
 
 
-class WebhookRateLimiter:
+class WebhookRateLimiter(PersistentRateLimiter):
     """
-    In-memory thread-safe sliding window rate limiter.
-    Ensures that incoming webhook requests per client IP or chat ID stay within defined thresholds.
+    Thread-safe rate limiter backed by PostgreSQL/SQLite persistence + L1 memory cache.
+    Maintains full API compatibility with legacy callers while surviving restarts.
     """
 
-    def __init__(self, max_requests: int = 60, window_seconds: int = 60):
-        self.max_requests = max_requests
-        self.window_seconds = window_seconds
-        self._history = BoundedTTLCache(
-            f"rate_limiter.{max_requests}.{window_seconds}.{id(self)}",
-            maxsize=100,
-            ttl=max(float(window_seconds) * 2.0, 120.0),
-        )
-        self._lock = threading.Lock()
-
-    def is_allowed(self, key: str) -> Tuple[bool, int]:
-        """
-        Checks whether the given key is allowed to make a request.
-        Returns (is_allowed, retry_after_seconds).
-        """
-        now = time.time()
-        cutoff = now - self.window_seconds
-
-        with self._lock:
-            timestamps = self._history.get(key) or []
-            # Prune timestamps older than window
-            fresh_timestamps = [t for t in timestamps if t > cutoff]
-
-            if len(fresh_timestamps) >= self.max_requests:
-                # Oldest timestamp that will roll off
-                oldest = fresh_timestamps[0]
-                retry_after = max(1, int(oldest + self.window_seconds - now))
-                self._history[key] = fresh_timestamps
-                return False, retry_after
-
-            fresh_timestamps.append(now)
-            self._history[key] = fresh_timestamps
-            return True, 0
+    def __init__(self, max_requests: int = 60, window_seconds: int = 60, namespace: str = "webhook"):
+        super().__init__(max_requests=max_requests, window_seconds=window_seconds, namespace=namespace)
 
     def check_request(self, request: Request, key_override: Optional[str] = None):
-        """
-        Enforces rate limiting on a FastAPI Request. Raises HTTPException(429) if exceeded.
-        """
-        client_ip = key_override or (request.client.host if request.client else "unknown_client")
+        """Enforces rate limiting using right-to-left trusted proxy IP extraction."""
+        client_ip = key_override or get_trusted_client_ip(request)
         allowed, retry_after = self.is_allowed(client_ip)
         if not allowed:
             raise HTTPException(
@@ -63,14 +31,9 @@ class WebhookRateLimiter:
                 headers={"Retry-After": str(retry_after)}
             )
 
-    def reset(self):
-        """Clears all tracking history (primarily for tests)."""
-        with self._lock:
-            self._history.clear()
-
 
 # Default singleton instance: 60 requests per 60s
-webhook_limiter = WebhookRateLimiter(max_requests=60, window_seconds=60)
+webhook_limiter = WebhookRateLimiter(max_requests=60, window_seconds=60, namespace="webhook_global")
 
 
 def validate_webhook_freshness(update_dict: dict, max_age_seconds: int = 300) -> bool:

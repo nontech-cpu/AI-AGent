@@ -89,7 +89,7 @@ def test_debug_routes_locked_and_docs_disabled():
     root_res = client.get("/")
     assert root_res.headers.get("permissions-policy")
     assert root_res.headers.get("x-content-type-options") == "nosniff"
-    assert root_res.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert root_res.headers.get("x-frame-options") == "DENY"
 
     # Explicitly configured production origin is allowed
     cors_res = client.options(

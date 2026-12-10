@@ -31,16 +31,27 @@ async def get_browser() -> Browser:
 
 async def browse_and_extract_content(url: str, wait_for_selector: Optional[str] = None, timeout_ms: int = 25000) -> Dict[str, Any]:
     """
-    Navigates to any target URL, waits for dynamic content/JavaScript to hydrate,
+    Navigates to a validated public target URL, waits for dynamic content/JavaScript to hydrate,
     and extracts clean text, meta-tags, and interactive elements.
     """
+    from security.input_guard import validate_safe_public_url
+
+    try:
+        safe_url = validate_safe_public_url(url)
+    except ValueError as ssrf_err:
+        return {
+            "status": "error",
+            "url": url,
+            "message": f"Blocked unsafe target URL: {ssrf_err}",
+        }
+
     browser = await get_browser()
     page: Page = await browser.new_page(
         user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         viewport={"width": 1280, "height": 800}
     )
     try:
-        response = await page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+        response = await page.goto(safe_url, wait_until="domcontentloaded", timeout=timeout_ms)
         if wait_for_selector:
             try:
                 await page.wait_for_selector(wait_for_selector, timeout=8000)
@@ -51,15 +62,19 @@ async def browse_and_extract_content(url: str, wait_for_selector: Optional[str] 
 
         title = await page.title()
         
-        # Extract meaningful visible text
+        # Extract meaningful visible text (removing navbars, headers, footers, asides, and cookie banners)
         body_text = await page.evaluate("""() => {
-            const scripts = document.querySelectorAll('script, style, noscript, nav, footer, svg');
-            scripts.forEach(s => s.remove());
+            const junk = document.querySelectorAll(
+                'script, style, noscript, nav, footer, header, aside, svg, [role="banner"], [id*="cookie" i], [class*="cookie" i], [aria-label*="cookie" i]'
+            );
+            junk.forEach(s => s.remove());
             return document.body.innerText || '';
         }""")
-        
-        # Clean text
-        clean_text = re.sub(r'\\s+', ' ', body_text).strip()[:4000]
+
+        from agent.tool_output_compactor import clean_webpage_text
+        from core.resource_profile import get_resource_profile
+        max_len = min(4000, int(get_resource_profile().tool_max_chars))
+        clean_text = clean_webpage_text(body_text, is_html=False)[:max_len]
 
         return {
             "status": "success",
@@ -68,11 +83,11 @@ async def browse_and_extract_content(url: str, wait_for_selector: Optional[str] 
             "status_code": response.status if response else 200,
             "content_snippet": clean_text
         }
-    except Exception as e:
+    except Exception:
         return {
             "status": "error",
-            "url": url,
-            "message": f"Browser navigation error: {str(e)}"
+            "url": safe_url,
+            "message": "Browser navigation failed while opening target page."
         }
     finally:
         await page.close()

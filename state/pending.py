@@ -1104,15 +1104,16 @@ async def execute_pending_action(chat_id: int, pending: dict) -> Tuple[bool, str
                 chat_id,
                 kind,
                 clean_payload,
-                user_context={"_from_pending_executor": True, "bypass_quote_check": True}
+                user_context={"_from_pending_executor": True, "trusted_internal": True, "bypass_quote_check": True}
             )
             if action_id:
                 complete_pending_action(action_id, status="confirmed")
-            if isinstance(res, dict) and res.get("status") in ("success", "ok"):
-                msg = res.get("message") or "✅ Action successfully completed."
+            if isinstance(res, dict) and res.get("status") in ("success", "ok", "dispatched", "scheduled"):
+                msg = res.get("message") or res.get("summary") or "✅ Action successfully completed."
+                _finish_idem_success(msg)
                 return True, msg
-            elif isinstance(res, dict) and res.get("message"):
-                return False, res.get("message")
+            elif isinstance(res, dict) and (res.get("message") or res.get("summary")):
+                return False, res.get("message") or res.get("summary")
             user_lang = (db.get_user_language(chat_id) or "").strip().lower()
             return True, ("✅ Action completed." if user_lang == "english" else "✅ Action complete kar diya gaya hai.")
 

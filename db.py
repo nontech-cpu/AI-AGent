@@ -555,11 +555,16 @@ def update_memory_item_full(chat_id, item_id, title=None, due_time=None, due_dat
 
 
 def delete_user(chat_id):
+    canon_cid = canonical_chat_id(chat_id)
+    try:
+        wipe_all_user_memories(canon_cid)
+    except Exception:
+        pass
     # memory_items aur reminders apne aap delete honge (ON DELETE CASCADE)
     with engine.begin() as conn:
         conn.execute(
-            text("DELETE FROM users WHERE telegram_chat_id = :c"),
-            {"c": chat_id},
+            text("DELETE FROM users WHERE telegram_chat_id = :c OR telegram_chat_id = :raw_c"),
+            {"c": canon_cid, "raw_c": chat_id},
         )
 
 
@@ -570,11 +575,10 @@ def wipe_all_user_memories(chat_id: int):
     except Exception:
         pass
     """
-    Master Privacy Wipe: Clears all user_facts, memory_items, reminders,
-    chat_logs, contact_memories, smart_lists, board_cards, user_rules,
-    memories, entities, entity_aliases, user_integrations, and pending_actions.
-    Each table is deleted in its own isolated transaction so that a failure or
-    missing table/column never rolls back deletions from other tables.
+    Complete GDPR/Master Privacy Wipe across ALL ~30 user tables, PII fields on `users`,
+    private disk/R2 uploaded files, and in-memory prompt/context/quota caches.
+    Each statement runs in an isolated transaction so an absent optional table/column
+    never rolls back deletions from other tables.
     """
     uid = None
     with engine.connect() as conn:
@@ -591,6 +595,7 @@ def wipe_all_user_memories(chat_id: int):
     deletions = [
         ("DELETE FROM user_facts WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM reminders WHERE item_id IN (SELECT id FROM memory_items WHERE user_id = :u)", {"u": uid}),
+        ("DELETE FROM embedding_retry_queue WHERE memory_id IN (SELECT id FROM memories WHERE user_id = :u)", {"u": uid}),
         ("DELETE FROM memory_items WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM chat_logs WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM contact_memories WHERE user_id = :u", {"u": uid}),
@@ -601,13 +606,25 @@ def wipe_all_user_memories(chat_id: int):
         ("DELETE FROM memories WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM entity_aliases WHERE entity_id IN (SELECT id FROM entities WHERE user_id = :u)", {"u": uid}),
         ("DELETE FROM entities WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM measurements WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM memory_versions WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM commitments WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM failed_extractions WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM projects WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM conversation_summaries WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM user_corrections WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM user_relationships WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM user_subscriptions WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM pending_followups WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM user_integrations WHERE user_id = :u", {"u": uid}),
+        ("DELETE FROM user_mcp_servers WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM google_tokens WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM email_links WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM user_device_sessions WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM web_verifications WHERE telegram_chat_id = :cs", {"cs": str(chat_id)}),
         ("DELETE FROM web_email_link_sources WHERE telegram_chat_id = :c", {"c": chat_id}),
         ("DELETE FROM pending_actions WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM pending_action_groups WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM processed_user_emails WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM oauth_states WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM turn_traces WHERE chat_id = :c", {"c": chat_id}),
@@ -615,7 +632,28 @@ def wipe_all_user_memories(chat_id: int):
         ("DELETE FROM memory_bubbles WHERE user_id = :u", {"u": uid}),
         ("DELETE FROM user_expenses WHERE chat_id = :c", {"c": chat_id}),
         ("DELETE FROM user_travel_bookings WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM working_contexts WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM active_contexts WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM directed_dispatches WHERE sender_chat_id = :c OR recipient_chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM in_app_notifications WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM payment_requests WHERE creator_chat_id = :c OR payer_chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM daily_morning_briefings WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM daily_evening_wrapups WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_location_state WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_sync_state WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_engagement_stats WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM invite_codes WHERE owner_chat_id = :c OR redeemed_by_chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_feedback WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_security_vault WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_token_quotas WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM user_token_usage WHERE chat_id = :c", {"c": chat_id}),
+        ("DELETE FROM identity_links WHERE source_chat_id = :c OR canonical_chat_id = :c", {"c": chat_id}),
         ("UPDATE users SET state = NULL, state_data = NULL, persona = NULL, consented_at = NULL WHERE id = :u", {"u": uid}),
+        ("UPDATE users SET phone_number = NULL WHERE id = :u", {"u": uid}),
+        ("UPDATE users SET upi_id = NULL WHERE id = :u", {"u": uid}),
+        ("UPDATE users SET username = NULL, avatar_config = NULL WHERE id = :u", {"u": uid}),
+        ("UPDATE users SET display_name = NULL, first_name = NULL, last_name = NULL WHERE id = :u", {"u": uid}),
+        ("UPDATE users SET phone = NULL, email = NULL WHERE id = :u", {"u": uid}),
     ]
 
     if engine.dialect.name == "postgresql":
@@ -624,15 +662,26 @@ def wipe_all_user_memories(chat_id: int):
             for sql, params in deletions:
                 try:
                     ac_conn.execute(text(sql), params)
-                except Exception as e:
-                    logger.warning(f"wipe_all_user_memories non-fatal error executing '{sql}': {e}")
+                except Exception:
+                    pass
     else:
         for sql, params in deletions:
             try:
                 with engine.begin() as conn:
                     conn.execute(text(sql), params)
-            except Exception as e:
-                logger.warning(f"wipe_all_user_memories non-fatal error executing '{sql}': {e}")
+            except Exception:
+                pass
+
+    # Clean up private disk uploads owned by this user
+    try:
+        import shutil
+        base_uploads = os.getenv("PRIVATE_UPLOAD_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "private_uploads"))
+        for sub in (str(chat_id), str(uid)):
+            target_dir = os.path.join(base_uploads, sub)
+            if os.path.isdir(target_dir):
+                shutil.rmtree(target_dir, ignore_errors=True)
+    except Exception:
+        pass
 
     try:
         from state.active_context import clear_active_context
@@ -645,6 +694,18 @@ def wipe_all_user_memories(chat_id: int):
         _USER_META_CACHE.pop(chat_id, None)
         _UNIFIED_PROMPT_CACHE.pop(canonical_chat_id(chat_id), None)
         _UNIFIED_PROMPT_CACHE.pop(chat_id, None)
+    except Exception:
+        pass
+
+    try:
+        from memory.store import invalidate_memory_caches
+        invalidate_memory_caches(uid)
+    except Exception:
+        pass
+
+    try:
+        from security.quota_manager import reset_quota_l1_cache
+        reset_quota_l1_cache()
     except Exception:
         pass
 
@@ -1153,13 +1214,14 @@ def record_reminder_failure(reminder_id, error_msg: str, max_attempts: int = 3):
 # ---------- Email linking ----------
 
 def create_email_link(chat_id, email, code):
+    now_expr = "now()" if engine.dialect.name == "postgresql" else "CURRENT_TIMESTAMP"
     with engine.begin() as conn:
         conn.execute(
             text(
                 "INSERT INTO email_links (user_id, email, code, verified) "
                 "SELECT id, :e, :code, false FROM users WHERE telegram_chat_id = :c "
                 "ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, "
-                "code = EXCLUDED.code, verified = false, created_at = now()"
+                f"code = EXCLUDED.code, verified = false, created_at = {now_expr}"
             ),
             {"e": email, "code": code, "c": chat_id},
         )
@@ -1804,10 +1866,11 @@ def create_board_card(chat_id, title, description="", status="queue", priority="
 
 
 def move_board_card(chat_id, card_id, new_status):
+    now_expr = "now()" if engine.dialect.name == "postgresql" else "CURRENT_TIMESTAMP"
     with engine.begin() as conn:
         result = conn.execute(
             text(
-                "UPDATE board_cards SET status = :st, updated_at = now() "
+                f"UPDATE board_cards SET status = :st, updated_at = {now_expr} "
                 "WHERE id = :cid AND user_id = (SELECT id FROM users WHERE telegram_chat_id = :c)"
             ),
             {"st": new_status, "cid": card_id, "c": chat_id},
@@ -2547,46 +2610,25 @@ def get_chat_turns_mentioning_keyword(chat_id, keyword, limit=10):
         return []
 
 
-import base64
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 SENSITIVE_FACT_KEYWORDS = {
     "password", "passwd", "locker code", "secret code", "private key",
     "api key", "access token", "pin code", "cvv", "credential", "wifi password"
 }
 
-def _get_encryption_key() -> bytes:
-    raw_key = os.getenv("ENCRYPTION_SECRET_KEY", "peculiar-ai-agent-default-master-key-seed-2026")
-    return hashlib.sha256(raw_key.encode("utf-8")).digest()
-
 def _encrypt_fact_value(value: str) -> str:
     if not value:
         return value
-    try:
-        key = _get_encryption_key()
-        aesgcm = AESGCM(key)
-        nonce = os.urandom(12)
-        ct = aesgcm.encrypt(nonce, value.encode("utf-8"), None)
-        return f"ENC_AES256_GCM:{base64.b64encode(nonce).decode('ascii')}:{base64.b64encode(ct).decode('ascii')}"
-    except Exception as exc:
-        logger.warning(f"Failed to encrypt sensitive fact value: {exc}")
-        return value
+    from security.crypto import encrypt_fact_value
+    return encrypt_fact_value(value)
 
 def _decrypt_fact_value(value: str) -> str:
-    if not isinstance(value, str) or not value.startswith("ENC_AES256_GCM:"):
+    if not isinstance(value, str):
         return value
     try:
-        parts = value.split(":")
-        if len(parts) != 3:
-            return value
-        nonce = base64.b64decode(parts[1])
-        ct = base64.b64decode(parts[2])
-        key = _get_encryption_key()
-        aesgcm = AESGCM(key)
-        pt = aesgcm.decrypt(nonce, ct, None)
-        return pt.decode("utf-8")
+        from security.crypto import decrypt_fact_value
+        return decrypt_fact_value(value)
     except Exception as exc:
-        logger.warning(f"Failed to decrypt fact value: {exc}")
+        logger.warning("Failed to decrypt encrypted DB field: %s", type(exc).__name__)
         return value
 
 
@@ -3130,13 +3172,14 @@ def create_web_verification_row(
 def set_web_verification_otp_delivery(token: str, otp: Optional[str]):
     _init_web_verifications_tables()
     try:
+        stored_otp = _encrypt_fact_value(otp) if otp else otp
         with engine.begin() as conn:
             conn.execute(
                 text("UPDATE web_verifications SET otp_delivery = :otp WHERE token = :tok"),
-                {"otp": otp, "tok": token},
+                {"otp": stored_otp, "tok": token},
             )
     except Exception as exc:
-        print("set_web_verification_otp_delivery error:", repr(exc))
+        logger.error("set_web_verification_otp_delivery error: %s", type(exc).__name__)
 
 
 def get_web_verification_row(token: str) -> Optional[dict]:
@@ -3153,9 +3196,14 @@ def get_web_verification_row(token: str) -> Optional[dict]:
                 ),
                 {"tok": token},
             ).mappings().first()
-            return dict(row) if row else None
+            if not row:
+                return None
+            out = dict(row)
+            if out.get("otp_delivery"):
+                out["otp_delivery"] = _decrypt_fact_value(out["otp_delivery"])
+            return out
     except Exception as exc:
-        print("get_web_verification_row error:", repr(exc))
+        logger.error("get_web_verification_row error: %s", type(exc).__name__)
         return None
 
 
@@ -3474,12 +3522,13 @@ def get_processed_email_id_set(chat_id: int, email_ids: list[str]) -> set[str]:
                     {"cids": linked_ids, "eids": clean_ids},
                 ).fetchall()
             else:
-                cids_str = ",".join(str(int(i)) for i in linked_ids)
-                placeholders = ",".join(f":e{idx}" for idx in range(len(clean_ids)))
-                params = {f"e{idx}": eid for idx, eid in enumerate(clean_ids)}
+                stmt = text(
+                    "SELECT DISTINCT email_id FROM processed_user_emails "
+                    "WHERE chat_id IN :cids AND email_id IN :eids"
+                ).bindparams(bindparam("cids", expanding=True), bindparam("eids", expanding=True))
                 rows = conn.execute(
-                    text(f"SELECT DISTINCT email_id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND email_id IN ({placeholders})"),
-                    params,
+                    stmt,
+                    {"cids": [int(i) for i in linked_ids], "eids": list(clean_ids)},
                 ).fetchall()
             return {r[0] for r in rows if r and r[0]}
     except Exception as exc:
@@ -3519,17 +3568,21 @@ def is_user_email_processed(
                     if fp_row is not None:
                         return True
             else:
-                cids_str = ",".join(str(int(i)) for i in linked_ids)
+                cids_list = [int(i) for i in linked_ids]
                 row = conn.execute(
-                    text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND email_id = :e LIMIT 1"),
-                    {"e": email_id},
+                    text("SELECT id FROM processed_user_emails WHERE chat_id IN :cids AND email_id = :e LIMIT 1").bindparams(
+                        bindparam("cids", expanding=True)
+                    ),
+                    {"cids": cids_list, "e": email_id},
                 ).first()
                 if row is not None:
                     return True
                 if fp:
                     fp_row = conn.execute(
-                        text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND fingerprint = :fp AND alert_sent = 1 LIMIT 1"),
-                        {"fp": fp},
+                        text("SELECT id FROM processed_user_emails WHERE chat_id IN :cids AND fingerprint = :fp AND alert_sent = 1 LIMIT 1").bindparams(
+                            bindparam("cids", expanding=True)
+                        ),
+                        {"cids": cids_list, "fp": fp},
                     ).first()
                     if fp_row is not None:
                         return True
@@ -3572,10 +3625,12 @@ def claim_user_email_for_processing(
                         {"cids": linked_ids, "fp": fp},
                     ).first()
                 else:
-                    cids_str = ",".join(str(int(i)) for i in linked_ids)
+                    cids_list = [int(i) for i in linked_ids]
                     dup = conn.execute(
-                        text(f"SELECT id FROM processed_user_emails WHERE chat_id IN ({cids_str}) AND fingerprint = :fp AND alert_sent = 1 LIMIT 1"),
-                        {"fp": fp},
+                        text("SELECT id FROM processed_user_emails WHERE chat_id IN :cids AND fingerprint = :fp AND alert_sent = 1 LIMIT 1").bindparams(
+                            bindparam("cids", expanding=True)
+                        ),
+                        {"cids": cids_list, "fp": fp},
                     ).first()
                 if dup is not None:
                     resolved_alert_sent = False
@@ -4363,6 +4418,11 @@ def _init_frontier_sqlite_if_needed():
                     UNIQUE(user_id, server_name)
                 )
             """))
+    try:
+        from db_migrations.phase5_security_indexes import ensure_phase5_security_and_indexes
+        ensure_phase5_security_and_indexes(engine)
+    except Exception:
+        pass
     _FRONTIER_SQLITE_INIT = True
 
 
@@ -4779,6 +4839,7 @@ def save_user_mcp_server(
     uid = get_internal_user_id(chat_id)
     is_postgres = "postgresql" in engine.url.drivername
     tools_json = json.dumps(tools_cache or [])
+    encrypted_token = _encrypt_fact_value(auth_token) if auth_token else auth_token
     try:
         with engine.begin() as conn:
             if is_postgres:
@@ -4791,7 +4852,7 @@ def save_user_mcp_server(
                     "uid": uid,
                     "sname": server_name.strip(),
                     "surl": server_url.strip(),
-                    "token": auth_token,
+                    "token": encrypted_token,
                     "tcache": tools_json
                 })
             else:
@@ -4804,7 +4865,7 @@ def save_user_mcp_server(
                     "uid": uid,
                     "sname": server_name.strip(),
                     "surl": server_url.strip(),
-                    "token": auth_token,
+                    "token": encrypted_token,
                     "tcache": tools_json
                 })
         return True

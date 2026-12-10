@@ -616,9 +616,10 @@ async def morning_briefing_job():
 
 async def morning_briefing_loop():
     """Background monitoring loop running inside FastAPI lifespan."""
+    from schedule.shutdown import is_shutting_down
     # Delay past initial _warmup catch-up pass so startup never fires duplicate concurrent jobs
     await asyncio.sleep(65)
-    while True:
+    while not is_shutting_down():
         try:
             await morning_briefing_job()
         except Exception as exc:

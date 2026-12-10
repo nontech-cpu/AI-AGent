@@ -8,7 +8,18 @@ Reddit-Style Dynamic Vector SVG Avatar Generator:
 """
 
 import hashlib
+import html
+import re
 from typing import Dict, Any, Optional
+
+_SAFE_HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3,8}$")
+
+
+def _safe_color(candidate: Any, fallback: str) -> str:
+    val = str(candidate or "").strip()
+    if _SAFE_HEX_COLOR_RE.fullmatch(val):
+        return val
+    return fallback
 
 PALETTES = [
     {"bg": "#EEF2FF", "primary": "#6366F1", "screen": "#1E1B4B", "glow": "#38BDF8"},  # Indigo / Sky
@@ -35,13 +46,15 @@ def generate_avatar_svg(username: str, config: Optional[Dict[str, Any]] = None) 
     val = _hash_seed(username)
     palette = PALETTES[val % len(PALETTES)]
 
-    bg_color = cfg.get("bg_color") or palette["bg"]
-    primary_color = cfg.get("primary_color") or palette["primary"]
-    screen_color = cfg.get("screen_color") or palette["screen"]
-    glow_color = cfg.get("glow_color") or palette["glow"]
+    bg_color = html.escape(_safe_color(cfg.get("bg_color"), palette["bg"]), quote=True)
+    primary_color = html.escape(_safe_color(cfg.get("primary_color"), palette["primary"]), quote=True)
+    screen_color = html.escape(_safe_color(cfg.get("screen_color"), palette["screen"]), quote=True)
+    glow_color = html.escape(_safe_color(cfg.get("glow_color"), palette["glow"]), quote=True)
 
-    eye_variant = cfg.get("eye_style") or (["round", "glow", "wink"][val % 3])
-    antenna_variant = cfg.get("antenna_style") or (["round", "star", "ring"][val % 3])
+    raw_eye = str(cfg.get("eye_style") or "").strip().lower()
+    eye_variant = raw_eye if raw_eye in ("round", "glow", "wink") else ["round", "glow", "wink"][val % 3]
+    raw_ant = str(cfg.get("antenna_style") or "").strip().lower()
+    antenna_variant = raw_ant if raw_ant in ("round", "star", "ring") else ["round", "star", "ring"][val % 3]
 
     # Antenna element
     if antenna_variant == "star":

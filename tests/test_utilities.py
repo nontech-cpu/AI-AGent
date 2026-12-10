@@ -157,7 +157,9 @@ async def test_read_webpage_parser_mock():
         status_code = 200
         text = mock_html
 
-    with patch("httpx.AsyncClient.get", return_value=MockResponse()):
+    import socket
+    fake_dns = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+    with patch("socket.getaddrinfo", return_value=fake_dns), patch("httpx.AsyncClient.get", return_value=MockResponse()):
         res = await read_webpage("https://peculiar-ai.com/article", max_chars=300)
         assert res["status"] == "success"
         assert res["title"] == "Test Article & Insights"

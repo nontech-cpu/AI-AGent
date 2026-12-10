@@ -111,15 +111,28 @@ def test_mcp_client_and_registry():
     assert "list_mcp_servers" in tool_names
     assert "call_mcp_tool" in tool_names
 
-    # Test REST MCP registration endpoint
-    res = client.post(
+    # SSRF internal/loopback MCP URL must be rejected
+    ssrf_res = client.post(
         "/api/connectors/mcp",
         headers={"X-Chat-Id": str(TEST_CHAT_ID)},
         json={
-            "server_name": "test_mcp_server",
+            "server_name": "ssrf_mcp_server",
             "server_url": "http://127.0.0.1:9999/mcp"
         }
     )
+    assert ssrf_res.status_code == 400
+
+    # Test REST MCP registration endpoint with valid public IP (mocked fast response)
+    from unittest.mock import AsyncMock, patch
+    with patch("services.mcp_client.MCPClient.list_tools", new_callable=AsyncMock, return_value=[{"name": "demo_tool"}]):
+        res = client.post(
+            "/api/connectors/mcp",
+            headers={"X-Chat-Id": str(TEST_CHAT_ID)},
+            json={
+                "server_name": "test_mcp_server",
+                "server_url": "https://93.184.216.34/mcp"
+            }
+        )
     assert res.status_code == 200
     data = res.json()
     assert data["status"] == "success"

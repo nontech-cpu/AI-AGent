@@ -53,14 +53,30 @@ def test_app_routes_and_session_issues_8_digit_code():
 
 
 def test_settings_security_vault_challenge_and_unlock():
+    from unittest.mock import AsyncMock, patch
+
     s_data = client.post("/api/v1/auth/session", json={"chat_id": TEST_CID}).json()
     expected_code = s_data["security_code"]
 
-    # 1. Start challenge
-    ch_resp = client.post(f"/api/v1/security/challenge?chat_id={TEST_CID}")
+    # 1a. Fail closed when out-of-band delivery is unavailable (never leak verification_pass over HTTP)
+    ch_fail = client.post(f"/api/v1/security/challenge?chat_id={TEST_CID}")
+    assert ch_fail.status_code == 503
+    assert "verification_pass" not in ch_fail.json()
+
+    # 1b. Out-of-band email delivery succeeds without exposing verification_pass in JSON response
+    captured_pass = {}
+
+    async def _fake_email(to_email: str, subject: str, body: str) -> bool:
+        captured_pass["code"] = subject.rsplit(":", 1)[-1].strip()
+        return True
+
+    with patch("db.get_linked_email", return_value=("user@example.com", True)):
+        with patch("main.send_system_email", side_effect=_fake_email):
+            ch_resp = client.post(f"/api/v1/security/challenge?chat_id={TEST_CID}")
     assert ch_resp.status_code == 200
     ch_data = ch_resp.json()
-    one_time_pass = ch_data.get("verification_pass")
+    assert "verification_pass" not in ch_data
+    one_time_pass = captured_pass["code"]
     assert one_time_pass
 
     # 2. Wrong pass rejected

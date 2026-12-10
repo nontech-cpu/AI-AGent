@@ -2212,16 +2212,33 @@ async def execute_tool(chat_id: int, tool_name: str, arguments: dict, user_conte
         IDEMPOTENT_WRITE_TOOLS,
         EXTERNAL_WRITE_TOOLS,
     )
-    from agent.tool_metadata import get_tool_metadata
+    from agent.tool_metadata import get_tool_metadata, suggest_registered_tools
+    from security.prompt_guard import strip_reserved_tool_args
+
+    trusted_internal = bool(
+        isinstance(user_context, dict)
+        and (user_context.get("trusted_internal") or user_context.get("_from_pending_executor"))
+    )
+    arguments = strip_reserved_tool_args(arguments, trusted_internal=trusted_internal)
 
     resolved_name = _TOOL_NAME_ALIASES.get(tool_name, tool_name)
     if get_tool_metadata(resolved_name).get("unlisted"):
+        suggestions = suggest_registered_tools(tool_name, limit=3)
+        sug_names = [s["name"] for s in suggestions]
+        hint = (
+            f"Use one of these registered tools instead: {', '.join(sug_names)}."
+            if sug_names
+            else "Call only a registered tool present in your active tool schemas."
+        )
         return {
             "status": "error",
             "error": "unlisted_tool_blocked",
             "action": tool_name,
             "tool_name": tool_name,
             "message": f"Tool '{tool_name}' is not registered in TOOL_METADATA and cannot execute.",
+            "suggested_tools": suggestions,
+            "hint": hint,
+            "retry_with_suggested_tool": bool(suggestions),
         }
 
     is_idem_tool = resolved_name in IDEMPOTENT_WRITE_TOOLS or resolved_name in EXTERNAL_WRITE_TOOLS
@@ -2234,7 +2251,7 @@ async def execute_tool(chat_id: int, tool_name: str, arguments: dict, user_conte
         claimed = (slot_state == "acquired")
 
     try:
-        res = await _execute_tool_inner(chat_id, tool_name, arguments, user_context)
+        res = await _execute_tool_inner(chat_id, resolved_name, arguments, user_context)
     except Exception as exc:
         if claimed:
             err_low = str(exc).lower()
@@ -2330,6 +2347,15 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
     origin_chat_id = (user_context or {}).get("delivery_chat_id") or (user_context or {}).get("originating_chat_id") or chat_id
     channel = (user_context or {}).get("channel") or "telegram"
     _tool_lang = (user_context or {}).get("user_lang") or resolve_user_lang(chat_id, default="english")
+    _trusted_internal = bool(
+        isinstance(user_context, dict)
+        and (user_context.get("trusted_internal") or user_context.get("_from_pending_executor"))
+    )
+    _require_human_confirm = bool(
+        isinstance(user_context, dict)
+        and (user_context.get("from_llm") or user_context.get("enforce_confirmation_gates"))
+        and not _trusted_internal
+    )
     try:
         # Step 6: Server-side validation of request_quote on write tools
         if tool_name in WRITE_TOOLS_WITH_QUOTE:
@@ -2381,7 +2407,74 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                     "next_options": ["get_contact", "ask_user"]
                 }
 
-        # 1. Unified Connector Architecture Dispatch
+        # 1. Explicit High-Stakes Human Confirmation Gates for LLM Calls (Pillar 13)
+        if _require_human_confirm:
+            if tool_name == "delete_notion_page":
+                page_target = arguments.get("page_id_or_title") or arguments.get("title") or arguments.get("page") or ""
+                if not str(page_target).strip():
+                    return {"status": "needs_info", "action": "delete_notion_page", "missing": ["page_id_or_title"], "message": "Which Notion page should I delete?"}
+                return {
+                    "status": "needs_confirmation",
+                    "action": "delete_notion_page",
+                    "page_id_or_title": str(page_target).strip(),
+                }
+            if tool_name == "delete_note_or_fact":
+                q_str = (arguments.get("query") or "").strip()
+                if not q_str:
+                    return {"status": "needs_info", "action": "delete_note_or_fact", "missing": ["query"], "message": "Which note or fact should I delete?"}
+                return {
+                    "status": "needs_confirmation",
+                    "action": "delete_note_or_fact",
+                    "query": q_str,
+                }
+            if tool_name == "clear_chat_history":
+                return {
+                    "status": "needs_confirmation",
+                    "action": "clear_chat_history",
+                }
+            if tool_name == "generate_payment_qr":
+                g_args = GeneratePaymentQrArgs(**arguments)
+                return {
+                    "status": "needs_confirmation",
+                    "action": "generate_payment_qr",
+                    "amount": g_args.amount,
+                    "note": g_args.note or "Payment",
+                    "payer_handle": g_args.payer_handle,
+                    "upi_id": g_args.upi_id,
+                    "due_date": g_args.due_date,
+                    "due_time": g_args.due_time,
+                }
+            if tool_name == "send_targeted_mention_message":
+                m_args = SendTargetedMentionMessageArgs(**arguments)
+                return {
+                    "status": "needs_confirmation",
+                    "action": "send_targeted_mention_message",
+                    "message": m_args.message,
+                    "attachments": m_args.attachments,
+                }
+            if tool_name == "update_github_file":
+                gh_args = UpdateGitHubFileArgs(**arguments)
+                if not gh_args.repo or not gh_args.content:
+                    missing_fields = [k for k, v in (("repo", gh_args.repo), ("content", gh_args.content)) if not v]
+                    return {
+                        "status": "needs_info",
+                        "action": "update_github_file",
+                        "tool_name": "update_github_file",
+                        "missing": missing_fields,
+                        "message": f"Please clarify the {', '.join(missing_fields)} before updating GitHub.",
+                        "next_options": ["ask_user", "list_github_repos"],
+                    }
+                return {
+                    "status": "needs_confirmation",
+                    "action": "update_github_file",
+                    "repo": gh_args.repo,
+                    "path": gh_args.path or "README.md",
+                    "content": gh_args.content,
+                    "commit_message": gh_args.commit_message or gh_args.message or "Update file via SapticAI",
+                    "username": gh_args.username,
+                }
+
+        # 2. Unified Connector Architecture Dispatch
         from connectors.registry import get_connector_by_tool
         from connectors.errors import format_connector_error
         conn = get_connector_by_tool(tool_name)
@@ -4278,16 +4371,19 @@ async def _execute_tool_inner(chat_id: int, tool_name: str, arguments: dict, use
                 from main import get_valid_google_connection_by_chat_id
                 is_conn, _ = await get_valid_google_connection_by_chat_id(chat_id)
                 if is_conn:
-                    if args.is_video_meeting:
+                    if args.is_video_meeting or (_require_human_confirm and bool(args.attendees)):
                         from main import detect_meeting_conflicts
                         time_conflicts, day_commitments = await detect_meeting_conflicts(chat_id, args.start_iso, dur_mins)
                         return {
                             "status": "needs_confirmation",
-                            "action": "create_meeting",
+                            "action": "create_meeting" if args.is_video_meeting else "schedule_event",
                             "title": clean_title,
                             "start_iso": args.start_iso,
                             "duration_minutes": dur_mins,
+                            "due_date": d_val.isoformat() if d_val else None,
+                            "due_time": t_val.strftime("%H:%M") if t_val else None,
                             "attendees": args.attendees or [],
+                            "is_video_meeting": bool(args.is_video_meeting),
                             "conflicts": time_conflicts,
                             "commitments": day_commitments
                         }
@@ -6645,31 +6741,42 @@ def _cosine_similarity(a: List[float], b: List[float]) -> float:
             return 0.0
         return dot / (norm_a * norm_b)
 
+_OMITTED_OPTIONAL_LLM_PARAMS = frozenset({"evidence"})
+
+
+def _shorten_schema_phrase(raw: str, max_len: int) -> str:
+    txt = re.sub(r"\s*\((?:e\.g\.|for example)[^)]{6,}\)", "", str(raw or ""), flags=re.I)
+    txt = re.sub(r"^(?:Optional|Specify whether to|Configure or update)\s+", "", txt, flags=re.I)
+    txt = re.sub(r"\s+", " ", txt).strip().rstrip(".")
+    if len(txt) > max_len:
+        # Cut cleanly on clause boundary if one fits reasonably, else char cap
+        first_sent = txt.split(". ", 1)[0].strip()
+        if 12 <= len(first_sent) <= max_len:
+            txt = first_sent
+        else:
+            txt = txt[: max(8, max_len - 3)].rstrip() + "..."
+    return txt
+
+
 def _compact_tool_schemas(tools: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Return shallow schema copies with crisp descriptions while leaving TOOL_DEFINITIONS & arg schemas intact."""
+    """Return slimmed LLM-facing schemas with crisp descriptions and zero shadow/internal param bloat."""
     compacted: List[Dict[str, Any]] = []
     for t in tools:
         if not isinstance(t, dict) or not isinstance(t.get("function"), dict):
             compacted.append(t)
             continue
         fn = dict(t["function"])
-        desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(fn.get("description") or "")).strip()
-        desc = re.sub(r"\s+", " ", desc)
-        if len(desc) > 145:
-            desc = desc[:142].rstrip() + "..."
-        fn["description"] = desc
+        fn["description"] = _shorten_schema_phrase(fn.get("description") or "", 80)
         params = fn.get("parameters")
         if isinstance(params, dict) and isinstance(params.get("properties"), dict):
+            req_set = set(params.get("required") or [])
             new_props = {}
             for pk, pv in params["properties"].items():
+                if pk in _OMITTED_OPTIONAL_LLM_PARAMS and pk not in req_set:
+                    continue
                 if isinstance(pv, dict):
                     pv_copy = dict(pv)
-                    p_desc = re.sub(r"\s*\(e\.g\.[^)]{10,}\)", "", str(pv_copy.get("description") or "")).strip()
-                    p_desc = re.sub(r"^(?:Optional\s+)", "", p_desc, flags=re.I)
-                    p_desc = re.sub(r"\s+", " ", p_desc)
-                    if len(p_desc) > 95:
-                        p_desc = p_desc[:92].rstrip() + "..."
-                    pv_copy["description"] = p_desc
+                    pv_copy["description"] = _shorten_schema_phrase(pv_copy.get("description") or "", 48)
                     new_props[pk] = pv_copy
                 else:
                     new_props[pk] = pv
@@ -6833,12 +6940,16 @@ def narrow_tools_for_turn(
 
     # 1. Pure single-domain non-core tasks (e.g. weather, connect/OAuth, invite, UPI, movies, web search)
     has_compound = bool(mt_prof["has_conjunction"]) and len(mt_prof["buckets"]) >= 2
+    has_write_followup = bool(
+        words & {"save", "store", "record", "keep", "remember", "add", "create", "send", "schedule", "remind", "update", "log"}
+    )
     if (
         extras
         and (extras & _NARROWABLE_DOMAIN_TOOLS)
         and not (extras - _NARROWABLE_DOMAIN_TOOLS)
         and not (words & _CORE_PROTECT_WORDS)
         and not has_compound
+        and not has_write_followup
     ):
         refined_extras = set(extras)
         # Sub-narrow utilities_finance_weather to only the relevant utility(ies) requested
@@ -6860,9 +6971,9 @@ def narrow_tools_for_turn(
                 refined_extras = (refined_extras - {"get_weather", "convert_currency", "get_market_price", "calculate"}) | sub
         if refined_extras & {"web_search", "read_webpage", "fetch_url"}:
             keep_essentials.add("search_web")
-        # Web search doesn't need schedule/python/contacts unless triggered above
-        if words & {"with", "contact", "person", "friend", "bhai"}:
-            keep_essentials.add("get_contact")
+        # Preserve contact lookup & save when user asks for person/contact details
+        if words & {"with", "contact", "contacts", "person", "friend", "bhai", "number", "phone"}:
+            keep_essentials |= {"get_contact", "save_contact"}
         allowed = refined_extras | keep_essentials
         narrowed = [t for t in tools if t.get("function", {}).get("name") in allowed]
         if narrowed:
@@ -7139,7 +7250,16 @@ _PASS0_DOMAIN_TOOLS: Dict[str, tuple[str, ...]] = {
     "privacy": ("request_master_privacy_wipe", "clear_chat_history"),
 }
 
-PASS0_FALLBACK_TOOL_NAMES = ("create_reminder", "list_reminders", "search_web", "search_memory")
+PASS0_FALLBACK_TOOL_NAMES = (
+    "create_reminder",
+    "list_reminders",
+    "search_web",
+    "find_nearby_places",
+    "get_contact",
+    "save_contact",
+    "search_memory",
+    "save_note_or_fact",
+)
 
 
 def select_tools_for_pass0(

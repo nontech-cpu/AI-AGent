@@ -317,7 +317,8 @@
     "user_text": "Notion me task daal do",
     "passed": true,
     "missing_fields": [
-      "title"
+      "title",
+      "content"
     ],
     "can_be_found_in": [
       "user_message"
@@ -335,7 +336,8 @@
     "user_text": "Notion pe nayi entry banao",
     "passed": true,
     "missing_fields": [
-      "title"
+      "title",
+      "content"
     ],
     "can_be_found_in": [
       "user_message"
@@ -371,7 +373,8 @@
     "user_text": "Notion list update kar de",
     "passed": true,
     "missing_fields": [
-      "title"
+      "title",
+      "content"
     ],
     "can_be_found_in": [
       "user_message"

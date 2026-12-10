@@ -840,6 +840,9 @@ async def _search_serper_places(query: str, max_results: int = 5) -> Optional[Di
                     phone = p.get("phoneNumber")
                     web = p.get("website")
                     cid = p.get("cid")
+                    oh = p.get("openingHours")
+                    open_now = oh.get("openNow") if isinstance(oh, dict) else p.get("openNow")
+                    price = p.get("priceLevel") or p.get("price")
 
                     rating_str = f" ★{rating}" if rating else ""
                     if rating_cnt:
@@ -857,14 +860,22 @@ async def _search_serper_places(query: str, max_results: int = 5) -> Optional[Di
 
                     map_url = web or (f"https://maps.google.com/?cid={cid}" if cid else f"https://www.google.com/maps/search/?api=1&query={quote_plus(title + ' ' + (addr or ''))}")
 
-                    results.append({
+                    entry = {
+                        "name": title,
                         "title": f"📍 {title}{rating_str}",
                         "snippet": snippet_str,
                         "url": map_url,
                         "address": addr,
                         "rating": rating,
-                        "category": cat
-                    })
+                        "reviews": rating_cnt,
+                        "phone": phone,
+                        "category": cat,
+                    }
+                    if open_now is not None:
+                        entry["open_now"] = open_now
+                    if price:
+                        entry["price"] = price
+                    results.append(entry)
 
                 if results:
                     return {
@@ -1181,65 +1192,70 @@ async def read_webpage(url: str, max_chars: int = 2400) -> Dict[str, Any]:
         clean_url = "https://" + clean_url
 
     try:
+        from security.input_guard import safe_fetch_url
+
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
             "Accept-Language": "en-US,en;q=0.5",
         }
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            resp = await client.get(clean_url, headers=headers)
-            if resp.status_code != 200:
-                return {
-                    "status": "error",
-                    "success": False,
-                    "url": clean_url,
-                    "message": f"Webpage returned HTTP status {resp.status_code}."
-                }
-
-            html_text = resp.text
-
-            # Extract Title
-            title_match = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
-            title = html.unescape(title_match.group(1)).strip() if title_match else "Webpage"
-
-            # Remove scripts, styles, noscript, svg, nav, footer, header
-            cleaned = re.sub(r"<(script|style|noscript|svg|nav|footer|header)[^>]*>.*?</\1>", " ", html_text, flags=re.IGNORECASE | re.DOTALL)
-            # Remove all remaining HTML tags
-            text_only = re.sub(r"<[^>]+>", " ", cleaned)
-            # Unescape entities (&amp; -> &, &quot; -> ", etc.)
-            text_only = html.unescape(text_only)
-            # Normalize whitespace
-            text_only = re.sub(r"\s+", " ", text_only).strip()
-
-            if not text_only:
-                return {
-                    "status": "error",
-                    "success": False,
-                    "url": clean_url,
-                    "title": title,
-                    "message": f"Could not extract readable text content from '{clean_url}'."
-                }
-
-            truncated = text_only[:max_chars]
-            if len(text_only) > max_chars:
-                truncated += "... [truncated]"
-
+        resp = await safe_fetch_url(clean_url, method="GET", timeout=10.0, headers=headers)
+        if resp.status_code != 200:
             return {
-                "status": "success",
-                "success": True,
+                "status": "error",
+                "success": False,
+                "url": clean_url,
+                "message": f"Webpage returned HTTP status {resp.status_code}."
+            }
+
+        from agent.tool_output_compactor import clean_webpage_text
+        from core.resource_profile import get_resource_profile
+
+        html_text = resp.text
+
+        # Extract Title
+        title_match = re.search(r"<title[^>]*>(.*?)</title>", html_text, re.IGNORECASE | re.DOTALL)
+        title = html.unescape(title_match.group(1)).strip() if title_match else "Webpage"
+
+        text_only = clean_webpage_text(html_text, is_html=True)
+
+        if not text_only:
+            return {
+                "status": "error",
+                "success": False,
                 "url": clean_url,
                 "title": title,
-                "length": len(truncated),
-                "content": truncated,
-                "message": sanitize_untrusted_evidence(f"Webpage Content from '{title}' ({clean_url}):\n\n{truncated}", source_label=f"webpage:{clean_url}")
+                "message": f"Could not extract readable text content from '{clean_url}'."
             }
-    except Exception as exc:
-        print("[utilities.read_webpage] error:", repr(exc))
+
+        eff_max = min(int(max_chars or 2400), int(get_resource_profile().tool_max_chars))
+        truncated = text_only[:eff_max]
+        if len(text_only) > eff_max:
+            truncated += "... [truncated]"
+
+        return {
+            "status": "success",
+            "success": True,
+            "url": clean_url,
+            "title": title,
+            "length": len(truncated),
+            "content": truncated,
+            "message": sanitize_untrusted_evidence(f"Webpage Content from '{title}' ({clean_url}):\n\n{truncated}", source_label=f"webpage:{clean_url}")
+        }
+    except ValueError as ssrf_err:
         return {
             "status": "error",
             "success": False,
             "url": clean_url,
-            "message": f"Could not open or read webpage '{clean_url}': {str(exc)}"
+            "message": f"Blocked unsafe target URL: {ssrf_err}",
+        }
+    except Exception as exc:
+        print("[utilities.read_webpage] error:", type(exc).__name__)
+        return {
+            "status": "error",
+            "success": False,
+            "url": clean_url,
+            "message": f"Could not open or read webpage '{clean_url}'."
         }
 
 
@@ -1351,13 +1367,16 @@ async def find_nearby_places(
         # Specific place / brand inquiry (e.g. 'Smart Point', 'kmall', 'starbucks')
         places_q = f"{clean_cat} in {clean_city}" if not clean_area else f"{clean_cat} in {clean_area} {clean_city}"
 
+    from core.resource_profile import get_resource_profile
+    _max_places = max(1, min(int(get_resource_profile().tool_max_items), 6))
+
     # 1. Primary: Dedicated Google Places API (100% verified Google Maps business pins, zero aggregator SEO scraping)
-    places_res = await _search_serper_places(places_q, max_results=6)
+    places_res = await _search_serper_places(places_q, max_results=_max_places)
     results = list(places_res.get("results", [])) if places_res else []
 
     # 2. Secondary Fallback: If Google Places returned zero results, supplement with filtered web search
     if not results:
-        search_res = await search_web(places_q, max_results=6, prefer_engine="google")
+        search_res = await search_web(places_q, max_results=_max_places, prefer_engine="google")
         existing_titles = {r.get("title", "").lower() for r in results}
         for r in search_res.get("results", []):
             if r.get("title", "").lower() not in existing_titles:
@@ -1366,21 +1385,28 @@ async def find_nearby_places(
     # 3. If still empty and area was specified, try broader city query
     if not results and clean_area:
         broad_q = f"top {clean_cat} in {clean_city}"
-        broad_places = await _search_serper_places(broad_q, max_results=5)
+        broad_places = await _search_serper_places(broad_q, max_results=_max_places)
         if broad_places and broad_places.get("results"):
             results = list(broad_places["results"])
         else:
-            broad_res = await search_web(broad_q, max_results=5, prefer_engine="google")
+            broad_res = await search_web(broad_q, max_results=_max_places, prefer_engine="google")
             results = list(broad_res.get("results", []))
 
+    projected_results = []
     formatted_items = []
-    for r in results[:6]:
-        title = r.get("title", "")
+    for r in results[:_max_places]:
+        title = r.get("name") or r.get("title", "")
         snip = r.get("snippet", "")
         url = r.get("url", "")
-        formatted_items.append(f"• **{title}**: {snip} (Link: {url})")
+        proj = {
+            k: r[k]
+            for k in ("name", "title", "rating", "reviews", "address", "phone", "open_now", "price", "url", "snippet")
+            if r.get(k) not in (None, "")
+        }
+        projected_results.append(proj or r)
+        formatted_items.append(f"• **{title}**: {snip} ({url})")
 
-    summary_text = "\n\n".join(formatted_items) if formatted_items else f"No verified listings found for {clean_cat} in {clean_area or clean_city}. Please do NOT invent fake names."
+    summary_text = "\n".join(formatted_items) if formatted_items else f"No verified listings found for {clean_cat} in {clean_area or clean_city}. Please do NOT invent fake names."
 
     return {
         "status": "success",
@@ -1388,7 +1414,7 @@ async def find_nearby_places(
         "area": clean_area or clean_city,
         "category": clean_cat,
         "search_query": places_q,
-        "results": results[:6],
+        "results": projected_results,
         "message": summary_text
     }
 

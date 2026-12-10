@@ -128,15 +128,56 @@ def _parse_text_to_sections(title: str, content: str) -> List[Dict[str, Any]]:
     return sections
 
 
+def _build_styled_pdf_fpdf2(title: str, sections: list[dict], author: str = "SapticAI") -> bytes:
+    """Lightweight fallback PDF renderer via fpdf2 when reportlab is omitted from runtime image."""
+    from fpdf import FPDF
+
+    def _safe_latin1(txt: str) -> str:
+        return str(txt or "").encode("latin-1", "replace").decode("latin-1")
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.set_author(_safe_latin1(author))
+    pdf.add_page()
+    pdf.set_font("Helvetica", "B", 18)
+    pdf.multi_cell(0, 9, _safe_latin1(title or "Document"))
+    pdf.ln(3)
+    for sec in (sections or []):
+        if not isinstance(sec, dict):
+            continue
+        heading = sec.get("heading")
+        if heading:
+            pdf.set_font("Helvetica", "B", 13)
+            pdf.multi_cell(0, 7, _safe_latin1(heading))
+            pdf.ln(1)
+        pdf.set_font("Helvetica", "", 10)
+        for p in (sec.get("paragraphs") or []):
+            pdf.multi_cell(0, 5.5, _safe_latin1(p))
+            pdf.ln(1)
+        if sec.get("text"):
+            pdf.multi_cell(0, 5.5, _safe_latin1(sec["text"]))
+            pdf.ln(1)
+        for b in (sec.get("bullets") or sec.get("items") or []):
+            pdf.multi_cell(0, 5.5, _safe_latin1(f"- {b}"))
+        for row in (sec.get("table") or []):
+            if isinstance(row, (list, tuple)):
+                pdf.multi_cell(0, 5, _safe_latin1(" | ".join(str(c) for c in row)))
+        pdf.ln(2)
+    return bytes(pdf.output())
+
+
 def build_styled_pdf(title: str, sections: list[dict], author: str = "SapticAI") -> bytes:
     """
     Builds an executive PDF document with title, timestamp, and styled sections.
     Supports 'heading', 'text', 'paragraphs', 'bullets'/'items', and 'table' keys.
     """
-    from reportlab.lib.pagesizes import letter, landscape
-    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
-    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-    from reportlab.lib import colors
+    try:
+        from reportlab.lib.pagesizes import letter, landscape
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib import colors
+    except ImportError:
+        return _build_styled_pdf_fpdf2(title, sections, author=author)
 
     max_table_cols = max(
         (max((len(r) for r in (sec.get("table") or []) if isinstance(r, (list, tuple))), default=0)

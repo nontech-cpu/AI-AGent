@@ -11,6 +11,8 @@ import hashlib
 import random
 import logging
 import asyncio
+import threading
+from email.utils import parsedate_to_datetime
 from dotenv import load_dotenv
 from core.cache import BoundedTTLCache
 from core.json_safe import safe_json_dumps
@@ -29,10 +31,146 @@ _PROVIDER_COOLDOWNS = BoundedTTLCache("llm.provider_cooldowns", maxsize=64, ttl=
 _MODEL_COOLDOWNS = BoundedTTLCache("llm.model_cooldowns", maxsize=128, ttl=3600.0)
 
 
+def _parse_retry_after(headers: Any = None, body_text: str = "", default: float = 1.5) -> float:
+    """Extracts retry delay in seconds from HTTP `Retry-After` headers (seconds or HTTP-date) or response body."""
+    val: Optional[float] = None
+    if headers:
+        raw_hdr = None
+        for k in ("retry-after", "Retry-After"):
+            if hasattr(headers, "get"):
+                raw_hdr = headers.get(k)
+                if raw_hdr:
+                    break
+        if raw_hdr is not None:
+            s_hdr = str(raw_hdr).strip()
+            try:
+                val = float(s_hdr)
+            except ValueError:
+                try:
+                    dt = parsedate_to_datetime(s_hdr)
+                    val = max(0.5, dt.timestamp() - time.time())
+                except Exception:
+                    val = None
+    if val is None and body_text:
+        m = re.search(r"(?:retry|try\s+again)\s+in\s+(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds|m|min)?", body_text, re.IGNORECASE)
+        if m:
+            num = float(m.group(1))
+            unit = (m.group(2) or "s").lower()
+            if unit == "ms":
+                val = num / 1000.0
+            elif unit.startswith("m"):
+                val = num * 60.0
+            else:
+                val = num
+    if val is None:
+        val = default
+    return min(max(float(val), 0.1), 120.0)
+
+
+class CircuitBreaker:
+    """
+    Thread-safe bounded state machine (`CLOSED` -> `OPEN` -> `HALF_OPEN`) with single-probe locking
+    so multiple concurrent requests do not stampede recovering LLM providers.
+    """
+
+    def __init__(self, failure_threshold: int = 2, max_entries: int = 256):
+        self.failure_threshold = max(1, int(failure_threshold))
+        self.max_entries = max(32, int(max_entries))
+        self._lock = threading.Lock()
+        self._circuits: Dict[str, Dict[str, Any]] = {}
+
+    def _entry(self, key: str) -> Dict[str, Any]:
+        ent = self._circuits.get(key)
+        if ent is None:
+            if len(self._circuits) >= self.max_entries:
+                oldest_key = min(self._circuits, key=lambda k: self._circuits[k].get("updated_at", 0.0))
+                self._circuits.pop(oldest_key, None)
+            ent = {
+                "state": "CLOSED",
+                "failures": 0,
+                "open_until": 0.0,
+                "probe_in_flight": False,
+                "updated_at": time.time(),
+            }
+            self._circuits[key] = ent
+        return ent
+
+    def get_state(self, key: str) -> str:
+        with self._lock:
+            ent = self._circuits.get(key)
+            if not ent:
+                return "CLOSED"
+            if ent["state"] == "OPEN" and time.time() >= float(ent["open_until"]):
+                ent["state"] = "HALF_OPEN"
+                ent["probe_in_flight"] = False
+            return str(ent["state"])
+
+    def allow_request(self, key: str) -> Tuple[bool, str]:
+        now = time.time()
+        with self._lock:
+            ent = self._entry(key)
+            ent["updated_at"] = now
+            st = ent["state"]
+            if st == "OPEN":
+                if now >= float(ent["open_until"]):
+                    ent["state"] = "HALF_OPEN"
+                    ent["probe_in_flight"] = True
+                    return True, "HALF_OPEN"
+                return False, "OPEN"
+            if st == "HALF_OPEN":
+                if ent.get("probe_in_flight"):
+                    return False, "HALF_OPEN_BUSY"
+                ent["probe_in_flight"] = True
+                return True, "HALF_OPEN"
+            return True, "CLOSED"
+
+    def record_success(self, key: str) -> None:
+        with self._lock:
+            ent = self._entry(key)
+            ent["state"] = "CLOSED"
+            ent["failures"] = 0
+            ent["open_until"] = 0.0
+            ent["probe_in_flight"] = False
+            ent["updated_at"] = time.time()
+
+    def record_failure(self, key: str, cooldown_seconds: float = 30.0, immediate_open: bool = False) -> str:
+        now = time.time()
+        with self._lock:
+            ent = self._entry(key)
+            ent["updated_at"] = now
+            was_half_open = (ent["state"] == "HALF_OPEN")
+            ent["probe_in_flight"] = False
+            ent["failures"] = int(ent.get("failures", 0)) + 1
+            if was_half_open or immediate_open or ent["failures"] >= self.failure_threshold:
+                ent["state"] = "OPEN"
+                ent["open_until"] = now + max(0.01, float(cooldown_seconds))
+            return str(ent["state"])
+
+    def snapshot(self) -> Dict[str, Dict[str, Any]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self._circuits.items()}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._circuits.clear()
+
+
+_CIRCUIT_BREAKER = CircuitBreaker(failure_threshold=2, max_entries=256)
+
+
+def get_circuit_breaker() -> CircuitBreaker:
+    return _CIRCUIT_BREAKER
+
+
+def get_circuit_breaker_states() -> Dict[str, Dict[str, Any]]:
+    return _CIRCUIT_BREAKER.snapshot()
+
+
 def reset_provider_cooldowns() -> None:
     """Clear provider and model circuit breaker cooldowns (used in test harness / test isolation)."""
     _PROVIDER_COOLDOWNS.clear()
     _MODEL_COOLDOWNS.clear()
+    _CIRCUIT_BREAKER.reset()
 
 
 def _credential_cooldown_key(prov: "BaseLLMProvider") -> str:
@@ -327,11 +465,7 @@ class GeminiProvider(BaseLLMProvider):
         try:
             resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
-                retry_after = 1.5
-                try:
-                    retry_after = float(resp.headers.get("retry-after", "1.5"))
-                except Exception:
-                    pass
+                retry_after = _parse_retry_after(resp.headers, resp.text, default=1.5)
                 raise RateLimitedError(
                     f"Gemini {target_model} rate limited (HTTP 429): {resp.text[:500]}",
                     provider=self.name,
@@ -635,16 +769,12 @@ class GroqProvider(BaseLLMProvider):
                 resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
 
             if resp.status_code == 429:
-                retry_after = 1.5
-                try:
-                    retry_after = float(resp.headers.get("retry-after", "1.5"))
-                except Exception:
-                    pass
+                retry_after = _parse_retry_after(resp.headers, resp.text, default=1.5)
                 raise RateLimitedError(
                     f"Groq {target_model} rate limited (HTTP 429): {resp.text[:500]}",
                     provider=self.name,
                     model=target_model,
-                    retry_after=retry_after
+                    retry_after=retry_after,
                 )
             if resp.status_code >= 500:
                 raise LLMError(
@@ -786,7 +916,13 @@ class OpenAIProvider(BaseLLMProvider):
         try:
             resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
-                raise RateLimitedError(f"OpenAI 429: {resp.text[:100]}", provider=self.name, model=target_model)
+                retry_after = _parse_retry_after(resp.headers, resp.text, default=1.5)
+                raise RateLimitedError(
+                    f"OpenAI 429: {resp.text[:200]}",
+                    provider=self.name,
+                    model=target_model,
+                    retry_after=retry_after,
+                )
             if resp.status_code != 200:
                 raise LLMError(f"OpenAI error {resp.status_code}: {resp.text[:100]}", provider=self.name, model=target_model, status_code=resp.status_code)
             
@@ -972,7 +1108,13 @@ class AnthropicProvider(BaseLLMProvider):
         try:
             resp = await client.post(self.endpoint, headers=headers, json=payload, timeout=timeout)
             if resp.status_code == 429:
-                raise RateLimitedError(f"Anthropic 429: {resp.text[:100]}", provider=self.name, model=target_model)
+                retry_after = _parse_retry_after(resp.headers, resp.text, default=1.5)
+                raise RateLimitedError(
+                    f"Anthropic 429: {resp.text[:200]}",
+                    provider=self.name,
+                    model=target_model,
+                    retry_after=retry_after,
+                )
             if resp.status_code != 200:
                 raise LLMError(f"Anthropic error {resp.status_code}: {resp.text[:100]}", provider=self.name, model=target_model, status_code=resp.status_code)
             
@@ -1253,6 +1395,8 @@ async def chat(
     total_tokens = 0
     total_cached_tokens = 0
     stage_name = str(kwargs.pop("stage", "main") or "main")
+    turn_deadline_sec = float(kwargs.pop("turn_deadline_sec", None) or os.getenv("LLM_TURN_DEADLINE_SECONDS", "45.0"))
+    deadline_monotonic = time.monotonic() + max(1.0, turn_deadline_sec)
 
     should_close_client = False
     if client is None:
@@ -1263,13 +1407,25 @@ async def chat(
         primary_provider_name = all_providers[0].name
 
         for p_idx, prov in enumerate(all_providers):
+            if time.monotonic() >= deadline_monotonic:
+                fallback_reasons.append("turn deadline exceeded before provider attempt")
+                last_error = ProviderTimeoutError("Cumulative LLM turn deadline exceeded", provider=prov.name)
+                break
+
             cred_key = _credential_cooldown_key(prov)
-            # Check per-credential circuit breaker cooldown for quota-exhausted keys
+            # Check per-credential circuit breaker state (CLOSED -> OPEN -> HALF_OPEN single-probe)
             cooldown_until = _PROVIDER_COOLDOWNS.get(cred_key, 0)
             if cooldown_until > time.time() and len(all_providers) > 1:
                 logger.info(f"{prov.name} is in quota cooldown ({int(cooldown_until - time.time())}s left). Skipping to next provider.")
                 fallback_used = True
                 fallback_reasons.append(f"{prov.name} quota cooldown")
+                continue
+
+            prov_allowed, prov_cb_state = _CIRCUIT_BREAKER.allow_request(cred_key)
+            if not prov_allowed and len(all_providers) > 1:
+                logger.info(f"{prov.name} circuit is {prov_cb_state}. Failing over cleanly to next provider.")
+                fallback_used = True
+                fallback_reasons.append(f"{prov.name} circuit {prov_cb_state}")
                 continue
 
             # Staging Mode provider failover simulation
@@ -1291,14 +1447,33 @@ async def chat(
             for m_candidate in candidate_models:
                 if skip_current_provider:
                     break
+                rem_budget = deadline_monotonic - time.monotonic()
+                if rem_budget <= 0.2:
+                    fallback_reasons.append(f"turn deadline exceeded before {prov.name} {m_candidate}")
+                    last_error = ProviderTimeoutError("Cumulative LLM turn deadline exceeded", provider=prov.name, model=m_candidate)
+                    skip_current_provider = True
+                    break
+
+                model_cb_key = f"{cred_key}:{m_candidate}"
                 m_cooldown_until = _MODEL_COOLDOWNS.get((cred_key, m_candidate), 0)
                 if m_cooldown_until > time.time() and (len(candidate_models) > 1 or len(all_providers) > 1):
                     quota_exhausted_models += 1
                     fallback_used = True
                     fallback_reasons.append(f"{prov.name} {m_candidate} model quota cooldown")
                     continue
-                # Per-provider retry attempt with backoff
+                m_allowed, m_cb_state = _CIRCUIT_BREAKER.allow_request(model_cb_key)
+                if not m_allowed and (len(candidate_models) > 1 or len(all_providers) > 1):
+                    fallback_used = True
+                    fallback_reasons.append(f"{prov.name} {m_candidate} circuit {m_cb_state}")
+                    continue
+
+                # Per-provider retry attempt with cumulative deadline cap
                 for attempt in range(max_retries_per_provider + 1):
+                    rem_attempt_budget = deadline_monotonic - time.monotonic()
+                    if rem_attempt_budget <= 0.2:
+                        last_error = ProviderTimeoutError("Cumulative LLM turn deadline exceeded", provider=prov.name, model=m_candidate)
+                        break
+                    call_timeout = min(float(timeout), max(1.0, rem_attempt_budget))
                     try:
                         logger.info(f"LLM call -> Provider={prov.name}, Model={m_candidate}, Attempt={attempt + 1}")
                         resp = await prov.chat(
@@ -1306,7 +1481,7 @@ async def chat(
                             tools=tools,
                             tool_choice=tool_choice,
                             temperature=temperature,
-                            timeout=timeout,
+                            timeout=call_timeout,
                             model=m_candidate,
                             response_format=response_format,
                             client=client,
@@ -1340,7 +1515,9 @@ async def chat(
                             except Exception as forced_err:
                                 logger.warning(f"Forced tool call retry failed: {forced_err}")
 
-                        # Successful completion
+                        # Successful completion -> close both credential & model circuit breakers cleanly
+                        _CIRCUIT_BREAKER.record_success(cred_key)
+                        _CIRCUIT_BREAKER.record_success(model_cb_key)
                         resp.fallback_used = fallback_used
                         if fallback_used and fallback_reasons:
                             resp.fallback_reason = " | ".join(fallback_reasons)
@@ -1376,79 +1553,87 @@ async def chat(
                         if status_code == 401 or "invalid_api_key" in err_str:
                             logger.warning(f"{prov.name} API key invalid (401): fast-failing credential immediately.")
                             _PROVIDER_COOLDOWNS[cred_key] = time.time() + 3600.0
+                            _CIRCUIT_BREAKER.record_failure(cred_key, cooldown_seconds=3600.0, immediate_open=True)
+                            _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=3600.0, immediate_open=True)
                             skip_current_provider = True
                             break
 
                         # Fast-failover on 5xx server errors:
-                        # - 503 (high demand) can be model-specific, so cool the candidate briefly and try next model before leaving provider.
-                        # - 500/502/504 immediately fail over to next provider.
+                        # - 503 (high demand) opens model circuit briefly and moves to next model.
+                        # - 500/502/504 opens provider circuit briefly and immediately fails over to next provider.
                         if status_code and status_code == 503:
                             logger.warning(f"{prov.name} model {m_candidate} returned 503: cooling candidate 45s and trying next model.")
                             _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + 45.0
+                            _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=45.0, immediate_open=True)
                             break
                         if status_code and status_code in (500, 502, 504):
                             logger.warning(f"{prov.name} server error {status_code}: fast-failing provider immediately to next provider.")
+                            _CIRCUIT_BREAKER.record_failure(cred_key, cooldown_seconds=30.0, immediate_open=True)
+                            _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=30.0, immediate_open=True)
                             skip_current_provider = True
                             break
 
-                        # Per-model / per-credential quota cooldown (never poison separate backup credentials or 10m-blackout transient RPM!)
-                        is_quota_msg = (status_code == 429 or isinstance(err, RateLimitedError)) and any(
+                        # Per-model / per-credential 429 & Groq TPM/RPM/quota classification
+                        parsed_retry = float(getattr(err, "retry_after", 0.0) or _parse_retry_after(body_text=err_str, default=0.0))
+                        is_429 = (status_code == 429 or isinstance(err, RateLimitedError))
+                        is_tpm_or_rpm = is_429 and any(
+                            r in err_str for r in ("perminute", "per_minute", "rpm", "tpm", "tokens per minute", "requests per minute")
+                        )
+                        is_quota_msg = is_429 and any(
                             q in err_str for q in (
                                 "insufficient_quota", "check your plan and billing details",
                                 "exceeded your current quota", "tokens per day", "tpd", "rate_limit_exceeded"
                             )
                         )
-                        if is_quota_msg:
-                            retry_m = re.search(r"retry\s+in\s+(\d+(?:\.\d+)?)\s*s", err_str)
-                            parsed_retry = float(retry_m.group(1)) if retry_m else getattr(err, "retry_after", 0.0)
+                        if is_tpm_or_rpm or is_quota_msg:
                             is_daily_or_billing = any(
                                 d in err_str for d in ("perday", "per_day", "requests per day", "tokens per day", "tpd", "limit: 0", "insufficient_quota", "billing")
                             )
-                            is_transient_rpm = any(
-                                r in err_str for r in ("perminute", "per_minute", "rpm", "tpm")
-                            ) or (0 < parsed_retry <= 90.0 and not is_daily_or_billing)
-
-                            if is_transient_rpm:
-                                cool_secs = min(max(parsed_retry, 20.0), 65.0)
-                                logger.warning(f"{prov.name} model {m_candidate} transient RPM/TPM 429: cooling model for {cool_secs:.0f}s.")
+                            if is_tpm_or_rpm or (0 < parsed_retry <= 90.0 and not is_daily_or_billing):
+                                cool_secs = min(max(parsed_retry, 15.0), 65.0)
+                                logger.warning(f"{prov.name} model {m_candidate} transient RPM/TPM 429: opening model circuit for {cool_secs:.0f}s.")
                                 _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + cool_secs
+                                _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=cool_secs, immediate_open=True)
                             else:
                                 cool_model_secs = 1800.0 if ("exceeded your current quota" in err_str or "limit: 0" in err_str) else 300.0
-                                logger.warning(f"{prov.name} model {m_candidate} daily/billing quota exhausted (429): cooling down model {cool_model_secs:.0f}s and trying next candidate.")
+                                logger.warning(f"{prov.name} model {m_candidate} daily/billing quota exhausted (429): cooling {cool_model_secs:.0f}s.")
                                 _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + cool_model_secs
+                                _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=cool_model_secs, immediate_open=True)
                                 quota_exhausted_models += 1
                                 if quota_exhausted_models >= len(candidate_models):
                                     _prov_cool_secs = 1800.0 if ("exceeded your current quota" in err_str or "limit: 0" in err_str or "per day" in err_str) else 180.0
                                     _PROVIDER_COOLDOWNS[cred_key] = time.time() + _prov_cool_secs
-                            break
-
-                        # Instant fast-failover to next candidate model on TPM limit or 400 tool/request error
-                        if (status_code == 429 or isinstance(err, RateLimitedError)) and "tpm" in err_str:
-                            logger.warning(f"{prov.name} model {m_candidate} TPM rate limited (429): fast-failing to next candidate model.")
+                                    _CIRCUIT_BREAKER.record_failure(cred_key, cooldown_seconds=_prov_cool_secs, immediate_open=True)
                             break
 
                         if status_code and status_code in (400, 404, 413):
                             logger.warning(f"{prov.name} model {m_candidate} returned {status_code}. Fast-skipping to next candidate model.")
+                            _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=20.0, immediate_open=False)
                             break
 
                         # On timeout when fallback models/providers exist, cool stalled model down and fail over immediately
                         if isinstance(err, ProviderTimeoutError) and (len(candidate_models) > 1 or len(all_providers) > 1):
                             logger.warning(f"{prov.name} model {m_candidate} timed out: cooling down 180s and failing over to next candidate.")
                             _MODEL_COOLDOWNS[(cred_key, m_candidate)] = time.time() + 180.0
+                            _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=180.0, immediate_open=True)
                             break
 
-                        # If rate limited, apply backoff and retry same provider once
+                        _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=max(10.0, parsed_retry), immediate_open=False)
+
+                        # If rate limited / transient timeout, apply deadline-bounded backoff and retry same provider once
                         if attempt < max_retries_per_provider and isinstance(err, (RateLimitedError, ProviderTimeoutError)):
                             retry_sec = getattr(err, "retry_after", 1.0)
                             jitter = random.uniform(0.1, 0.5)
-                            sleep_dur = min(max(retry_sec, 0.5) + jitter, 2.5)
-                            logger.info(f"Backing off for {sleep_dur:.2f}s before retry...")
-                            await asyncio.sleep(sleep_dur)
+                            sleep_dur = min(max(retry_sec, 0.2) + jitter, 2.5, max(0.0, deadline_monotonic - time.monotonic() - 1.0))
+                            if sleep_dur > 0.05:
+                                logger.info(f"Backing off for {sleep_dur:.2f}s before retry...")
+                                await asyncio.sleep(sleep_dur)
                             continue
                         else:
                             break  # Fall back to next model / provider
 
                     except Exception as unk_err:
+                        _CIRCUIT_BREAKER.record_failure(model_cb_key, cooldown_seconds=15.0, immediate_open=False)
                         last_error = unk_err
                         err_reason = f"{prov.name} {m_candidate} unexpected error: {repr(unk_err)}"
                         logger.error(err_reason)

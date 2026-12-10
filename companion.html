@@ -2314,7 +2314,17 @@
   <script>
     const API_BASE = window.location.origin;
     const urlParams = new URLSearchParams(window.location.search);
-    const currentChatId = urlParams.get('chat_id') || '6404987489';
+    const currentChatId = urlParams.get('chat_id') || '';
+
+    function escapeHtml(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
 
     // Kebab Menu (3-Dots) Toggle
     function toggleKebabMenu(event) {
@@ -2559,7 +2569,7 @@
         .then(data => {
           const aMsg = document.createElement('div');
           aMsg.className = 'chat-bubble-agent';
-          aMsg.innerHTML = `<div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Synthesized</div><div>${data.response || data.reply || "Directive processed and vectorized."}</div>`;
+          aMsg.innerHTML = `<div style="font-family: var(--font-display); font-size: 9.5px; font-weight: 700; color: var(--text-muted); margin-bottom: 4px;">SapticAI • Synthesized</div><div>${escapeHtml(data.response || data.reply || "Directive processed and vectorized.")}</div>`;
           container.appendChild(aMsg);
           container.scrollTop = container.scrollHeight;
         })

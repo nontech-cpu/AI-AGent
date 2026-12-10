@@ -202,7 +202,7 @@ from core.cache import BoundedTTLCache
 
 _EMBED_QUERY_CACHE = BoundedTTLCache("memory.embed_query", maxsize=512, ttl=1800)
 _EMBED_SESSION = None
-_EMBED_MODEL_COOLDOWNS: dict = {}
+_EMBED_MODEL_COOLDOWNS = BoundedTTLCache("memory.embed_model_cooldowns", maxsize=64, ttl=3600)
 
 
 def _get_embed_session():
@@ -2327,5 +2327,88 @@ def get_commitments_due_for_nudge(now_dt: Optional[datetime] = None) -> List[Dic
                 "condition_details": json.loads(r[9]) if isinstance(r[9], str) else (r[9] or {})
             })
         return results
+
+
+def claim_commitments_due_for_nudge(
+    now_dt: Optional[datetime] = None,
+    *,
+    cooldown_minutes: int = 15,
+    limit: int = 25,
+) -> List[Dict[str, Any]]:
+    """
+    Atomically claims due commitments for nudging with `FOR UPDATE SKIP LOCKED` on PostgreSQL
+    and updates `last_nudged_at` in the same transaction so overlapping ticks/workers cannot double-nudge.
+    """
+    from datetime import timedelta
+    global _PG_COMMIT_DESC_COMPAT
+    _init_sqlite_if_needed()
+    now_dt = now_dt or timeutil.now(IST)
+    cooldown_cutoff = now_dt - timedelta(minutes=max(1, int(cooldown_minutes)))
+    is_pg = db.engine.dialect.name == "postgresql"
+    if is_pg:
+        if _PG_COMMIT_DESC_COMPAT is None:
+            _PG_COMMIT_DESC_COMPAT = _has_pg_column("commitments", "description")
+        if not _PG_COMMIT_DESC_COMPAT:
+            return []
+
+    now_iso = now_dt.isoformat()
+    cutoff_iso = cooldown_cutoff.isoformat()
+    claimed_rows = []
+    with db.engine.begin() as conn:
+        if is_pg:
+            rows = conn.execute(text("""
+                SELECT c.id, c.user_id, u.telegram_chat_id, c.title, c.description,
+                       c.nudge_count, c.max_nudges, c.target_date, c.condition_type, c.condition_details
+                FROM commitments c
+                JOIN users u ON u.id = c.user_id
+                WHERE c.status = 'pending'
+                  AND c.nudge_count < c.max_nudges
+                  AND (c.target_date IS NULL OR c.target_date <= :now OR c.condition_type != 'date')
+                  AND (c.last_nudged_at IS NULL OR c.last_nudged_at <= :cutoff)
+                ORDER BY c.id ASC
+                LIMIT :lim
+                FOR UPDATE OF c SKIP LOCKED
+            """), {"now": now_dt, "cutoff": cutoff_iso, "lim": int(limit)}).fetchall()
+        else:
+            now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+            rows = conn.execute(text("""
+                SELECT c.id, c.user_id, u.telegram_chat_id, c.title, c.description,
+                       c.nudge_count, c.max_nudges, c.target_date, c.condition_type, c.condition_details
+                FROM commitments c
+                JOIN users u ON u.id = c.user_id
+                WHERE c.status = 'pending'
+                  AND c.nudge_count < c.max_nudges
+                  AND (c.target_date IS NULL OR c.target_date <= :now OR c.condition_type != 'date')
+                  AND (c.last_nudged_at IS NULL OR c.last_nudged_at <= :cutoff)
+                ORDER BY c.id ASC
+                LIMIT :lim
+            """), {"now": now_str, "cutoff": cutoff_iso, "lim": int(limit)}).fetchall()
+
+        ids = [r[0] for r in rows]
+        if ids:
+            from sqlalchemy import bindparam
+            conn.execute(
+                text("UPDATE commitments SET last_nudged_at = :ts WHERE id IN :ids").bindparams(
+                    bindparam("ids", expanding=True)
+                ),
+                {"ts": now_iso, "ids": ids},
+            )
+        claimed_rows = rows
+
+    results = []
+    for r in claimed_rows:
+        results.append({
+            "id": r[0],
+            "user_id": r[1],
+            "chat_id": r[2],
+            "title": r[3],
+            "description": r[4],
+            "nudge_count": r[5],
+            "max_nudges": r[6],
+            "target_date": str(r[7]) if r[7] else None,
+            "condition_type": r[8],
+            "condition_details": json.loads(r[9]) if isinstance(r[9], str) else (r[9] or {}),
+        })
+    return results
 
 

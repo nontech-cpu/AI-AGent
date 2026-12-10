@@ -20,7 +20,7 @@ def test_root_endpoint(client: TestClient):
     assert "app" in data
     # Verify security headers
     assert response.headers.get("x-content-type-options") == "nosniff"
-    assert response.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert response.headers.get("x-frame-options") == "DENY"
 
 
 def test_health_endpoint(client: TestClient):

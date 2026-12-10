@@ -269,6 +269,29 @@ _UNGROUNDED_TRANSIT_RE = re.compile(
 )
 
 
+def _strip_false_completion_sentences(reply: str) -> str:
+    """Remove ungrounded write-completion sentences while preserving valid lookup/read facts."""
+    _false_claim_re = re.compile(
+        r"(?:\b(?:i\s+have|i've|we\s+have|we've)\s+(?:saved|added|created|sent|deleted|scheduled|updated|logged|stored)\b|"
+        r"\bsuccessfully\s+(?:saved|added|created|sent|deleted|scheduled|updated|logged|stored|uploaded)\b|"
+        r"\b(?:has|have)\s+been\s+(?:saved|added|created|sent|deleted|scheduled|updated|logged|stored)\b|"
+        r"\b(?:saved|added|created|sent|deleted|scheduled)\b.{0,30}\b(?:to\s+your|in\s+your|contact\s+list|contacts|calendar|reminder)\b|"
+        r"\b(?:save\s+kar\s+diya|set\s+kar\s+diya|bhej\s+diya|delete\s+kar\s+diya|schedule\s+kar\s+diya)\b)",
+        re.IGNORECASE,
+    )
+    kept_lines: List[str] = []
+    for para in (reply or "").split("\n"):
+        if not para.strip():
+            if kept_lines and kept_lines[-1] != "":
+                kept_lines.append("")
+            continue
+        sentences = re.split(r"(?<=[.!?])\s+", para.strip())
+        clean_sents = [s for s in sentences if s and not _false_claim_re.search(s)]
+        if clean_sents:
+            kept_lines.append(" ".join(clean_sents))
+    return "\n".join(kept_lines).strip()
+
+
 def deterministic_verify(
     draft_reply: str,
     tool_results: List[Dict[str, Any]],
@@ -312,12 +335,13 @@ def deterministic_verify(
         for tr in tool_results
     )
     has_error = any(
-        isinstance(tr, dict) and tr.get("status") == "error"
+        isinstance(tr, dict) and tr.get("status") in ("error", "failed") and not tr.get("_recovered_by")
         for tr in tool_results
     )
     has_action_tool_success = any(
         isinstance(tr, dict)
         and (tr.get("status") in ("success", "ok") or tr.get("ok") is True)
+        and not tr.get("error")
         and str(tr.get("tool_name") or tr.get("action") or "").lower() not in READ_ONLY_TOOL_NAMES
         for tr in tool_results
     )
@@ -337,8 +361,11 @@ def deterministic_verify(
         action_claim_tokens = (
             "set kar diya", "kar diya hai", "kar di hai", "email bhej diya", "mail bhej diya", "send kar diya",
             "schedule kar diya", "schedule kar di", "delete kar diya", "delete kar di", "delete kar diye",
-            "save kar diya", "update kar diya", "shift kar diya", "successfully created", "successfully sent",
-            "successfully scheduled", "successfully deleted", "hata di gayi", "hata diya", "clear kar diya", "wipe kar diya"
+            "save kar diya", "update kar diya", "shift kar diya",
+            "successfully created", "successfully sent", "successfully scheduled", "successfully deleted",
+            "successfully saved", "successfully added", "successfully updated", "successfully logged",
+            "has been saved", "has been added", "i have saved", "i've saved", "saved to your", "added to your",
+            "hata di gayi", "hata diya", "clear kar diya", "wipe kar diya"
         )
         # When read-only tools succeeded, filter out conversational observational tokens like "check kar diya hai"
         has_claim_token = any(tok in clean_rep for tok in action_claim_tokens)
@@ -346,10 +373,13 @@ def deterministic_verify(
             # If read-only tool succeeded, only flag if claiming a mutating write/delete/send action
             mutating_tokens = (
                 "email bhej diya", "mail bhej diya", "send kar diya",
-                "delete kar diya", "delete kar di", "delete kar diye",
+                "save kar diya", "delete kar diya", "delete kar di", "delete kar diye",
                 "hata di gayi", "hata diya", "clear kar diya", "wipe kar diya",
                 "successfully created", "successfully sent", "successfully deleted",
-                "successfully scheduled"
+                "successfully scheduled", "successfully saved", "successfully added",
+                "successfully updated", "successfully logged",
+                "has been saved", "has been added", "i have saved", "i've saved",
+                "saved to your", "added to your",
             )
             has_claim_token = any(mt in clean_rep for mt in mutating_tokens)
         if has_claim_token:
@@ -360,12 +390,20 @@ def deterministic_verify(
                 revised = get_i18n_string("wipe_privacy_warning", lang=eff_lang)
                 return False, revised, violations
             violations.append("Claimed action completed without success: Action created or scheduled without successful tool execution in evidence")
+            if has_read_tool_success:
+                cleaned_partial = _strip_false_completion_sentences(draft_reply)
+                if cleaned_partial:
+                    return False, cleaned_partial, violations
             return False, action_failed_msg, violations
 
     if not is_cancellation and has_error and not has_conflict and not has_action_tool_success:
         # If tool failed and no action succeeded, ensure draft does not claim success
-        if any(w in low_rep for w in ("ho gaya", "kar diya", "bhej diya", "saved", "created", "scheduled", "success")):
+        if any(w in low_rep for w in ("ho gaya", "kar diya", "bhej diya", "saved", "created", "scheduled", "added", "success")):
             violations.append("Claimed action completed when tool reported error")
+            if has_read_tool_success:
+                cleaned_partial = _strip_false_completion_sentences(draft_reply)
+                if cleaned_partial:
+                    return False, cleaned_partial, violations
             return False, action_failed_msg, violations
 
     # 3. Fake GitHub Repositories Check (ONLY when tool returned repository list)
@@ -565,7 +603,8 @@ async def audit_claims_with_llm(
     has_action_phrase = False if is_cancellation else any(w in low for w in (
         "kar diya", "bhej diya", "delete kar diya", "set kar diya", "laga diya",
         "save kar diya", "update kar diya", "shift kar diya", "successfully created", "successfully sent",
-        "successfully deleted", "successfully scheduled"
+        "successfully deleted", "successfully scheduled", "successfully saved", "successfully added",
+        "successfully updated", "has been saved", "i have saved", "i've saved",
     ))
     which_act = None
     if "reminder" in low or "meeting" in low:
@@ -705,7 +744,8 @@ async def verify_and_ground_reply(
         for tr in (tool_results or [])
     )
     _all_tools_ok = bool(_executed_names) and not any(
-        isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results
+        isinstance(tr, dict) and tr.get("status") in ("error", "failed") and not tr.get("_recovered_by")
+        for tr in tool_results
     )
     _only_safe_or_low_risk = (
         _all_tools_ok
@@ -718,7 +758,10 @@ async def verify_and_ground_reply(
     _unexecuted_write_claims = (
         "all set", "is set", "reminder set", "has been set", "has been scheduled",
         "has been created", "has been deleted", "has been updated", "has been sent",
+        "has been saved", "has been added", "i have saved", "i've saved",
         "successfully created", "successfully scheduled", "successfully sent", "successfully deleted",
+        "successfully saved", "successfully added", "successfully updated", "successfully logged",
+        "saved to your", "added to your",
         "kar diya", "bhej diya", "set kar diya", "delete kar diya", "save kar diya", "wiped", "erased",
     )
     _has_mutating_success = bool(_executed_names) and _all_tools_ok and any(
@@ -857,7 +900,10 @@ async def verify_and_ground_reply(
             if is_declined:
                 return True, sanitize_regional_scripts(draft_reply), []
 
-            has_tool_error = any(isinstance(tr, dict) and tr.get("status") in ("error", "failed") for tr in tool_results)
+            has_tool_error = any(
+                isinstance(tr, dict) and tr.get("status") in ("error", "failed") and not tr.get("_recovered_by")
+                for tr in tool_results
+            )
             if has_tool_error:
                 violations.append(f"Claimed action '{act_label}' succeeded despite failed tool execution")
                 rewritten = await rewrite_reply_with_grounding(

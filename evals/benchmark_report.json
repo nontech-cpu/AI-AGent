@@ -8,12 +8,12 @@
   "short_entity_recognition": "83.3%",
   "latency_ms": {
     "p50": 1.2,
-    "p90": 174.31,
-    "p95": 184.97,
-    "mean": 24.37,
+    "p90": 176.8,
+    "p95": 182.77,
+    "mean": 24.94,
     "min": 0.0,
-    "max": 195.51
+    "max": 220.22
   },
-  "avg_tokens_per_turn": 244,
-  "timestamp": "2026-12-08 12:54:41"
+  "avg_tokens_per_turn": 245,
+  "timestamp": "2026-12-10 17:51:40"
 }

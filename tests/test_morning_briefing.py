@@ -105,7 +105,10 @@ def test_detect_no_early_event_for_afternoon_meeting():
 
 @pytest.mark.asyncio
 async def test_briefing_message_with_early_flight_and_city():
-    test_chat_id = 998877
+    test_chat_id = 998877412
+    db.ensure_user(test_chat_id)
+    db.set_user_language(test_chat_id, "hinglish")
+    db.set_user_preference(test_chat_id, "hinglish", "concise")
     user_info = {"first_name": "Neeraj", "username": "neeraj_dev"}
     target_d = date(2026, 10, 27)
 

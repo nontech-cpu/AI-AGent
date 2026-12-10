@@ -194,11 +194,6 @@ class CalendarConnector(Connector):
                 )
 
         state = self.auth_state(user_or_chat_id)
-        if state == "not_connected" and tool_name in ["delete_meeting"]:
-            return ToolResult(
-                ok=False,
-                error={"type": ErrorType.NOT_CONNECTED.value, "message": "Google Calendar is not connected."}
-            )
 
         if tool_name == "get_schedule":
             t_date = args.get("target_date")
@@ -248,6 +243,29 @@ class CalendarConnector(Connector):
                     )
                 except Exception:
                     return ToolResult(ok=True, data={"is_free": True, "clashes": []})
+
+        elif tool_name == "delete_meeting":
+            event_id = (args.get("event_id") or "").strip()
+            if not event_id:
+                return ToolResult(ok=False, error={"type": ErrorType.INVALID_ARGS.value, "message": "Missing event_id to delete."})
+            if not args.get("_confirmed", False):
+                return ToolResult(
+                    ok=True,
+                    data={
+                        "status": "needs_confirmation",
+                        "action": "delete_meeting",
+                        "event_id": event_id,
+                        "title": args.get("title") or "Meeting",
+                    },
+                )
+            try:
+                import google_services
+                await google_services.delete_calendar_event(user_or_chat_id, event_id)
+                return ToolResult(ok=True, data={"status": "success", "action": "delete_meeting", "event_id": event_id}, ids=[event_id])
+            except Exception as exc:
+                return ToolResult(ok=False, error={"type": ErrorType.API_ERROR.value, "message": str(exc)})
+
+        elif tool_name in ["create_meeting", "create_calendar_event"]:
             try:
                 import google_services
                 res = await google_services.create_meeting(

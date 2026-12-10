@@ -48,17 +48,10 @@ def is_admin_panel_enabled() -> bool:
 
 
 def get_client_ip(request: Optional[Request]) -> str:
-    if not request:
-        return "unknown"
-    forwarded = request.headers.get("X-Forwarded-For", "").strip()
-    if forwarded:
-        first_hop = forwarded.split(",")[0].strip()
-        if first_hop:
-            return first_hop
-    real_ip = request.headers.get("CF-Connecting-IP") or request.headers.get("X-Real-IP")
-    if real_ip and real_ip.strip():
-        return real_ip.strip()
-    return request.client.host if request.client and request.client.host else "unknown"
+    """Delegates to right-to-left trusted proxy IP extractor in security.rate_limiter."""
+    from security.rate_limiter import get_trusted_client_ip
+
+    return get_trusted_client_ip(request)
 
 
 def is_admin_ip_allowed(request: Optional[Request]) -> bool:

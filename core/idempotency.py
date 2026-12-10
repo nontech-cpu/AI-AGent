@@ -305,6 +305,19 @@ def claim_execution_slot(
             return "acquired", None, key
     except Exception as exc:
         logger.warning(f"claim_execution_slot DB notice: {exc}")
+        if tool_name in EXTERNAL_WRITE_TOOLS:
+            # Fail closed on durable lock outage for external side-effect tools
+            return "unknown_outcome", {
+                "status": "unknown_outcome",
+                "action": tool_name,
+                "tool_name": tool_name,
+                "error": "idempotency_store_unavailable",
+                "idempotency_key": key,
+                "message": (
+                    f"Unable to verify durable execution lock for '{tool_name}'. "
+                    "Blocking potentially duplicate external write for safety."
+                ),
+            }, key
         return "acquired", None, key
 
     # Another worker raced right before us — inspect current winner state

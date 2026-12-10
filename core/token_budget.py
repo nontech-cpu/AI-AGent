@@ -128,56 +128,15 @@ def estimate_cost_and_savings(
     return round(actual_usd, 6), round(savings_usd, 6)
 
 
-def compact_tool_result_for_llm(res: Any, max_chars: int = 1800, tool_name: str = "") -> str:
+def compact_tool_result_for_llm(res: Any, max_chars: Optional[int] = None, tool_name: str = "") -> str:
     """
     Serialize tool output cleanly for Iteration >= 1 synthesis without flooding context
     with repetitive raw HTML/logs while preserving all structured facts & URLs.
-    Enforces strict category-specific ceilings (1,200 web search, 1,500 email/calendar, 1,800 docs).
+    Delegates to universal post-execution compactor (hardware-scaled via ResourceProfile).
     """
-    t_low = (tool_name or "").strip().lower()
-    if t_low in ("search_web", "web_search", "find_nearby_places"):
-        max_chars = min(max_chars, 1200)
-    elif t_low in ("search_user_emails", "get_schedule", "list_reminders"):
-        max_chars = min(max_chars, 1500)
+    from agent.tool_output_compactor import compact_tool_output
 
-    if not isinstance(res, dict):
-        s = str(res or "")
-        return s if len(s) <= max_chars else (s[: max_chars - 3] + "...")
-
-    trimmed = dict(res)
-    if t_low in ("search_web", "web_search", "find_nearby_places") and isinstance(trimmed.get("results"), list):
-        trimmed["results"] = [
-            {
-                **({k: v for k, v in r.items() if k != "snippet"} if isinstance(r, dict) else {}),
-                **({"snippet": str(r.get("snippet") or "")[:220]} if isinstance(r, dict) and "snippet" in r else {}),
-            } if isinstance(r, dict) else r
-            for r in trimmed["results"][:3]
-        ]
-
-    try:
-        raw_s = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
-    except Exception:
-        raw_s = str(trimmed)
-    if len(raw_s) <= max_chars:
-        return raw_s
-
-    for big_k in ("raw_content", "html", "body", "body_snippet", "content", "snippet", "ocr_text", "transcript", "message", "summary", "dossier"):
-        if isinstance(trimmed.get(big_k), str) and len(trimmed[big_k]) > 500:
-            trimmed[big_k] = trimmed[big_k][:497] + "..."
-    for list_k in ("results", "items", "events", "calendar_events", "reminders", "emails", "repos", "pages", "files"):
-        cap = 3 if (list_k == "results" and t_low in ("search_web", "web_search")) else 10
-        if isinstance(trimmed.get(list_k), list):
-            trimmed[list_k] = trimmed[list_k][:cap]
-            if list_k == "emails":
-                trimmed[list_k] = [
-                    {**e, "body_snippet": str(e.get("body_snippet") or "")[:200]} if isinstance(e, dict) else e
-                    for e in trimmed[list_k]
-                ]
-    try:
-        out_s = json.dumps(trimmed, ensure_ascii=False, separators=(",", ":"))
-    except Exception:
-        out_s = str(trimmed)
-    return out_s if len(out_s) <= max_chars else (out_s[: max_chars - 3] + "...")
+    return compact_tool_output(res, max_chars=max_chars, tool_name=tool_name)
 
 
 class TurnTokenTracker:

@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -121,9 +122,11 @@ def test_db_pool_free_tier_defaults_and_telemetry():
 
 def test_web_verification_otp_attempt_limits_and_one_time_verify(client):
     """Verify web verification challenge, attempt lockout, expiry, and PostgreSQL/SQLAlchemy primary persistence."""
-    chat_id = 998877333
+    chat_id = 998877333 + (uuid.uuid4().int % 100000)
+    phone1 = f"+9199{(uuid.uuid4().int % 90000000) + 10000000}"
+    phone2 = f"+9198{(uuid.uuid4().int % 90000000) + 10000000}"
     db.ensure_user(chat_id)
-    res_start = client.post("/web/verification/start", json={"phone": "+919876543210", "device_id": "dev_p2"})
+    res_start = client.post("/web/verification/start", json={"phone": phone1, "device_id": "dev_p2"})
     assert res_start.status_code == 200
     tok = res_start.json()["verification_id"]
     row = db.get_web_verification_row(tok)
@@ -140,7 +143,7 @@ def test_web_verification_otp_attempt_limits_and_one_time_verify(client):
     assert r_locked.status_code == 429
 
     # Valid flow verifies cleanly via main DB
-    res2 = client.post("/web/verification/start", json={"phone": "+919876543211", "device_id": "dev_p2_b"})
+    res2 = client.post("/web/verification/start", json={"phone": phone2, "device_id": "dev_p2_b"})
     tok2 = res2.json()["verification_id"]
     otp2 = db.get_web_verification_row(tok2)["otp_delivery"]
     db.consume_web_verification_otp(tok2, chat_id + 1)

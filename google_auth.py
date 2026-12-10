@@ -5,6 +5,7 @@ import json
 import hmac
 import base64
 import hashlib
+import secrets
 from urllib.parse import urlencode, urlparse
 
 import httpx
@@ -159,6 +160,7 @@ def create_state(user_id: int, source: str = "tg", return_url: str = None, devic
         "user_id": int(user_id),
         "created_at": int(time.time()),
         "source": str(source),
+        "jti": secrets.token_hex(12),
     }
     if return_url:
         data["return_url"] = str(return_url)
@@ -177,8 +179,8 @@ def create_state(user_id: int, source: str = "tg", return_url: str = None, devic
     return f"{payload}.{signature}"
 
 
-def verify_state_payload(state: str) -> dict:
-    """Validate OAuth state signature and timestamp, and return the decoded payload dictionary."""
+def verify_state_payload(state: str, *, consume: bool = False) -> dict:
+    """Validate OAuth state signature, timestamp, and optional single-use jti nonce."""
     if not state or "." not in state:
         raise ValueError("Invalid OAuth state.")
 
@@ -204,12 +206,18 @@ def verify_state_payload(state: str) -> dict:
     if age < -30 or age > STATE_MAX_AGE:
         raise ValueError("OAuth link expired. Request a new link.")
 
+    if consume:
+        jti = str(data.get("jti") or "").strip()
+        from security.webhook_guard import consume_oauth_jti
+        if not jti or not consume_oauth_jti(jti, "google", ttl_seconds=STATE_MAX_AGE + 60):
+            raise ValueError("OAuth state nonce already used or invalid. Request a new link.")
+
     return data
 
 
-def verify_state(state: str) -> int:
-    """Validate the OAuth state and return its Telegram user ID."""
-    return verify_state_payload(state)["user_id"]
+def verify_state(state: str, *, consume: bool = True) -> int:
+    """Validate the OAuth state (consuming single-use jti nonce by default) and return user ID."""
+    return verify_state_payload(state, consume=consume)["user_id"]
 
 
 def build_auth_url(user_id: int, source: str = "tg", return_url: str = None, device_id: str = None, phone: str = None) -> str:

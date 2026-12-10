@@ -1,6 +1,12 @@
 .env
 *.env
+.env.*
+*.pem
+*.key
+credentials.json
+token.json
 venv/
+.venv/
 __pycache__/
 *.pyc
 *.bak
@@ -13,6 +19,7 @@ node_modules/
 test_card*.jpg
 scratch/
 static/uploads/
+private_uploads/
 uploads/
 audit_output/
 logs/

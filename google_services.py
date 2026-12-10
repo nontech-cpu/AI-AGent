@@ -243,12 +243,15 @@ async def read_drive_document(
     chat_id: int,
     file_id: str | None = None,
     filename: str | None = None,
-    max_chars: int = 8000
+    max_chars: int | None = None,
 ) -> dict:
     """
     Downloads or exports a document from Google Drive and extracts clean text content.
     Supports Google Docs, Google Sheets, Google Slides, PDFs (pypdf), DOCX, and text formats.
     """
+    from core.resource_profile import get_resource_profile
+    _prof_chars = int(get_resource_profile().tool_max_chars)
+    max_chars = int(max_chars) if max_chars is not None else min(8000, max(_prof_chars, 2400))
     access, _ = await access_token_for_chat(chat_id)
     target_id = file_id
     meta = None
@@ -615,17 +618,26 @@ async def list_calendar_events(chat_id, time_min_iso=None, time_max_iso=None, qu
     for it in items:
         meet = (it.get('conferenceData') or {}).get('entryPoints') or []
         meet_url = next((x.get('uri') for x in meet if x.get('entryPointType') == 'video'), '')
-        events.append({
+        raw_atts = it.get('attendees') or []
+        att_emails = [
+            a.get('email') if isinstance(a, dict) else str(a)
+            for a in raw_atts
+            if (isinstance(a, dict) and a.get('email')) or (isinstance(a, str) and a.strip())
+        ]
+        summary_val = it.get('summary', '')
+        ev_obj = {
             'id': it.get('id'),
-            'summary': it.get('summary', ''),
-            'description': it.get('description', ''),
+            'title': summary_val,
+            'summary': summary_val,
             'start': it.get('start', {}),
             'end': it.get('end', {}),
-            'htmlLink': it.get('htmlLink', ''),
+            'location': it.get('location', ''),
+            'attendees': att_emails,
+            'meet_link': meet_url,
             'meet_url': meet_url,
-            'attendees': it.get('attendees', []),
-            'conferenceData': it.get('conferenceData', {}),
-        })
+            'htmlLink': it.get('htmlLink', ''),
+        }
+        events.append(ev_obj)
     _CALENDAR_CACHE[cache_key] = {"exp": now_ts + 90.0, "events": events}
     return events
 
@@ -865,11 +877,11 @@ def _extract_body_from_gmail_payload(payload: dict) -> str:
             walk_parts(sub_part)
 
     walk_parts(payload)
+    from agent.tool_output_compactor import clean_email_text
     if plain_text:
-        return re.sub(r"\s+", " ", plain_text).strip()
+        return clean_email_text(plain_text)
     if html_text:
-        html = re.sub(r"(?is)<(style|script).*?</\1>", " ", html_text)
-        return re.sub(r"\s+", " ", re.sub(r"(?s)<[^>]+>", " ", html)).strip()
+        return clean_email_text(html_text)
     return ""
 
 

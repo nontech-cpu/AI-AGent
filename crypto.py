@@ -63,9 +63,12 @@ def get_aes256_key() -> bytes:
             f"or 32-byte base64 string, got length {len(raw)}. Generate one with crypto.generate_aes256_key()."
         )
 
-    # If AES_SECRET_KEY is missing, check environment
+    # If AES_SECRET_KEY is missing, check environment (also catches RENDER / production flags)
+    from core.security import is_production_env
+
     app_env = os.getenv("ENVIRONMENT", os.getenv("APP_ENV", "development")).lower()
-    if app_env in {"production", "prod"}:
+    explicit_dev = app_env in {"development", "dev", "test", "testing"}
+    if app_env in {"production", "prod"} or (is_production_env() and not explicit_dev):
         raise RuntimeError(
             "Production security requirement: 'AES_SECRET_KEY' environment variable is missing. "
             "In production, a dedicated 64-character hex key (32 bytes) is required. "

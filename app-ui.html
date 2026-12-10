@@ -3788,6 +3788,7 @@
           hint.innerHTML = res.verification_pass
             ? `One-time verification pass: <strong style="color:var(--brand-primary);">${escapeHtml(res.verification_pass)}</strong> — enter &amp; confirm to view 8-digit code.`
             : escapeHtml(res.message || 'Enter the verification pass sent to Telegram/Email.');
+          hint.textContent = res.message || 'Enter the verification pass sent to Telegram/Email.';
         }
         document.getElementById('vault-pass-input')?.focus();
       } catch (err) {

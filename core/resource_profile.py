@@ -39,6 +39,10 @@ class ResourceProfile:
     cache_scale: float
     enable_local_reranker: bool
     is_free_tier: bool
+    tool_max_items: int = 5
+    tool_max_chars: int = 2200
+    memory_recall_limit: int = 4
+    chat_history_turns: int = 6
 
 
 RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
@@ -54,6 +58,10 @@ RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
         cache_scale=0.39,
         enable_local_reranker=False,
         is_free_tier=True,
+        tool_max_items=5,
+        tool_max_chars=2200,
+        memory_recall_limit=4,
+        chat_history_turns=6,
     ),
     "starter_2gb": ResourceProfile(
         name="starter_2gb",
@@ -67,6 +75,10 @@ RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
         cache_scale=2.0,
         enable_local_reranker=False,
         is_free_tier=False,
+        tool_max_items=10,
+        tool_max_chars=4500,
+        memory_recall_limit=8,
+        chat_history_turns=12,
     ),
     "standard_4gb": ResourceProfile(
         name="standard_4gb",
@@ -80,6 +92,10 @@ RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
         cache_scale=4.0,
         enable_local_reranker=True,
         is_free_tier=False,
+        tool_max_items=15,
+        tool_max_chars=8000,
+        memory_recall_limit=12,
+        chat_history_turns=20,
     ),
     "worker_pro": ResourceProfile(
         name="worker_pro",
@@ -93,6 +109,10 @@ RESOURCE_PROFILES: Dict[str, ResourceProfile] = {
         cache_scale=6.0,
         enable_local_reranker=True,
         is_free_tier=False,
+        tool_max_items=20,
+        tool_max_chars=12000,
+        memory_recall_limit=16,
+        chat_history_turns=24,
     ),
 }
 
@@ -203,6 +223,10 @@ def get_resource_profile(profile_name: Optional[str] = None) -> ResourceProfile:
         cache_scale=_float_override("CACHE_SCALE", base.cache_scale, 0.25, 16.0),
         enable_local_reranker=_bool_override("ENABLE_LOCAL_RERANKER", base.enable_local_reranker),
         is_free_tier=base.is_free_tier,
+        tool_max_items=_int_override("TOOL_MAX_ITEMS", base.tool_max_items, 2, 50),
+        tool_max_chars=_int_override("TOOL_MAX_CHARS", base.tool_max_chars, 600, 32000),
+        memory_recall_limit=_int_override("MEMORY_RECALL_LIMIT", base.memory_recall_limit, 2, 32),
+        chat_history_turns=_int_override("CHAT_HISTORY_TURNS", base.chat_history_turns, 4, 40),
     )
 
 

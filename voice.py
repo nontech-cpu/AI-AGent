@@ -105,6 +105,7 @@ async def transcribe_audio_bytes(audio_bytes: bytes, filename: str = "voice.m4a"
         )
     if resp.status_code != 200:
         print("GROQ STT ERROR:", resp.status_code, resp.text)
+        print("GROQ STT ERROR: status=", resp.status_code)
     resp.raise_for_status()
     data = resp.json()
     raw_text = (data.get("text") or "").strip()
@@ -125,7 +126,10 @@ async def transcribe_telegram_voice(file_id):
     """
     Telegram voice note -> (transcript, language name from Whisper).
     Audio sirf memory me rehta hai, disk pe kabhi save nahi hota.
+    Bounded by MAX_VOICE_BYTES before allocation; audio stays in memory only.
     """
+    from security.upload_guard import MAX_VOICE_BYTES
+
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     async with httpx.AsyncClient(timeout=60) as client:
         r = await client.get(
@@ -134,8 +138,23 @@ async def transcribe_telegram_voice(file_id):
         )
         r.raise_for_status()
         file_path = r.json()["result"]["file_path"]
+        result_obj = r.json()["result"]
+        declared_size = result_obj.get("file_size")
+        if isinstance(declared_size, int) and declared_size > MAX_VOICE_BYTES:
+            raise ValueError("Voice note exceeds maximum safe size limit.")
+        file_path = result_obj["file_path"]
 
         audio = await client.get(f"https://api.telegram.org/file/bot{token}/{file_path}")
         audio.raise_for_status()
+        async with client.stream("GET", f"https://api.telegram.org/file/bot{token}/{file_path}") as audio_stream:
+            audio_stream.raise_for_status()
+            chunks = []
+            total = 0
+            async for chunk in audio_stream.aiter_bytes(chunk_size=65536):
+                total += len(chunk)
+                if total > MAX_VOICE_BYTES:
+                    raise ValueError("Voice stream exceeded maximum safe size limit.")
+                chunks.append(chunk)
 
-        return await transcribe_audio_bytes(audio.content, "voice.ogg", "audio/ogg")
+        return await transcribe_audio_bytes(audio.content, "voice.ogg", "audio/ogg")
+        return await transcribe_audio_bytes(b"".join(chunks), "voice.ogg", "audio/ogg")

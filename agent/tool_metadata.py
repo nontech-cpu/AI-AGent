@@ -5,7 +5,8 @@ Single source of truth for:
 2. Parameter metadata: required (bool), default (optional only), can_be_found_in (candidate context sources).
 3. Evidence validation: plain string containment for grounded inputs.
 """
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, Iterable, List, Optional, Tuple
+import difflib
 import re
 import unicodedata
 import logging
@@ -717,6 +718,108 @@ def normalize_string_for_containment(s: str) -> str:
     return re.sub(r"\s+", " ", norm)
 
 
+_ACTION_FAMILY_MAP: Dict[str, str] = {
+    "add": "write",
+    "store": "write",
+    "save": "write",
+    "create": "write",
+    "insert": "write",
+    "record": "write",
+    "log": "write",
+    "set": "write",
+    "make": "write",
+    "put": "write",
+    "new": "write",
+    "post": "write",
+    "update": "modify",
+    "edit": "modify",
+    "modify": "modify",
+    "change": "modify",
+    "reschedule": "modify",
+    "rename": "modify",
+    "delete": "remove",
+    "remove": "remove",
+    "erase": "remove",
+    "clear": "remove",
+    "purge": "remove",
+    "unlink": "remove",
+    "get": "read",
+    "fetch": "read",
+    "lookup": "read",
+    "find": "read",
+    "search": "read",
+    "list": "read",
+    "read": "read",
+    "show": "read",
+    "check": "read",
+    "send": "send",
+    "email": "send",
+    "mail": "send",
+    "notify": "send",
+    "message": "send",
+}
+
+
+def _normalize_tool_tokens(name: str) -> Tuple[List[str], List[str]]:
+    """Split a snake/camel tool name into lowercase normalized tokens and canonical stems."""
+    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(name or ""))
+    raw_toks = [t.lower() for t in re.split(r"[^a-zA-Z0-9]+", spaced) if t]
+    stems: List[str] = []
+    for tok in raw_toks:
+        stem = tok[:-1] if len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss") else tok
+        stems.append(_ACTION_FAMILY_MAP.get(stem, stem))
+    return raw_toks, stems
+
+
+def suggest_registered_tools(
+    requested_name: str,
+    candidate_names: Optional[Iterable[str]] = None,
+    limit: int = 3,
+) -> List[Dict[str, Any]]:
+    """
+    Dynamically rank closest valid registered tools from TOOL_METADATA for LLM self-correction.
+    Zero hardcoded per-tool mappings: scores morphological stem overlap, action-family match,
+    and sequence similarity across registered tool names.
+    """
+    req_raw, req_stems = _normalize_tool_tokens(requested_name)
+    req_stem_set = set(req_stems)
+    req_norm = "_".join(req_raw)
+    pool = list(candidate_names) if candidate_names is not None else list(TOOL_METADATA.keys())
+    scored: List[Tuple[float, str]] = []
+    for cand in pool:
+        if cand not in TOOL_METADATA:
+            continue
+        c_raw, c_stems = _normalize_tool_tokens(cand)
+        c_stem_set = set(c_stems)
+        overlap = len(req_stem_set & c_stem_set)
+        non_verb_req = {t for t in req_raw if t not in _ACTION_FAMILY_MAP}
+        non_verb_cand = {
+            (t[:-1] if len(t) > 4 and t.endswith("s") and not t.endswith("ss") else t)
+            for t in c_raw if t not in _ACTION_FAMILY_MAP
+        }
+        non_verb_req_stems = {
+            (t[:-1] if len(t) > 4 and t.endswith("s") and not t.endswith("ss") else t)
+            for t in non_verb_req
+        }
+        noun_overlap = len(non_verb_req_stems & non_verb_cand)
+        seq_ratio = difflib.SequenceMatcher(None, req_norm, cand.lower()).ratio()
+        score = (noun_overlap * 3.0) + (overlap * 1.5) + seq_ratio
+        if noun_overlap > 0 or overlap >= 2 or seq_ratio >= 0.62:
+            scored.append((score, cand))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    suggestions: List[Dict[str, Any]] = []
+    for _, cand in scored[:max(1, int(limit or 3))]:
+        p_meta = TOOL_METADATA[cand].get("parameters", {})
+        req_params = [k for k, v in p_meta.items() if isinstance(v, dict) and v.get("required")]
+        opt_params = [k for k, v in p_meta.items() if isinstance(v, dict) and not v.get("required")]
+        suggestions.append({
+            "name": cand,
+            "required": req_params,
+            "optional": opt_params[:6],
+        })
+    return suggestions
+
+
 def get_tool_metadata(tool_name: str) -> Dict[str, Any]:
     """Return single-source-of-truth metadata; unlisted tools fail closed as high-risk."""
     meta = TOOL_METADATA.get(tool_name)
@@ -799,13 +902,23 @@ def validate_tool_call_parameters(
 
     meta = get_tool_metadata(tool_name)
     if meta.get("unlisted"):
+        suggestions = suggest_registered_tools(tool_name, limit=3)
+        sug_names = [s["name"] for s in suggestions]
+        hint = (
+            f"Use one of these registered tools instead: {', '.join(sug_names)}."
+            if sug_names
+            else "Inspect the currently provided tool schemas and call only a registered tool."
+        )
         return False, {
             "status": "error",
             "error": "unlisted_tool_blocked",
             "action": tool_name,
             "tool_name": tool_name,
             "message": f"Tool '{tool_name}' is not registered in TOOL_METADATA and cannot execute.",
-            "next_options": ["ask_user"]
+            "suggested_tools": suggestions,
+            "hint": hint,
+            "retry_with_suggested_tool": bool(suggestions),
+            "next_options": sug_names or ["ask_user"],
         }
     params_meta = meta.get("parameters", {})
     missing = []

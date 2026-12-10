@@ -3,6 +3,8 @@ Saptic AI — Shared Memory Bubbles (Collaborative Memory) Engine
 Allows users to securely invite friends, family, or colleagues into specific memory bubbles
 (e.g., 'Goa Trip 🏖️', 'House Chores', 'Project Alpha') without leaking personal accounts.
 """
+import hashlib
+import hmac
 import secrets
 import logging
 from datetime import datetime
@@ -10,6 +12,7 @@ from typing import Optional, List, Dict, Any
 
 from sqlalchemy import text
 import db
+from core.security import _app_signing_secret
 from timing import IST
 
 logger = logging.getLogger("saptic_shared_bubble")
@@ -40,9 +43,17 @@ def create_bubble_share_invite(owner_chat_id: int, bubble_slug: str, permission:
                         {"uid": owner_uid, "s": slug}
                     ).mappings().first()
 
-        # Generate unambiguous invite code using bubble ID
-        bubble_id_val = bubble["id"] if bubble else 1
-        invite_code = f"SAPTIC-{bubble_id_val}-{secrets.token_hex(2).upper()}"
+        # Generate HMAC-signed invite code bound to bubble_id + nonce (cannot be forged)
+        if not bubble:
+            return {"status": "error", "message": "Unable to initialize shared bubble."}
+        bubble_id_val = int(bubble["id"])
+        nonce = secrets.token_hex(4).upper()
+        sig = hmac.new(
+            _app_signing_secret(),
+            f"{bubble_id_val}:{nonce}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()[:8].upper()
+        invite_code = f"SAPTIC-{bubble_id_val}-{nonce}-{sig}"
 
         return {
             "status": "success",
@@ -54,41 +65,37 @@ def create_bubble_share_invite(owner_chat_id: int, bubble_slug: str, permission:
             "instructions": f"Apne dost ya family member ko yeh command bhejein: /join_bubble {invite_code}",
         }
     except Exception as exc:
-        logger.error(f"create_bubble_share_invite error: {exc}")
-        return {"status": "error", "message": str(exc), "invite_code": f"SAPTIC-{slug.upper()[:4]}-{secrets.token_hex(2).upper()}"}
+        logger.error("create_bubble_share_invite error: %s", type(exc).__name__)
+        return {"status": "error", "message": "Failed to create shared bubble invite."}
 
 
 def join_shared_bubble(invited_chat_id: int, invite_code: str) -> Dict[str, Any]:
-    """Joins a user into a shared memory bubble via invite code."""
+    """Joins a user into a shared memory bubble via HMAC-verified invite code."""
     code = (invite_code or "").strip().upper()
     if not code.startswith("SAPTIC-"):
         return {"status": "error", "message": "Invalid invite code format."}
 
-    # Extract bubble identifier from code: SAPTIC-<ident>-<hex>
+    # Format: SAPTIC-<bubble_id>-<nonce>-<hmac8>
     parts = code.split("-")
-    if len(parts) < 3:
-        return {"status": "error", "message": "Invalid code format."}
-    
-    bubble_ident = parts[1]
+    if len(parts) != 4 or not parts[1].isdigit() or not parts[2] or not parts[3]:
+        return {"status": "error", "message": "Invalid or malformed invite code."}
+
+    bubble_id_val = int(parts[1])
+    nonce, given_sig = parts[2], parts[3]
+    expected_sig = hmac.new(
+        _app_signing_secret(),
+        f"{bubble_id_val}:{nonce}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:8].upper()
+    if not hmac.compare_digest(given_sig, expected_sig):
+        return {"status": "error", "message": "Invalid or tampered invite code."}
 
     try:
         with db.engine.begin() as conn:
-            # 1. Look up by bubble ID if integer
-            if bubble_ident.isdigit():
-                bubble = conn.execute(
-                    text("SELECT id, user_id, name, slug FROM memory_bubbles WHERE id = :bid"),
-                    {"bid": int(bubble_ident)}
-                ).mappings().first()
-            else:
-                bubble = conn.execute(
-                    text("SELECT id, user_id, name, slug FROM memory_bubbles WHERE LOWER(slug) = :s LIMIT 1"),
-                    {"s": bubble_ident.lower()}
-                ).mappings().first()
-                if not bubble:
-                    bubble = conn.execute(
-                        text("SELECT id, user_id, name, slug FROM memory_bubbles WHERE LOWER(slug) LIKE :s LIMIT 1"),
-                        {"s": f"{bubble_ident.lower()}%"}
-                    ).mappings().first()
+            bubble = conn.execute(
+                text("SELECT id, user_id, name, slug FROM memory_bubbles WHERE id = :bid"),
+                {"bid": bubble_id_val},
+            ).mappings().first()
 
             if not bubble:
                 return {"status": "error", "message": "Shared bubble not found or expired."}
@@ -126,8 +133,8 @@ def join_shared_bubble(invited_chat_id: int, invite_code: str) -> Dict[str, Any]
             "message": f"🎉 Successfully joined shared bubble: '{bubble['name']}'! Ab aap is bubble mein notes aur updates share kar sakte hain."
         }
     except Exception as exc:
-        logger.error(f"join_shared_bubble error: {exc}")
-        return {"status": "error", "message": str(exc)}
+        logger.error("join_shared_bubble error: %s", type(exc).__name__)
+        return {"status": "error", "message": "Unable to join shared bubble right now."}
 
 
 def get_shared_bubbles_for_user(chat_id: int) -> List[Dict[str, Any]]:

@@ -17,9 +17,11 @@ import db
 from core.cache import BoundedTTLCache
 from utilities import get_weather
 
+from schedule.shutdown import claim_watchdog_slot, is_shutting_down, replay_telegram_dead_letters
+
 logger = logging.getLogger("peculiar_heartbeat")
 
-# Bounded in-memory tracking of dispatched alerts (512 MB safe)
+# DB-backed watchdog deduplication replaces volatile RAM caches (retained as module aliases if inspected)
 _EVENING_WRAPUP_SENT = BoundedTTLCache("heartbeat.evening_wrapup", maxsize=100, ttl=86400)
 
 def _configured_fallback_chat_ids() -> list:
@@ -108,6 +110,8 @@ async def check_evening_wrapup(now_ist: datetime):
         for cid in get_active_target_chat_ids():
             try:
                 if db.is_evening_wrapup_sent(cid, today_str):
+                    continue
+                if not claim_watchdog_slot(f"{today_str}_{cid}_evening", ttl_seconds=86400):
                     continue
                 # Mark as dispatched atomically in DB and memory
                 db.record_evening_wrapup_sent(cid, today_str)
@@ -294,78 +298,191 @@ _BDAY_WATCHDOG_SENT = BoundedTTLCache("heartbeat.bday_watchdog", maxsize=100, tt
 _FOLLOWUP_SENT = BoundedTTLCache("heartbeat.followup", maxsize=100, ttl=86400)
 _WARMTH_SENT = BoundedTTLCache("heartbeat.warmth", maxsize=100, ttl=604800)
 
+def _bulk_expiring_subscriptions_by_chat(days_ahead: int = 3) -> Dict[int, List[Dict[str, Any]]]:
+    """Set-based single SQL query across all active users for expiring trials/renewals."""
+    today = timeutil.today(IST)
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(
+                db.text("""
+                    SELECT u.telegram_chat_id, s.service_name, s.amount,
+                           s.next_renewal_date, s.is_trial, s.trial_expiry_date, s.cancel_url
+                    FROM user_subscriptions s
+                    JOIN users u ON u.id = s.user_id
+                    WHERE s.status = 'active' AND u.telegram_chat_id > 0
+                    ORDER BY COALESCE(s.trial_expiry_date, s.next_renewal_date) ASC
+                    LIMIT 500
+                """)
+            ).mappings().all()
+        for r in rows:
+            cid = int(r["telegram_chat_id"])
+            if r.get("is_trial") and r.get("trial_expiry_date"):
+                t_date = r["trial_expiry_date"]
+                if isinstance(t_date, str):
+                    t_date = date.fromisoformat(t_date)
+                delta = (t_date - today).days
+                if 0 <= delta <= days_ahead:
+                    grouped.setdefault(cid, []).append({
+                        "kind": "trial_expiring",
+                        "service": r["service_name"],
+                        "days_remaining": delta,
+                        "date": str(t_date),
+                        "amount": r.get("amount") or "N/A",
+                        "cancel_url": r.get("cancel_url"),
+                    })
+            elif r.get("next_renewal_date"):
+                r_date = r["next_renewal_date"]
+                if isinstance(r_date, str):
+                    r_date = date.fromisoformat(r_date)
+                delta = (r_date - today).days
+                if 0 <= delta <= days_ahead:
+                    grouped.setdefault(cid, []).append({
+                        "kind": "renewal_upcoming",
+                        "service": r["service_name"],
+                        "days_remaining": delta,
+                        "date": str(r_date),
+                        "amount": r.get("amount") or "N/A",
+                        "cancel_url": r.get("cancel_url"),
+                    })
+    except Exception as exc:
+        logger.debug("Bulk subscription watchdog query skipped: %s", type(exc).__name__)
+    return grouped
+
+
+def _bulk_upcoming_birthdays_by_chat(days_ahead: int = 2) -> Dict[int, List[Dict[str, Any]]]:
+    """Set-based single SQL query across all active users for upcoming birthdays."""
+    today = timeutil.today(IST)
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(
+                db.text("""
+                    SELECT u.telegram_chat_id, ur.name, ur.relationship, ur.birthday
+                    FROM user_relationships ur
+                    JOIN users u ON u.id = ur.user_id
+                    WHERE ur.birthday IS NOT NULL AND u.telegram_chat_id > 0
+                    LIMIT 1000
+                """)
+            ).mappings().all()
+        for r in rows:
+            bday = r.get("birthday")
+            if not bday:
+                continue
+            try:
+                if isinstance(bday, str):
+                    bday = date.fromisoformat(bday)
+                bday_this_year = date(today.year, bday.month, bday.day)
+                delta = (bday_this_year - today).days
+                if 0 <= delta <= days_ahead:
+                    cid = int(r["telegram_chat_id"])
+                    grouped.setdefault(cid, []).append({
+                        "name": r["name"],
+                        "relationship": r["relationship"],
+                        "date": bday_this_year,
+                        "days_remaining": delta,
+                    })
+            except ValueError:
+                pass
+    except Exception as exc:
+        logger.debug("Bulk birthday watchdog query skipped: %s", type(exc).__name__)
+    return grouped
+
+
+def _bulk_due_followups_by_chat() -> Dict[int, List[Dict[str, Any]]]:
+    """Set-based single SQL query across all active users for overdue followups."""
+    today = timeutil.today(IST)
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    try:
+        with db.engine.connect() as conn:
+            rows = conn.execute(
+                db.text("""
+                    SELECT u.telegram_chat_id, pf.id, pf.recipient, pf.subject, pf.notes, pf.due_date
+                    FROM pending_followups pf
+                    JOIN users u ON u.id = pf.user_id
+                    WHERE pf.status = 'pending' AND pf.due_date <= :today AND u.telegram_chat_id > 0
+                    ORDER BY pf.due_date ASC
+                    LIMIT 500
+                """),
+                {"today": today},
+            ).mappings().all()
+        for r in rows:
+            cid = int(r["telegram_chat_id"])
+            grouped.setdefault(cid, []).append({
+                "id": r["id"],
+                "recipient": r["recipient"],
+                "subject": r["subject"],
+                "notes": r.get("notes"),
+                "due_date": r.get("due_date"),
+            })
+    except Exception as exc:
+        logger.debug("Bulk followup watchdog query skipped: %s", type(exc).__name__)
+    return grouped
+
+
 async def check_subscription_watchdog_daily(now_ist: datetime):
-    """Daily check for free-trials and subscriptions expiring in the next 3 days."""
+    """Daily set-based check for free-trials and subscriptions expiring in the next 3 days."""
     today_str = str(now_ist.date())
     if now_ist.hour == 10 and 0 <= now_ist.minute <= 10:
-        from services.subscription_service import check_expiring_subscriptions
-        for cid in get_active_target_chat_ids():
+        grouped = await asyncio.to_thread(_bulk_expiring_subscriptions_by_chat, 3)
+        for cid, expiring in grouped.items():
             key = f"{today_str}_{cid}_sub"
-            if key in _SUB_WATCHDOG_SENT:
+            if not claim_watchdog_slot(key, ttl_seconds=86400):
                 continue
-            _SUB_WATCHDOG_SENT[key] = True
             try:
-                expiring = await asyncio.to_thread(check_expiring_subscriptions, cid, 3)
-                if expiring:
-                    lines = ["⚠️ **Subscription & Free-Trial Watchdog Alert:**\n"]
-                    for it in expiring:
-                        if it.get("kind") == "trial_expiring":
-                            lines.append(f"• ⏳ **{it['service']}** free trial {it['days_remaining']} din me expire ho raha hai ({it['date']})!")
-                            if it.get("cancel_url"):
-                                lines.append(f"  👉 Cancel Link: {it['cancel_url']}")
-                        else:
-                            amt = f"₹{it['amount']}" if it.get('amount') else ""
-                            lines.append(f"• 💳 **{it['service']}** auto-renew hone wala hai {it['days_remaining']} din me ({it['date']}) {amt}!")
-                            if it.get("cancel_url"):
-                                lines.append(f"  👉 Manage: {it['cancel_url']}")
-                    lines.append("\nAgar renew nahi karna hai toh samay par cancel kar lein taaki auto-debit na ho.")
-                    await broadcast_alert("\n".join(lines), specific_chat_id=cid)
+                lines = ["⚠️ **Subscription & Free-Trial Watchdog Alert:**\n"]
+                for it in expiring:
+                    if it.get("kind") == "trial_expiring":
+                        lines.append(f"• ⏳ **{it['service']}** free trial {it['days_remaining']} din me expire ho raha hai ({it['date']})!")
+                        if it.get("cancel_url"):
+                            lines.append(f"  👉 Cancel Link: {it['cancel_url']}")
+                    else:
+                        amt = f"₹{it['amount']}" if it.get('amount') else ""
+                        lines.append(f"• 💳 **{it['service']}** auto-renew hone wala hai {it['days_remaining']} din me ({it['date']}) {amt}!")
+                        if it.get("cancel_url"):
+                            lines.append(f"  👉 Manage: {it['cancel_url']}")
+                lines.append("\nAgar renew nahi karna hai toh samay par cancel kar lein taaki auto-debit na ho.")
+                await broadcast_alert("\n".join(lines), specific_chat_id=cid)
             except Exception as e:
-                logger.error(f"Subscription watchdog error for {cid}: {e}")
+                logger.error(f"Subscription watchdog error for {cid}: {type(e).__name__}")
 
 async def check_birthday_watchdog_daily(now_ist: datetime):
-    """Daily check for upcoming birthdays in the user's relationship graph."""
+    """Daily set-based check for upcoming birthdays in the user relationship graph."""
     today_str = str(now_ist.date())
     if now_ist.hour == 9 and 0 <= now_ist.minute <= 10:
-        from services.relationship_service import get_upcoming_birthdays
-        for cid in get_active_target_chat_ids():
+        grouped = await asyncio.to_thread(_bulk_upcoming_birthdays_by_chat, 2)
+        for cid, bdays in grouped.items():
             key = f"{today_str}_{cid}_bday"
-            if key in _BDAY_WATCHDOG_SENT:
+            if not claim_watchdog_slot(key, ttl_seconds=86400):
                 continue
-            _BDAY_WATCHDOG_SENT[key] = True
             try:
-                bdays = await asyncio.to_thread(get_upcoming_birthdays, cid, 2)
-                if bdays:
-                    lines = ["🎂 **Upcoming Birthday Watchdog Alert:**\n"]
-                    for b in bdays:
-                        when_str = "aaj hai! 🎉" if b['days_remaining'] == 0 else (f"kal ({b['date'].strftime('%d %b')}) hai!" if b['days_remaining'] == 1 else f"{b['days_remaining']} din me ({b['date'].strftime('%d %b')}) hai!")
-                        lines.append(f"• **{b['name']}** ({b['relationship']}) ka birthday {when_str}")
-                    lines.append("\nKya aapko koi reminder lagana hai ya wish prepare karni hai?")
-                    await broadcast_alert("\n".join(lines), specific_chat_id=cid)
+                lines = ["🎂 **Upcoming Birthday Watchdog Alert:**\n"]
+                for b in bdays:
+                    when_str = "aaj hai! 🎉" if b['days_remaining'] == 0 else (f"kal ({b['date'].strftime('%d %b')}) hai!" if b['days_remaining'] == 1 else f"{b['days_remaining']} din me ({b['date'].strftime('%d %b')}) hai!")
+                    lines.append(f"• **{b['name']}** ({b['relationship']}) ka birthday {when_str}")
+                lines.append("\nKya aapko koi reminder lagana hai ya wish prepare karni hai?")
+                await broadcast_alert("\n".join(lines), specific_chat_id=cid)
             except Exception as e:
-                logger.error(f"Birthday watchdog error for {cid}: {e}")
+                logger.error(f"Birthday watchdog error for {cid}: {type(e).__name__}")
 
 
 async def check_pending_followups_daily(now_ist: datetime):
-    """Daily check at 11:00 AM IST for communications waiting for reply past 3 days."""
+    """Daily set-based check at 11:00 AM IST for communications waiting for reply past 3 days."""
     today_str = str(now_ist.date())
     if now_ist.hour == 11 and 0 <= now_ist.minute <= 10:
-        from services.followup_service import get_due_followups
-        for cid in get_active_target_chat_ids():
+        grouped = await asyncio.to_thread(_bulk_due_followups_by_chat)
+        for cid, due in grouped.items():
             key = f"{today_str}_{cid}_followup"
-            if key in _FOLLOWUP_SENT:
+            if not claim_watchdog_slot(key, ttl_seconds=86400):
                 continue
-            _FOLLOWUP_SENT[key] = True
             try:
-                due = await asyncio.to_thread(get_due_followups, cid)
-                if due:
-                    lines = ["📬 **Follow-up & Ghosting Watchdog Alert:**\n"]
-                    for d in due:
-                        lines.append(f"• **{d['recipient']}** ko '{d['subject']}' bheje 3+ din ho chuke hain, abhi tak reply nahi aaya.")
-                    lines.append("\nKya polite follow-up draft karun ya ise resolve mark karein? (`/resolve_followup <ID>`)")
-                    await broadcast_alert("\n".join(lines), specific_chat_id=cid)
+                lines = ["📬 **Follow-up & Ghosting Watchdog Alert:**\n"]
+                for d in due:
+                    lines.append(f"• **{d['recipient']}** ko '{d['subject']}' bheje 3+ din ho chuke hain, abhi tak reply nahi aaya.")
+                lines.append("\nKya polite follow-up draft karun ya ise resolve mark karein? (`/resolve_followup <ID>`)")
+                await broadcast_alert("\n".join(lines), specific_chat_id=cid)
             except Exception as e:
-                logger.error(f"Followup watchdog error for {cid}: {e}")
+                logger.error(f"Followup watchdog error for {cid}: {type(e).__name__}")
 
 
 async def check_relationship_warmth_weekly(now_ist: datetime):
@@ -375,9 +492,8 @@ async def check_relationship_warmth_weekly(now_ist: datetime):
         from services.relationship_service import get_dormant_relationships
         for cid in get_active_target_chat_ids():
             key = f"{week_str}_{cid}_warmth"
-            if key in _WARMTH_SENT:
+            if not claim_watchdog_slot(key, ttl_seconds=604800):
                 continue
-            _WARMTH_SENT[key] = True
             try:
                 dormant = await asyncio.to_thread(get_dormant_relationships, cid, 30)
                 if dormant:
@@ -414,7 +530,7 @@ async def heartbeat_loop():
     logger.info("Starting Proactive Heartbeat Daemon...")
     await asyncio.sleep(15)  # initial delay for startup
     tick = 0
-    while True:
+    while not is_shutting_down():
         try:
             now_ist = timeutil.now(IST)
             await _ping_keep_alive(now_ist)
@@ -424,6 +540,11 @@ async def heartbeat_loop():
             await check_pending_followups_daily(now_ist)
             await check_relationship_warmth_weekly(now_ist)
             await roll_daily_recurring_reminders(now_ist)
+            try:
+                from main import tg
+                await replay_telegram_dead_letters(tg, limit=5)
+            except Exception as dl_err:
+                logger.debug(f"Heartbeat dead-letter replay notice: {dl_err}")
             if tick % 10 == 0:
                 try:
                     from memory.store import backfill_null_embeddings

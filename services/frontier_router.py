@@ -28,76 +28,80 @@ import core.timeutil as timeutil
 
 logger = logging.getLogger("peculiar_frontier")
 
+from security.schemas import StrictModel
+from security.upload_guard import MAX_DOCUMENT_BYTES, read_bounded_upload
+
 router = APIRouter(prefix="/api", tags=["Frontier Memorae Engine"])
 
 # ---------------------------------------------------------------------------
-# Models
+# Models (StrictModel enforces extra='forbid' & bounded lengths)
 # ---------------------------------------------------------------------------
 
-class ChatRequest(BaseModel):
-    message: str = Field(..., description="User message or prompt")
+class ChatRequest(StrictModel):
+    message: str = Field(..., min_length=1, max_length=4000, description="User message or prompt")
     chat_id: Optional[int] = Field(None, description="Telegram chat ID or User ID")
-    bubble_slug: Optional[str] = Field("everything", description="Target memory bubble (everything, work, travel, health, finance)")
+    bubble_slug: Optional[str] = Field("everything", max_length=64, description="Target memory bubble")
     stream: bool = Field(True, description="Whether to stream ReAct reasoning steps via NDJSON/SSE")
 
-class CreateBubbleRequest(BaseModel):
-    slug: str
-    name: str
-    color_hex: Optional[str] = "#6366F1"
-    icon_name: Optional[str] = "Folder"
+class CreateBubbleRequest(StrictModel):
+    slug: str = Field(..., min_length=1, max_length=64)
+    name: str = Field(..., min_length=1, max_length=100)
+    color_hex: Optional[str] = Field("#6366F1", pattern=r"^#[0-9a-fA-F]{3,8}$")
+    icon_name: Optional[str] = Field("Folder", max_length=40)
 
-class ExtensionSaveRequest(BaseModel):
-    url: Optional[str] = None
-    title: Optional[str] = None
-    content: Optional[str] = None
-    bubble_slug: Optional[str] = "everything"
-    tags: Optional[List[str]] = Field(default_factory=list)
+class ExtensionSaveRequest(StrictModel):
+    url: Optional[str] = Field(None, max_length=2048)
+    title: Optional[str] = Field(None, max_length=300)
+    content: Optional[str] = Field(None, max_length=10000)
+    bubble_slug: Optional[str] = Field("everything", max_length=64)
+    tags: Optional[List[str]] = Field(default_factory=list, max_length=25)
     chat_id: Optional[int] = None
 
-class TTSRequest(BaseModel):
-    text: str
-    voice_id: Optional[str] = None
+class TTSRequest(StrictModel):
+    text: str = Field(..., min_length=1, max_length=4000)
+    voice_id: Optional[str] = Field(None, max_length=64)
 
-class RegisterMCPRequest(BaseModel):
-    server_name: str
-    server_url: str
-    auth_token: Optional[str] = None
+class RegisterMCPRequest(StrictModel):
+    server_name: str = Field(..., min_length=1, max_length=80)
+    server_url: str = Field(..., min_length=8, max_length=1024)
+    auth_token: Optional[str] = Field(None, max_length=512)
 
-class UpsertRelationshipRequest(BaseModel):
-    name: str
-    relationship: str
-    phone: Optional[str] = None
-    email: Optional[str] = None
-    birthday: Optional[str] = None
-    notes: Optional[str] = None
+class UpsertRelationshipRequest(StrictModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    relationship: str = Field(..., min_length=1, max_length=80)
+    phone: Optional[str] = Field(None, max_length=32)
+    email: Optional[str] = Field(None, max_length=254)
+    birthday: Optional[str] = Field(None, max_length=32)
+    notes: Optional[str] = Field(None, max_length=2000)
 
-class UpsertSubscriptionRequest(BaseModel):
-    service_name: str
-    amount: Optional[float] = None
-    billing_cycle: Optional[str] = "monthly"
-    next_renewal_date: Optional[str] = None
+class UpsertSubscriptionRequest(StrictModel):
+    service_name: str = Field(..., min_length=1, max_length=120)
+    amount: Optional[float] = Field(None, ge=0, le=10000000)
+    billing_cycle: Optional[str] = Field("monthly", max_length=32)
+    next_renewal_date: Optional[str] = Field(None, max_length=32)
     is_trial: Optional[bool] = False
-    trial_expiry_date: Optional[str] = None
-    cancel_url: Optional[str] = None
+    trial_expiry_date: Optional[str] = Field(None, max_length=32)
+    cancel_url: Optional[str] = Field(None, max_length=1024)
 
-class ShareBubbleRequest(BaseModel):
-    bubble_slug: str
-    permission: Optional[str] = "read_write"
+class ShareBubbleRequest(StrictModel):
+    bubble_slug: str = Field(..., min_length=1, max_length=64)
+    permission: Optional[str] = Field("read_write", pattern=r"^(read|read_write)$")
 
-class JoinBubbleRequest(BaseModel):
-    invite_code: str
+class JoinBubbleRequest(StrictModel):
+    invite_code: str = Field(..., min_length=6, max_length=128)
 
-class CreateFollowupRequest(BaseModel):
-    recipient: str
-    subject: str
-    notes: Optional[str] = None
-    days_ahead: Optional[int] = 3
+class CreateFollowupRequest(StrictModel):
+    recipient: str = Field(..., min_length=1, max_length=254)
+    subject: str = Field(..., min_length=1, max_length=300)
+    notes: Optional[str] = Field(None, max_length=2000)
+    days_ahead: Optional[int] = Field(3, ge=0, le=365)
 
 
 def resolve_chat_id(request: Request, body_chat_id: Optional[int] = None) -> int:
-    """Extracts verified chat_id from signed Bearer token, or header/body in explicit dev/test mode."""
+    """Extracts verified chat_id from signed Bearer token (with session_version check), enforces tiered rate limits."""
     from fastapi import HTTPException
     from core.security import decode_user_token, is_unverified_chat_id_allowed
+    from security.rate_limiter import check_tiered_route_limit
 
     header_cid = request.headers.get("X-Chat-Id") or request.headers.get("X-Telegram-Chat-Id")
     query_cid = request.query_params.get("chat_id")
@@ -112,22 +116,32 @@ def resolve_chat_id(request: Request, body_chat_id: Optional[int] = None) -> int
             except (TypeError, ValueError):
                 raise HTTPException(status_code=400, detail="Invalid chat_id parameter.")
 
+    resolved_cid: Optional[int] = None
     auth_hdr = request.headers.get("Authorization", "").strip()
     if auth_hdr.lower().startswith("bearer "):
         tok = auth_hdr.split(" ", 1)[1].strip()
         payload = decode_user_token(tok)
         if payload and payload.get("cid"):
-            tok_cid = db.canonical_chat_id(int(payload["cid"]))
+            cid_val = int(payload["cid"])
+            tok_sv = int(payload.get("sv", 1))
+            cur_sv = db.get_user_session_version(cid_val)
+            if tok_sv != cur_sv:
+                raise HTTPException(status_code=401, detail="Session has been revoked. Please sign in again.")
+            tok_cid = db.canonical_chat_id(cid_val)
             if candidate_cid and db.canonical_chat_id(candidate_cid) != tok_cid:
                 raise HTTPException(status_code=403, detail="Cross-account chat_id access denied.")
-            return tok_cid
-        if not is_unverified_chat_id_allowed():
+            resolved_cid = tok_cid
+        elif not is_unverified_chat_id_allowed():
             raise HTTPException(status_code=401, detail="Invalid or expired authorization token.")
 
-    if candidate_cid and is_unverified_chat_id_allowed():
-        return db.canonical_chat_id(candidate_cid)
+    if resolved_cid is None and candidate_cid and is_unverified_chat_id_allowed():
+        resolved_cid = db.canonical_chat_id(candidate_cid)
 
-    raise HTTPException(status_code=401, detail="Authentication or valid chat_id required.")
+    if resolved_cid is None:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    check_tiered_route_limit(request, chat_id=resolved_cid)
+    return resolved_cid
 
 
 # ---------------------------------------------------------------------------
@@ -339,14 +353,17 @@ async def upload_asset_endpoint(
     routes to the appropriate bubble, and stores vector embedding.
     """
     cid = resolve_chat_id(request, chat_id)
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="Empty file uploaded.")
+    file_bytes, _kind, detected_mime, safe_ext = await read_bounded_upload(
+        file,
+        max_bytes=MAX_DOCUMENT_BYTES,
+        allowed_kinds=("pdf", "text", "image", "audio"),
+    )
 
+    safe_filename = f"{os.path.splitext(os.path.basename(file.filename or 'uploaded_asset'))[0][:40]}{safe_ext}"
     res = await process_and_ingest_asset(
         file_bytes=file_bytes,
-        filename=file.filename or "uploaded_asset",
-        content_type=file.content_type,
+        filename=safe_filename,
+        content_type=detected_mime,
         chat_id=cid,
         caption=caption or "",
         preferred_bubble=bubble_slug
@@ -377,26 +394,47 @@ async def extension_save(req: ExtensionSaveRequest, request: Request):
 # ---------------------------------------------------------------------------
 
 @router.post("/assistant/tts")
-async def text_to_speech(req: TTSRequest):
+async def text_to_speech(req: TTSRequest, request: Request):
     """Synthesizes high-fidelity speech from text using ElevenLabs with neural fallback."""
+    from security.quota_manager import check_user_quota, record_user_quota_usage
+    cid = resolve_chat_id(request)
+    allowed, q_info = check_user_quota(cid, estimated_tokens=150, estimated_cost_usd=0.002)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Daily or monthly AI quota exceeded.",
+            headers={"Retry-After": str((q_info or {}).get("retry_after", 3600))},
+        )
     try:
         audio_bytes = await synthesize_speech(req.text, voice_id=req.voice_id)
+        record_user_quota_usage(cid, tokens=max(50, len(req.text) // 4), requests=1, cost_usd=0.002)
         return Response(content=audio_bytes, media_type="audio/mpeg")
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"TTS synthesis failed: {exc}")
+    except Exception:
+        raise HTTPException(status_code=500, detail="TTS synthesis temporarily unavailable.")
 
 
 @router.get("/assistant/briefing/audio")
 async def morning_briefing_audio(request: Request, chat_id: Optional[int] = Query(None)):
     """Generates today's executive morning briefing as an audio stream (MP3)."""
+    from security.quota_manager import check_user_quota, record_user_quota_usage
     cid = resolve_chat_id(request, chat_id)
+    allowed, q_info = check_user_quota(cid, estimated_tokens=300, estimated_cost_usd=0.003)
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Daily or monthly AI quota exceeded.",
+            headers={"Retry-After": str((q_info or {}).get("retry_after", 3600))},
+        )
     try:
         audio_bytes, text_script = await generate_morning_audio_briefing(cid)
         if not audio_bytes:
             raise HTTPException(status_code=500, detail="Could not generate briefing audio.")
+        record_user_quota_usage(cid, tokens=max(100, len(text_script or "") // 4), requests=1, cost_usd=0.003)
         return Response(content=audio_bytes, media_type="audio/mpeg")
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Audio briefing error: {exc}")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=500, detail="Audio briefing service temporarily unavailable.")
 
 
 # ---------------------------------------------------------------------------
@@ -413,14 +451,17 @@ async def list_mcp_servers(request: Request):
 
 @router.post("/connectors/mcp")
 async def register_mcp_server(req: RegisterMCPRequest, request: Request):
-    """Registers an MCP server, queries its tools, and caches the schema."""
+    """Registers an MCP server after SSRF validation, queries its tools, and caches the schema."""
     cid = resolve_chat_id(request)
-    tools = await discover_and_cache_mcp_tools(
-        chat_id=cid,
-        server_name=req.server_name,
-        server_url=req.server_url,
-        auth_token=req.auth_token
-    )
+    try:
+        tools = await discover_and_cache_mcp_tools(
+            chat_id=cid,
+            server_name=req.server_name,
+            server_url=req.server_url,
+            auth_token=req.auth_token
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {
         "status": "success",
         "server_name": req.server_name,

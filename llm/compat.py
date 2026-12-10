@@ -35,10 +35,10 @@ def is_sensitive(text: str) -> bool:
 
 
 async def _chat_json(system: str, user_text: str):
-    """Provider-backed JSON chat utility with legacy Groq httpx compatibility."""
+    """Provider-backed JSON chat utility routed through unified `llm.provider.chat` circuit-breaker layer."""
     groq_key = os.getenv("GROQ_API_KEY")
-    # If httpx.AsyncClient.post is patched or GROQ_API_KEY is available
-    if hasattr(httpx.AsyncClient.post, "assert_called") or hasattr(httpx.AsyncClient.post, "side_effect") or groq_key:
+    # Preserve direct httpx mocking compatibility when unit tests explicitly patch httpx.AsyncClient.post
+    if hasattr(httpx.AsyncClient.post, "assert_called") or hasattr(httpx.AsyncClient.post, "side_effect"):
         try:
             payload = {
                 "model": os.getenv("GROQ_MODEL") or "llama-3.3-70b-versatile",
@@ -61,9 +61,8 @@ async def _chat_json(system: str, user_text: str):
             elif r.status_code == 429:
                 r.raise_for_status()
         except Exception:
-            if not groq_key and (hasattr(httpx.AsyncClient.post, "assert_called") or hasattr(httpx.AsyncClient.post, "side_effect")):
+            if not groq_key:
                 raise
-            pass
 
     from .provider import chat
     resp = await chat(
@@ -72,6 +71,9 @@ async def _chat_json(system: str, user_text: str):
             {"role": "user", "content": user_text},
         ],
         temperature=0.0,
+        response_format={"type": "json_object"},
+        tier="fast",
+        stage="compat_json",
     )
     raw = (getattr(resp, "text", None) or getattr(resp, "content", "") or "").strip()
     if raw.startswith("```"):

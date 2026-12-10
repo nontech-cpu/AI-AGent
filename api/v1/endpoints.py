@@ -9,7 +9,23 @@ from typing import Optional, List, Dict, Any
 
 import httpx
 from fastapi import APIRouter, Request, Response, Header, HTTPException, UploadFile, File, Form, Depends, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
+
+from security.access_control import (
+    verify_document_ownership,
+    verify_payment_webhook_signature,
+    verify_reminder_ownership,
+)
+from security.schemas import StrictModel
+from security.upload_guard import (
+    MAX_DOCUMENT_BYTES,
+    MAX_IMAGE_BYTES,
+    MAX_VOICE_BYTES,
+    PRIVATE_UPLOAD_DIR,
+    read_bounded_upload,
+    safe_content_disposition,
+)
 
 import db
 from db import (
@@ -143,6 +159,7 @@ async def _resolve_verified_token_chat_id(raw_token: str) -> Optional[int]:
 
 
 async def get_current_chat_id(
+    request: Request,
     authorization: Optional[str] = Header(None),
     x_chat_id: Optional[int] = Header(None, alias="X-Chat-Id"),
     chat_id: Optional[int] = Query(None)
@@ -154,6 +171,7 @@ async def get_current_chat_id(
     Unverified header/query chat_id fallback is strictly disabled unless ALLOW_UNVERIFIED_CHAT_ID=true.
     """
     from core.security import is_unverified_chat_id_allowed
+    from security.rate_limiter import check_tiered_route_limit
 
     supplied_cid = x_chat_id if x_chat_id is not None else chat_id
     bearer_raw = None
@@ -199,6 +217,7 @@ async def get_current_chat_id(
             _ENSURED_USERS_CACHE.add(int(cid))
         except Exception:
             pass
+    check_tiered_route_limit(request, chat_id=int(cid))
     return int(cid)
 
 
@@ -217,11 +236,11 @@ def get_db_user_id(chat_id: int) -> Optional[int]:
 
 # ---------- Pydantic Schemas ----------
 
-class SessionLoginRequest(BaseModel):
+class SessionLoginRequest(StrictModel):
     chat_id: Optional[int] = Field(None, description="Telegram Chat ID or unique User ID")
-    phone: Optional[str] = Field(None, description="User phone number (optional)")
-    verification_id: Optional[str] = Field(None, description="Verified web login verification token")
-    invite_code: Optional[str] = Field(None, description="Optional invite code to redeem immediately on login")
+    phone: Optional[str] = Field(None, max_length=32, description="User phone number (optional)")
+    verification_id: Optional[str] = Field(None, max_length=128, description="Verified web login verification token")
+    invite_code: Optional[str] = Field(None, max_length=64, description="Optional invite code to redeem immediately on login")
     demo: bool = Field(False, description="Enter isolated sandbox demo account (100000001)")
 
 class SessionResponse(BaseModel):
@@ -240,7 +259,7 @@ class SessionResponse(BaseModel):
     message: str
 
 
-class InviteCodeReq(BaseModel):
+class InviteCodeReq(StrictModel):
     code: str = Field(..., min_length=4, max_length=32)
 
 
@@ -256,9 +275,9 @@ async def require_active_batch_user(chat_id: int = Depends(get_current_chat_id))
         raise HTTPException(status_code=403, detail=msg)
     return chat_id
 
-class ChatRequest(BaseModel):
+class ChatRequest(StrictModel):
     message: str = Field(..., min_length=1, max_length=4000, description="User message text")
-    history: Optional[List[Dict[str, str]]] = Field(default=[], description="Recent conversation turns")
+    history: Optional[List[Dict[str, str]]] = Field(default=[], max_length=30, description="Recent conversation turns")
 
 class ChatResponse(BaseModel):
     reply: str
@@ -274,83 +293,83 @@ class ChatResponse(BaseModel):
     wipe_executed: bool = False
     sync_version: Optional[int] = None
 
-class DocumentQueryReq(BaseModel):
-    query: str = Field(..., min_length=1, description="Question about the uploaded document")
-    doc_id: Optional[str] = Field(None, description="Specific document ID in digital trunk")
+class DocumentQueryReq(StrictModel):
+    query: str = Field(..., min_length=1, max_length=2000, description="Question about the uploaded document")
+    doc_id: Optional[str] = Field(None, max_length=64, description="Specific document ID in digital trunk")
 
-class CrossQueryReq(BaseModel):
-    query: str = Field(..., min_length=1, description="Cross-tool question (e.g., meetings + tasks + priorities)")
+class CrossQueryReq(StrictModel):
+    query: str = Field(..., min_length=1, max_length=2000, description="Cross-tool question (e.g., meetings + tasks + priorities)")
 
 # --- Phase 2 Schemas ---
 
-class BoardCardCreateReq(BaseModel):
-    title: str = Field(..., min_length=1, description="Card title")
-    description: Optional[str] = Field("", description="Card details / notes")
+class BoardCardCreateReq(StrictModel):
+    title: str = Field(..., min_length=1, max_length=300, description="Card title")
+    description: Optional[str] = Field("", max_length=4000, description="Card details / notes")
     status: Optional[str] = Field("queue", pattern="^(queue|this_week|today|done)$", description="Kanban column")
     priority: Optional[str] = Field("medium", pattern="^(low|medium|high)$", description="Priority level")
-    due_date: Optional[str] = Field(None, description="Due date YYYY-MM-DD")
+    due_date: Optional[str] = Field(None, max_length=32, description="Due date YYYY-MM-DD")
 
-class BoardCardMoveReq(BaseModel):
+class BoardCardMoveReq(StrictModel):
     status: str = Field(..., pattern="^(queue|this_week|today|done)$", description="Target column status")
 
-class SmartListCreateReq(BaseModel):
-    name: str = Field(..., min_length=1, description="List name (e.g., Grocery, Packing)")
-    category: Optional[str] = Field("general", description="List category")
-    items: Optional[List[str]] = Field(default_factory=list, description="Initial items for the list")
+class SmartListCreateReq(StrictModel):
+    name: str = Field(..., min_length=1, max_length=120, description="List name (e.g., Grocery, Packing)")
+    category: Optional[str] = Field("general", max_length=64, description="List category")
+    items: Optional[List[str]] = Field(default_factory=list, max_length=200, description="Initial items for the list")
 
 
-class SmartListItemCreateReq(BaseModel):
-    title: str = Field(..., min_length=1, description="Item name")
-    quantity: Optional[str] = Field(None, description="Quantity / spec (e.g. 2 kg, 1 pack)")
+class SmartListItemCreateReq(StrictModel):
+    title: str = Field(..., min_length=1, max_length=200, description="Item name")
+    quantity: Optional[str] = Field(None, max_length=64, description="Quantity / spec (e.g. 2 kg, 1 pack)")
 
-class SmartListItemToggleReq(BaseModel):
+class SmartListItemToggleReq(StrictModel):
     checked: Optional[bool] = Field(None, description="Target checked state (or toggle if null)")
 
-class UserRuleCreateReq(BaseModel):
-    rule: str = Field(..., min_length=3, description="Rule text (e.g., Never schedule meetings before 10 AM)")
+class UserRuleCreateReq(StrictModel):
+    rule: str = Field(..., min_length=3, max_length=500, description="Rule text (e.g., Never schedule meetings before 10 AM)")
 
-class SerendipityActionReq(BaseModel):
+class SerendipityActionReq(StrictModel):
     action: str = Field(..., pattern="^(keep|delete)$", description="Action to perform on memory item")
 
-class ContactMemoryCreateReq(BaseModel):
-    name: str = Field(..., min_length=1, description="Person's name")
-    company: Optional[str] = Field(None, description="Company / Organization")
-    role_title: Optional[str] = Field(None, description="Job title / role")
-    email: Optional[str] = Field(None, description="Email address")
-    phone: Optional[str] = Field(None, description="Phone number")
-    met_at: Optional[str] = Field(None, description="Event / location where you met")
-    context_notes: Optional[str] = Field(None, description="What was discussed / why it mattered")
-    commitments: Optional[str] = Field(None, description="Promises, follow-ups or next steps")
+class ContactMemoryCreateReq(StrictModel):
+    name: str = Field(..., min_length=1, max_length=160, description="Person's name")
+    company: Optional[str] = Field(None, max_length=160, description="Company / Organization")
+    role_title: Optional[str] = Field(None, max_length=160, description="Job title / role")
+    email: Optional[str] = Field(None, max_length=254, description="Email address")
+    phone: Optional[str] = Field(None, max_length=32, description="Phone number")
+    met_at: Optional[str] = Field(None, max_length=200, description="Event / location where you met")
+    context_notes: Optional[str] = Field(None, max_length=4000, description="What was discussed / why it mattered")
+    commitments: Optional[str] = Field(None, max_length=2000, description="Promises, follow-ups or next steps")
 
-class ReminderCreateReq(BaseModel):
-    title: str = Field(..., min_length=1, description="Reminder title")
-    due_date: str = Field(..., description="Due date YYYY-MM-DD")
-    due_time: Optional[str] = Field(None, description="Due time HH:MM")
-    category: Optional[str] = Field("reminder", description="Category (bill, meeting, travel, reminder)")
-    amount: Optional[float] = Field(None, description="Optional amount")
+class ReminderCreateReq(StrictModel):
+    title: str = Field(..., min_length=1, max_length=300, description="Reminder title")
+    due_date: str = Field(..., max_length=32, description="Due date YYYY-MM-DD")
+    due_time: Optional[str] = Field(None, max_length=16, description="Due time HH:MM")
+    category: Optional[str] = Field("reminder", max_length=64, description="Category (bill, meeting, travel, reminder)")
+    amount: Optional[float] = Field(None, ge=0, le=100000000, description="Optional amount")
 
-class ReminderUpdateReq(BaseModel):
-    title: Optional[str] = None
-    due_date: Optional[str] = None
-    due_time: Optional[str] = None
+class ReminderUpdateReq(StrictModel):
+    title: Optional[str] = Field(None, max_length=300)
+    due_date: Optional[str] = Field(None, max_length=32)
+    due_time: Optional[str] = Field(None, max_length=16)
     completed: Optional[bool] = None
 
-class CalendarEventCreateReq(BaseModel):
-    title: str = Field(..., min_length=1, description="Event title")
-    start_iso: str = Field(..., description="Start ISO string (e.g. 2026-10-27T15:00:00)")
-    duration_minutes: Optional[int] = Field(30, description="Duration in minutes")
-    attendees: Optional[List[str]] = Field([], description="Attendee email list")
-    description: Optional[str] = Field("", description="Meeting description")
+class CalendarEventCreateReq(StrictModel):
+    title: str = Field(..., min_length=1, max_length=300, description="Event title")
+    start_iso: str = Field(..., max_length=64, description="Start ISO string (e.g. 2026-10-27T15:00:00)")
+    duration_minutes: Optional[int] = Field(30, ge=1, le=1440, description="Duration in minutes")
+    attendees: Optional[List[str]] = Field([], max_length=50, description="Attendee email list")
+    description: Optional[str] = Field("", max_length=4000, description="Meeting description")
 
-class ListTemplateReq(BaseModel):
-    template_id: str = Field(..., description="Template ID (packing_list, party_planning, home_tasks, study_checklist)")
-    custom_name: Optional[str] = Field(None, description="Custom name for the new list")
+class ListTemplateReq(StrictModel):
+    template_id: str = Field(..., max_length=64, description="Template ID (packing_list, party_planning, home_tasks, study_checklist)")
+    custom_name: Optional[str] = Field(None, max_length=120, description="Custom name for the new list")
 
-class EmergencyVaultReq(BaseModel):
-    item_type: str = Field("imei", description="Item type (imei, passport, ticket, emergency_contact)")
-    title: str = Field(..., description="Item title")
-    value: str = Field(..., description="Secret or vital value")
-    notes: Optional[str] = Field("", description="Context/instructions")
+class EmergencyVaultReq(StrictModel):
+    item_type: str = Field("imei", max_length=40, description="Item type (imei, passport, ticket, emergency_contact)")
+    title: str = Field(..., min_length=1, max_length=160, description="Item title")
+    value: str = Field(..., min_length=1, max_length=2000, description="Secret or vital value")
+    notes: Optional[str] = Field("", max_length=2000, description="Context/instructions")
 
 
 
@@ -556,32 +575,89 @@ async def get_current_user_profile(chat_id: int = Depends(get_current_chat_id)):
 
 
 
+@router.post("/user/privacy/challenge", summary="Issue Short-Lived Single-Use Privacy Challenge Token")
+async def issue_privacy_challenge(
+    action: str = Query("wipe", pattern="^(wipe|revoke)$"),
+    chat_id: int = Depends(get_current_chat_id),
+):
+    """Issues a short-lived single-use challenge token required before `/user/memory/wipe-all` or consent revoke."""
+    from security.prompt_guard import issue_privacy_challenge_token
+    return {
+        "status": "ok",
+        "action": action,
+        "challenge_token": issue_privacy_challenge_token(chat_id, action=action),
+        "expires_in": 300,
+    }
+
+
+def _require_privacy_challenge(
+    request: Request,
+    chat_id: int,
+    challenge_token: Optional[str],
+    expected_actions: tuple,
+) -> None:
+    from security.prompt_guard import verify_privacy_challenge_token
+    supplied = (
+        challenge_token
+        or request.headers.get("X-Privacy-Challenge")
+        or request.headers.get("X-Challenge-Token")
+        or ""
+    ).strip()
+    if not verify_privacy_challenge_token(chat_id, supplied, expected_actions=expected_actions):
+        raise HTTPException(
+            status_code=403,
+            detail="Valid single-use privacy challenge token is required. Request one from POST /api/v1/user/privacy/challenge.",
+        )
+
+
 @router.post("/auth/consent", summary="Grant or Revoke Assistant Consent")
 async def update_consent(
+    request: Request,
     action: str = Query("give", pattern="^(give|revoke)$"),
+    challenge_token: Optional[str] = Query(None, max_length=512),
     chat_id: int = Depends(get_current_chat_id)
 ):
     """
-    Enables or revokes AI assistant storage consent.
+    Enables or revokes AI assistant storage consent (revoke requires single-use privacy challenge).
     """
     if action == "give":
         give_consent(chat_id)
         return {"status": "ok", "consented": True, "message": "Consent granted successfully."}
     else:
-        # Revoke & delete data
+        _require_privacy_challenge(request, chat_id, challenge_token, ("revoke", "wipe"))
+        # Revoke & complete privacy wipe
         delete_user(chat_id)
+        _invalidate_all_app_caches(chat_id)
         return {"status": "ok", "consented": False, "message": "Consent revoked and user data cleared."}
+
+
+@router.post("/revoke", summary="Revoke Consent and Wipe User Account Data")
+async def revoke_account_route(
+    request: Request,
+    challenge_token: Optional[str] = Query(None, max_length=512),
+    chat_id: int = Depends(get_current_chat_id),
+):
+    """Revokes user consent and wipes user data after single-use privacy challenge verification."""
+    _require_privacy_challenge(request, chat_id, challenge_token, ("revoke", "wipe"))
+    delete_user(chat_id)
+    _invalidate_all_app_caches(chat_id)
+    return {"status": "ok", "consented": False, "message": "Account revoked and all user data wiped cleanly."}
 
 
 @router.delete("/user/memory/wipe-all", summary="Master Privacy Wipe: Delete all memories")
 @router.post("/user/memory/wipe-all", summary="Master Privacy Wipe: Delete all memories")
-async def api_wipe_all_memories(chat_id: int = Depends(get_current_chat_id)):
+async def api_wipe_all_memories(
+    request: Request,
+    challenge_token: Optional[str] = Query(None, max_length=512),
+    chat_id: int = Depends(get_current_chat_id),
+):
     """
-    Master Privacy Wipe across all platforms (Telegram, WhatsApp, App):
-    Permanently deletes all user memories, facts, chat logs, contact memories,
-    smart lists, and reminders. Preserves user account and tokens.
+    Master Privacy Wipe across all platforms (Telegram, WhatsApp, App).
+    Requires a valid single-use challenge token via `challenge_token` query or `X-Privacy-Challenge` header.
     """
+    _require_privacy_challenge(request, chat_id, challenge_token, ("wipe",))
     success = wipe_all_user_memories(chat_id)
+    _invalidate_all_app_caches(chat_id)
     return {
         "status": "ok" if success else "not_found",
         "message": "All memories, chat history, contacts, and reminders have been permanently deleted across all platforms." if success else "User not found or nothing to delete."
@@ -863,12 +939,12 @@ async def chat_voice(
     Uploads a mobile voice note (.m4a, .wav, .mp3, .ogg).
     Transcribes audio with Groq Whisper and immediately parses and executes user actions.
     """
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Audio file cannot be empty")
-
-    filename = file.filename or "voice.m4a"
-    mime_type = file.content_type or "audio/m4a"
+    content, _kind, mime_type, safe_ext = await read_bounded_upload(
+        file,
+        max_bytes=MAX_VOICE_BYTES,
+        allowed_kinds=("audio",),
+    )
+    filename = os.path.basename(file.filename or f"voice{safe_ext}")[:80]
 
     try:
         transcript, lang = await transcribe_audio_bytes(content, filename, mime_type)
@@ -919,9 +995,11 @@ async def scan_image(
     Uploads a photo/receipt/ticket from phone camera.
     Analyzes visual text with Groq Vision LLM and extracts amounts, dates, or tasks.
     """
-    content = await image.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Image file cannot be empty")
+    content, _kind, _mime, _ext = await read_bounded_upload(
+        image,
+        max_bytes=MAX_IMAGE_BYTES,
+        allowed_kinds=("image",),
+    )
 
     try:
         analysis = await analyze_image_with_groq(content, caption or "")
@@ -951,14 +1029,15 @@ async def upload_document(
     Uploads a PDF or text document to the user's digital trunk.
     Extracts text, creates an executive summary, and makes it available for instant Q&A.
     """
-    content = await document.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="Document cannot be empty")
+    content, doc_kind, _mime, _ext = await read_bounded_upload(
+        document,
+        max_bytes=MAX_DOCUMENT_BYTES,
+        allowed_kinds=("pdf", "text"),
+    )
 
-    filename = document.filename or "document.pdf"
-    lower_name = filename.lower()
+    filename = os.path.basename(document.filename or "document.pdf")[:120]
 
-    if lower_name.endswith(".pdf"):
+    if doc_kind == "pdf":
         text_content = extract_text_from_pdf(content)
     else:
         try:
@@ -1005,11 +1084,15 @@ async def query_document(
     """
     target_doc = None
     if body.doc_id and body.doc_id in DOCUMENT_TRUNK:
-        target_doc = DOCUMENT_TRUNK[body.doc_id]
+        candidate = DOCUMENT_TRUNK[body.doc_id]
+        if not verify_document_ownership(candidate, chat_id):
+            raise HTTPException(status_code=403, detail="Access denied: document belongs to another account.")
+        target_doc = candidate
     else:
         # Search for user's latest uploaded document
+        canon_cid = db.canonical_chat_id(chat_id)
         for doc in reversed(list(DOCUMENT_TRUNK.values())):
-            if doc["chat_id"] == chat_id:
+            if db.canonical_chat_id(doc.get("chat_id")) == canon_cid:
                 target_doc = doc
                 break
 
@@ -1316,7 +1399,8 @@ async def get_google_connect_url(
         url = build_auth_url(chat_id, source=src, return_url=return_url)
         return {"auth_url": url, "status": "ok"}
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Google OAuth not configured: {str(exc)}")
+        print("[api_v1] google connect-url error:", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Google OAuth is not configured.")
 
 
 @router.post("/tools/google/disconnect", summary="Disconnect Google for Mobile User")
@@ -2242,14 +2326,22 @@ async def update_user_reminder(
     chat_id: int = Depends(get_current_chat_id)
 ):
     """
-    Mark reminder complete or update its due date / time.
+    Mark reminder complete or update its due date / time (enforces strict owner isolation).
     """
-    if body.completed is not None:
+    def _do_check_and_update():
         with engine.begin() as conn:
-            conn.execute(
-                text("UPDATE reminders SET sent = :s WHERE item_id = :id"),
-                {"s": body.completed, "id": reminder_id}
-            )
+            if not verify_reminder_ownership(conn, reminder_id, chat_id):
+                return False
+            if body.completed is not None:
+                conn.execute(
+                    text("UPDATE reminders SET sent = :s WHERE item_id = :id"),
+                    {"s": body.completed, "id": reminder_id}
+                )
+            return True
+
+    owned = await asyncio.to_thread(_do_check_and_update)
+    if not owned:
+        raise HTTPException(status_code=404, detail="Reminder not found")
 
     if body.due_time:
         try:
@@ -2269,20 +2361,19 @@ async def delete_user_reminder(
     chat_id: int = Depends(get_current_chat_id)
 ):
     """
-    Deletes a reminder and its scheduled alerts with instant cache invalidation.
+    Deletes a reminder and its scheduled alerts after verifying ownership.
     """
-    target_chat = _resolve_calendar_chat_id(chat_id)
     def _do_del():
         with engine.begin() as conn:
+            if not verify_reminder_ownership(conn, reminder_id, chat_id):
+                return False
             conn.execute(text("DELETE FROM reminders WHERE item_id = :id"), {"id": reminder_id})
-            conn.execute(
-                text(
-                    "DELETE FROM memory_items WHERE id = :id "
-                    "AND user_id IN (SELECT id FROM users WHERE telegram_chat_id IN (:c, :target))"
-                ),
-                {"id": reminder_id, "c": chat_id, "target": target_chat}
-            )
-    await asyncio.to_thread(_do_del)
+            conn.execute(text("DELETE FROM memory_items WHERE id = :id"), {"id": reminder_id})
+            return True
+
+    deleted = await asyncio.to_thread(_do_del)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Reminder not found")
     _invalidate_all_app_caches(chat_id)
     return {"status": "ok", "message": "Reminder deleted successfully"}
 
@@ -2296,12 +2387,12 @@ def _resolve_calendar_chat_id(chat_id: int) -> int:
 
 @router.get("/user/active-profile", summary="Get Active Companion Profile")
 async def get_active_companion_profile(
-    chat_id: Optional[int] = Query(None)
+    chat_id: int = Depends(get_current_chat_id)
 ):
     """
-    Returns active user profile with telegram chat id and Google connection status.
+    Returns authenticated active user profile with telegram chat id and Google connection status.
     """
-    resolved_id = _resolve_calendar_chat_id(chat_id or 998877110)
+    resolved_id = _resolve_calendar_chat_id(chat_id)
     has_google = False
     google_email = None
     user_name = None
@@ -2337,46 +2428,46 @@ async def get_active_companion_profile(
 # Collaborative Mentions, Unique Usernames & Avatar API
 # =============================================================================
 
-class ClaimUsernameBody(BaseModel):
-    username: str
+class ClaimUsernameBody(StrictModel):
+    username: str = Field(..., min_length=2, max_length=64)
 
-class LinkPhoneBody(BaseModel):
-    phone_number: str
+class LinkPhoneBody(StrictModel):
+    phone_number: str = Field(..., min_length=6, max_length=32)
 
-class UpdateAvatarBody(BaseModel):
-    primary_color: Optional[str] = None
-    bg_color: Optional[str] = None
-    style: Optional[str] = None
-    eye_style: Optional[str] = None
-    eye_color: Optional[str] = None
-    antenna_style: Optional[str] = None
-    seed: Optional[str] = None
-    hat: Optional[str] = None
-    costume: Optional[str] = None
-    aura_color: Optional[str] = None
-    preset_skin: Optional[str] = None
-    expression: Optional[str] = None
-    companion_voice: Optional[str] = None
+class UpdateAvatarBody(StrictModel):
+    primary_color: Optional[str] = Field(None, pattern=r"^#[0-9a-fA-F]{3,8}$")
+    bg_color: Optional[str] = Field(None, pattern=r"^#[0-9a-fA-F]{3,8}$")
+    style: Optional[str] = Field(None, max_length=40)
+    eye_style: Optional[str] = Field(None, max_length=40)
+    eye_color: Optional[str] = Field(None, pattern=r"^#[0-9a-fA-F]{3,8}$")
+    antenna_style: Optional[str] = Field(None, max_length=40)
+    seed: Optional[str] = Field(None, max_length=120)
+    hat: Optional[str] = Field(None, max_length=40)
+    costume: Optional[str] = Field(None, max_length=40)
+    aura_color: Optional[str] = Field(None, pattern=r"^#[0-9a-fA-F]{3,8}$")
+    preset_skin: Optional[str] = Field(None, max_length=64)
+    expression: Optional[str] = Field(None, max_length=40)
+    companion_voice: Optional[str] = Field(None, max_length=64)
     sounds_enabled: Optional[bool] = None
     larger_text: Optional[bool] = None
-    theme: Optional[str] = None
+    theme: Optional[str] = Field(None, max_length=40)
 
-class FeedbackCreateReq(BaseModel):
-    category: Optional[str] = "general"
+class FeedbackCreateReq(StrictModel):
+    category: Optional[str] = Field("general", max_length=64)
     rating: Optional[int] = Field(5, ge=1, le=5)
     message: str = Field(..., min_length=2, max_length=2000)
-    platform: Optional[str] = "mobile"
+    platform: Optional[str] = Field("mobile", max_length=40)
 
-class UserPrefUpdateReq(BaseModel):
-    reply_language: Optional[str] = None
-    tone: Optional[str] = None
+class UserPrefUpdateReq(StrictModel):
+    reply_language: Optional[str] = Field(None, max_length=32)
+    tone: Optional[str] = Field(None, max_length=32)
     sounds_enabled: Optional[bool] = None
     larger_text: Optional[bool] = None
-    theme: Optional[str] = None
+    theme: Optional[str] = Field(None, max_length=40)
 
-class DispatchMentionsBody(BaseModel):
-    message: str
-    attachments: Optional[List[Dict[str, Any]]] = None
+class DispatchMentionsBody(StrictModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    attachments: Optional[List[Dict[str, Any]]] = Field(None, max_length=20)
 
 @router.get("/user/check-username", summary="Check Unique Username Availability")
 async def check_username_route(
@@ -2767,11 +2858,15 @@ async def delete_calendar_event_route(
         try:
             local_id = int(event_id.replace("local_", ""))
             with engine.begin() as conn:
+                if not verify_reminder_ownership(conn, local_id, target_chat_id):
+                    raise HTTPException(status_code=404, detail="Scheduled event not found")
                 conn.execute(text("DELETE FROM reminders WHERE item_id = :id"), {"id": local_id})
                 conn.execute(text("DELETE FROM memory_items WHERE id = :id"), {"id": local_id})
             return {"status": "ok", "message": "Local scheduled event removed."}
+        except HTTPException:
+            raise
         except Exception as exc:
-            print("[api_v1] delete local event error:", exc)
+            print("[api_v1] delete local event error:", type(exc).__name__)
             return {"status": "ok", "message": "Event removed."}
 
     try:
@@ -3071,6 +3166,26 @@ async def save_emergency_vault_item(
     }
 
 
+@router.get("/files/upload/{blob_name}", summary="Download private uploaded asset")
+async def download_private_upload(
+    blob_name: str,
+    chat_id: int = Depends(get_current_chat_id),
+):
+    """Serves private uploaded user assets strictly to their verified owner (never public /static)."""
+    safe_name = os.path.basename(blob_name or "")
+    if not safe_name or safe_name != blob_name or "/" in blob_name or "\\" in blob_name:
+        raise HTTPException(status_code=400, detail="Invalid file identifier.")
+    for cid_candidate in db.get_all_linked_chat_ids(chat_id):
+        user_dir = (PRIVATE_UPLOAD_DIR / f"user_{int(cid_candidate)}").resolve()
+        candidate = (user_dir / safe_name).resolve()
+        if user_dir in candidate.parents and candidate.is_file():
+            return FileResponse(
+                path=str(candidate),
+                headers={"Content-Disposition": safe_content_disposition(safe_name, inline=False)},
+            )
+    raise HTTPException(status_code=404, detail="Uploaded file not found")
+
+
 @router.get("/files/{artifact_id}", summary="Download a generated artifact file")
 async def download_generated_artifact(
     artifact_id: str,
@@ -3086,7 +3201,7 @@ async def download_generated_artifact(
     return Response(
         content=content_bytes,
         media_type=mime_type,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": safe_content_disposition(filename, inline=False)},
     )
 
 
@@ -3094,26 +3209,51 @@ async def download_generated_artifact(
 # UPI PAYMENT & SETTLEMENT WEBHOOK API
 # ==========================================
 
-class ConfirmPaymentBody(BaseModel):
-    receipt_proof: Optional[str] = None
-    utr: Optional[str] = None
+class ConfirmPaymentBody(StrictModel):
+    receipt_proof: Optional[str] = Field(None, max_length=256)
+    utr: Optional[str] = Field(None, max_length=128)
+
+
+def _is_payment_owner(req: dict, chat_id: int) -> bool:
+    linked = {int(c) for c in db.get_all_linked_chat_ids(chat_id)}
+    linked.add(int(db.canonical_chat_id(chat_id)))
+    for field in ("creator_chat_id", "payer_chat_id"):
+        val = req.get(field)
+        if val is not None:
+            try:
+                if int(val) in linked or int(db.canonical_chat_id(int(val))) in linked:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return False
 
 
 @router.get("/payments/{ref_id}", summary="Check status of a payment request")
-async def get_payment_status(ref_id: str):
-    """Inspects payment invoice and fulfillment state."""
+async def get_payment_status(
+    ref_id: str,
+    chat_id: int = Depends(get_current_chat_id),
+):
+    """Inspects payment invoice and fulfillment state (owner-isolated)."""
     req = db.get_payment_request(ref_id)
     if not req:
         raise HTTPException(status_code=404, detail="Payment request not found")
+    if not _is_payment_owner(req, chat_id):
+        raise HTTPException(status_code=403, detail="Access denied for this payment request.")
     return {"status": "ok", "payment": req}
 
 
 @router.post("/payments/{ref_id}/confirm", summary="Confirm & settle a payment request")
 async def confirm_payment_request_endpoint(
     ref_id: str,
-    body: Optional[ConfirmPaymentBody] = None
+    body: Optional[ConfirmPaymentBody] = None,
+    chat_id: int = Depends(get_current_chat_id),
 ):
-    """Settles a payment request and dispatches real-time Telegram notifications to payee and payer."""
+    """Settles a payment request owned by caller and dispatches real-time notifications."""
+    req = db.get_payment_request(ref_id)
+    if not req:
+        raise HTTPException(status_code=404, detail="Payment request not found")
+    if not _is_payment_owner(req, chat_id):
+        raise HTTPException(status_code=403, detail="Access denied for this payment request.")
     from core.payment_engine import settle_and_notify_payment
     proof = (body.utr if body and body.utr else (body.receipt_proof if body else None))
     res = await settle_and_notify_payment(ref_id=ref_id, verified_by="api_webhook", receipt_proof=proof)
@@ -3123,15 +3263,29 @@ async def confirm_payment_request_endpoint(
 
 
 @router.post("/payments/webhook", summary="Inbound payment aggregator / bank webhook")
-async def inbound_payment_webhook(request: Request):
+async def inbound_payment_webhook(
+    request: Request,
+    x_razorpay_signature: Optional[str] = Header(None, alias="X-Razorpay-Signature"),
+    x_payment_signature: Optional[str] = Header(None, alias="X-Payment-Signature"),
+):
     """
-    Receives automated payment confirmation webhooks from payment gateways
-    or external bank listeners, settles the invoice, and notifies users.
+    Receives automated payment confirmation webhooks from payment gateways,
+    verifies HMAC-SHA256 webhook signature (fails closed in production),
+    settles the invoice, and notifies users.
     """
+    raw_body = await request.body()
+    if len(raw_body) > 256 * 1024:
+        raise HTTPException(status_code=413, detail="Webhook payload too large.")
+
+    sig_hdr = x_razorpay_signature or x_payment_signature
+    if not verify_payment_webhook_signature(raw_body, sig_hdr):
+        raise HTTPException(status_code=401, detail="Invalid or missing payment webhook signature.")
+
     try:
-        payload = await request.json()
+        import json as _json
+        payload = _json.loads(raw_body.decode("utf-8")) if raw_body else {}
     except Exception:
-        payload = {}
+        raise HTTPException(status_code=400, detail="Malformed webhook JSON.")
 
     ref_id = None
     proof = None
@@ -3161,29 +3315,29 @@ async def inbound_payment_webhook(request: Request):
 # UNIFIED INSTANT SYNC, SUPERSAPTIC "CLOUDY" GRAPH & SECURITY VAULT ENDPOINTS
 # ==============================================================================
 
-class CloudyBubbleCreateReq(BaseModel):
+class CloudyBubbleCreateReq(StrictModel):
     name: str = Field(..., min_length=1, max_length=80)
-    color_hex: Optional[str] = "#3B82F6"
-    icon_name: Optional[str] = "Cloud"
+    color_hex: Optional[str] = Field("#3B82F6", pattern=r"^#[0-9a-fA-F]{3,8}$")
+    icon_name: Optional[str] = Field("Cloud", max_length=40)
 
 
-class CloudyMemoryCreateReq(BaseModel):
+class CloudyMemoryCreateReq(StrictModel):
     title: Optional[str] = Field(None, max_length=160)
     content: str = Field(..., min_length=1, max_length=4000)
-    bubble_slug: Optional[str] = "everything"
-    tags: Optional[List[str]] = Field(default_factory=list)
+    bubble_slug: Optional[str] = Field("everything", max_length=64)
+    tags: Optional[List[str]] = Field(default_factory=list, max_length=25)
 
 
-class VaultUnlockReq(BaseModel):
+class VaultUnlockReq(StrictModel):
     passcode: str = Field(..., min_length=4, max_length=32)
 
 
-class WipeVerifyCodeReq(BaseModel):
+class WipeVerifyCodeReq(StrictModel):
     code: str = Field(..., min_length=4, max_length=16)
 
 
-class WipeConfirmReq(BaseModel):
-    confirm_token: str = Field(..., min_length=4)
+class WipeConfirmReq(StrictModel):
+    confirm_token: str = Field(..., min_length=4, max_length=128)
     confirm: bool = Field(False)
 
 
@@ -3880,6 +4034,15 @@ def _fetch_single_conn_snapshot_db(cid: int) -> Dict[str, Any]:
             except Exception:
                 pass
 
+            try:
+                for r in conn.execute(
+                    text("SELECT id, name, company, commitments FROM contact_memories WHERE user_id = :u AND commitments IS NOT NULL AND commitments != '' ORDER BY id DESC LIMIT 12"),
+                    {"u": uid}
+                ).fetchall():
+                    open_loops.append({"id": r[0], "person": r[1], "company": r[2] or "", "commitment": r[3]})
+            except Exception:
+                pass
+
     # Deduplicate reminder items
     reminders = []
     seen_ids = set()
@@ -3914,15 +4077,6 @@ def _fetch_single_conn_snapshot_db(cid: int) -> Dict[str, Any]:
                 "description": str(rm.get("category") or "reminder").capitalize(),
                 "source": rm.get("category") or "reminder",
             })
-
-            try:
-                for r in conn.execute(
-                    text("SELECT id, name, company, commitments FROM contact_memories WHERE user_id = :u AND commitments IS NOT NULL AND commitments != '' ORDER BY id DESC LIMIT 12"),
-                    {"u": uid}
-                ).fetchall():
-                    open_loops.append({"id": r[0], "person": r[1], "company": r[2] or "", "commitment": r[3]})
-            except Exception:
-                pass
 
     clean_lists = list(lists_dict.values())
     cloudy = _build_cloudy_graph_from_data(bubbles_meta, bubble_mems, raw_items_for_cloudy, facts, board, clean_lists)
@@ -4097,18 +4251,22 @@ async def security_vault_challenge(chat_id: int = Depends(get_current_chat_id)):
         except Exception:
             pass
 
+    if not delivered:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to deliver out-of-band verification pass. Link Telegram or Email first and retry.",
+        )
+
     resp_payload: Dict[str, Any] = {
         "status": "ok",
         "delivery": delivered_via,
         "expires_in": ch["expires_in"],
         "message": (
-            "Random verification pass sent via Telegram. Enter it below and confirm to unlock your 8-digit Security Code & Tokens."
+            "Verification pass sent via Telegram. Enter it below and confirm to unlock your 8-digit Security Code & Tokens."
             if delivered_via == "telegram" else
-            "Verification pass generated for your session. Enter it below and confirm to view your 8-digit Security Code."
+            "Verification pass sent to your linked email. Enter it below and confirm to unlock your 8-digit Security Code & Tokens."
         ),
     }
-    if not delivered:
-        resp_payload["verification_pass"] = pass_code
     return resp_payload
 
 

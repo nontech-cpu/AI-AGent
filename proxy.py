@@ -48,8 +48,9 @@ async def proxy_http(request: web.Request) -> web.StreamResponse:
                 body=payload,
             )
     except Exception as exc:
+        print(f"[proxy] Upstream {upstream} error:", type(exc).__name__)
         return web.json_response(
-            {"detail": "Upstream service unavailable", "upstream": upstream, "error": str(exc)},
+            {"detail": "Upstream service unavailable"},
             status=502,
         )
 

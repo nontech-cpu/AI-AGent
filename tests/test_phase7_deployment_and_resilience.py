@@ -70,7 +70,8 @@ def test_health_endpoint_503_when_database_fails(client):
         data = res.json()
         assert data["status"] == "degraded"
         assert data["database"]["status"] == "disconnected"
-        assert "Database connection timeout" in data["database"]["error"]
+        assert data["database"]["error"] == "Database connectivity check failed."
+        assert "Database connection timeout" not in res.text
 
 
 def test_reminders_db_scheduler_claims_and_multi_instance_locking():

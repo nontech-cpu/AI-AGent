@@ -8,13 +8,15 @@ import logging
 from typing import Dict, Any, List, Optional
 import httpx
 
+from security.input_guard import safe_fetch_url, validate_safe_public_url
+
 logger = logging.getLogger("peculiar_mcp")
 
 class MCPClient:
     """Async MCP client interacting with remote Model Context Protocol servers."""
 
     def __init__(self, server_url: str, auth_token: Optional[str] = None, timeout: float = 15.0):
-        self.server_url = server_url.rstrip("/")
+        self.server_url = validate_safe_public_url(server_url).rstrip("/")
         self.auth_token = auth_token
         self.timeout = timeout
 
@@ -36,17 +38,21 @@ class MCPClient:
             "params": {}
         }
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(self.server_url, json=payload, headers=self._headers())
-                if resp.status_code == 200:
-                    data = resp.json()
-                    result = data.get("result", {})
-                    tools = result.get("tools", [])
-                    return tools
-                else:
-                    logger.warning(f"MCP list_tools returned status {resp.status_code}: {resp.text[:200]}")
+            resp = await safe_fetch_url(
+                self.server_url,
+                method="POST",
+                timeout=self.timeout,
+                headers=self._headers(),
+                json_body=payload,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                result = data.get("result", {})
+                tools = result.get("tools", [])
+                return tools
+            logger.warning("MCP list_tools returned status %s", resp.status_code)
         except Exception as exc:
-            logger.error(f"MCP list_tools error connecting to {self.server_url}: {exc}")
+            logger.error("MCP list_tools error: %s", type(exc).__name__)
 
         return []
 
@@ -62,21 +68,25 @@ class MCPClient:
             }
         }
         try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                resp = await client.post(self.server_url, json=payload, headers=self._headers())
-                if resp.status_code == 200:
-                    data = resp.json()
-                    if "error" in data:
-                        return {"ok": False, "error": data["error"]}
-                    return {"ok": True, "data": data.get("result", {})}
-                else:
-                    return {
-                        "ok": False,
-                        "error": f"MCP server error ({resp.status_code}): {resp.text[:300]}"
-                    }
+            resp = await safe_fetch_url(
+                self.server_url,
+                method="POST",
+                timeout=self.timeout,
+                headers=self._headers(),
+                json_body=payload,
+            )
+            if resp.status_code == 200:
+                data = resp.json()
+                if "error" in data:
+                    return {"ok": False, "error": "Remote MCP tool execution failed."}
+                return {"ok": True, "data": data.get("result", {})}
+            return {
+                "ok": False,
+                "error": f"MCP server returned HTTP {resp.status_code}."
+            }
         except Exception as exc:
-            logger.error(f"MCP call_tool error for {name}: {exc}")
-            return {"ok": False, "error": str(exc)}
+            logger.error("MCP call_tool error for %s: %s", name, type(exc).__name__)
+            return {"ok": False, "error": "MCP server request failed."}
 
 
 async def discover_and_cache_mcp_tools(chat_id: int, server_name: str, server_url: str, auth_token: Optional[str] = None) -> List[Dict[str, Any]]:
