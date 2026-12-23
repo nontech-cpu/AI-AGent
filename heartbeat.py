@@ -509,8 +509,10 @@ async def check_relationship_warmth_weekly(now_ist: datetime):
 _LAST_KEEP_ALIVE_TS = 0.0
 
 async def _ping_keep_alive(now_ist):
-    """Pings health endpoint every 10 minutes between 07:00 and 23:00 IST to prevent cloud container sleep."""
+    """Optional keep-alive self-ping (disabled by default so serverless Postgres/free instances can auto-suspend)."""
     global _LAST_KEEP_ALIVE_TS
+    if os.getenv("ENABLE_SELF_KEEP_ALIVE", "").strip().lower() not in ("1", "true", "yes"):
+        return
     import time
     curr_ts = time.time()
     if 7 <= now_ist.hour < 23 and (curr_ts - _LAST_KEEP_ALIVE_TS >= 600):
@@ -530,34 +532,41 @@ async def heartbeat_loop():
     logger.info("Starting Proactive Heartbeat Daemon...")
     await asyncio.sleep(15)  # initial delay for startup
     tick = 0
+    try:
+        interval_sec = max(60, int(os.getenv("HEARTBEAT_INTERVAL_SEC", "360").strip()))
+    except Exception:
+        interval_sec = 360
+
     while not is_shutting_down():
         try:
-            now_ist = timeutil.now(IST)
-            await _ping_keep_alive(now_ist)
-            await check_evening_wrapup(now_ist)
-            await check_subscription_watchdog_daily(now_ist)
-            await check_birthday_watchdog_daily(now_ist)
-            await check_pending_followups_daily(now_ist)
-            await check_relationship_warmth_weekly(now_ist)
-            await roll_daily_recurring_reminders(now_ist)
-            try:
-                from main import tg
-                await replay_telegram_dead_letters(tg, limit=5)
-            except Exception as dl_err:
-                logger.debug(f"Heartbeat dead-letter replay notice: {dl_err}")
-            if tick % 10 == 0:
-                try:
-                    from memory.store import backfill_null_embeddings
-                    await asyncio.to_thread(backfill_null_embeddings)
-                except Exception as emb_err:
-                    logger.debug(f"Heartbeat embedding backfill notice: {emb_err}")
-                try:
-                    from memory.extractor import replay_failed_extractions
-                    await replay_failed_extractions(batch_size=3)
-                except Exception as ext_err:
-                    logger.debug(f"Heartbeat extraction replay notice: {ext_err}")
+            if not db.is_db_in_cooldown():
+                now_ist = timeutil.now(IST)
+                await _ping_keep_alive(now_ist)
+                await check_evening_wrapup(now_ist)
+                await check_subscription_watchdog_daily(now_ist)
+                await check_birthday_watchdog_daily(now_ist)
+                await check_pending_followups_daily(now_ist)
+                await check_relationship_warmth_weekly(now_ist)
+                await roll_daily_recurring_reminders(now_ist)
+                if tick % 5 == 0:
+                    try:
+                        from main import tg
+                        await replay_telegram_dead_letters(tg, limit=5)
+                    except Exception as dl_err:
+                        logger.debug(f"Heartbeat dead-letter replay notice: {dl_err}")
+                if tick % 10 == 0:
+                    try:
+                        from memory.store import backfill_null_embeddings
+                        await asyncio.to_thread(backfill_null_embeddings)
+                    except Exception as emb_err:
+                        logger.debug(f"Heartbeat embedding backfill notice: {emb_err}")
+                    try:
+                        from memory.extractor import replay_failed_extractions
+                        await replay_failed_extractions(batch_size=3)
+                    except Exception as ext_err:
+                        logger.debug(f"Heartbeat extraction replay notice: {ext_err}")
         except Exception as exc:
             logger.error(f"Heartbeat loop iteration error: {repr(exc)}")
         tick += 1
-        await asyncio.sleep(60)  # tick every 60 seconds
+        await asyncio.sleep(interval_sec)
 

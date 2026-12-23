@@ -275,27 +275,34 @@ def _ensure_invite_tables() -> None:
 
 
 def get_invite_system_config() -> Dict[str, Any]:
-    _ensure_invite_tables()
-    with db.engine.connect() as conn:
-        cfg = conn.execute(
-            text("SELECT invite_only_mode, default_batch_name, min_daily_turns_for_streak, app_base_url, updated_at FROM invite_system_config WHERE id = 1")
-        ).mappings().first()
-        rules = [
-            {
-                "id": int(r["id"]),
-                "tier_name": r["tier_name"],
-                "min_streak_days": int(r["min_streak_days"]),
-                "min_engagement_score": int(r["min_engagement_score"]),
-                "min_active_days": int(r["min_active_days"] or 0),
-                "min_tasks_saved": int(r["min_tasks_saved"] or 0),
-                "grant_invites": int(r["grant_invites"]),
-                "is_active": bool(r["is_active"]),
-                "sort_order": int(r["sort_order"] or 0),
-            }
-            for r in conn.execute(
-                text("SELECT id, tier_name, min_streak_days, min_engagement_score, COALESCE(min_active_days, 0) AS min_active_days, COALESCE(min_tasks_saved, 0) AS min_tasks_saved, grant_invites, is_active, sort_order FROM invite_tier_rules ORDER BY min_streak_days ASC, id ASC")
-            ).mappings().all()
-        ]
+    try:
+        _ensure_invite_tables()
+        with db.engine.connect() as conn:
+            cfg = conn.execute(
+                text("SELECT invite_only_mode, default_batch_name, min_daily_turns_for_streak, app_base_url, updated_at FROM invite_system_config WHERE id = 1")
+            ).mappings().first()
+            rules = [
+                {
+                    "id": int(r["id"]),
+                    "tier_name": r["tier_name"],
+                    "min_streak_days": int(r["min_streak_days"]),
+                    "min_engagement_score": int(r["min_engagement_score"]),
+                    "min_active_days": int(r["min_active_days"] or 0),
+                    "min_tasks_saved": int(r["min_tasks_saved"] or 0),
+                    "grant_invites": int(r["grant_invites"]),
+                    "is_active": bool(r["is_active"]),
+                    "sort_order": int(r["sort_order"] or 0),
+                }
+                for r in conn.execute(
+                    text("SELECT id, tier_name, min_streak_days, min_engagement_score, COALESCE(min_active_days, 0) AS min_active_days, COALESCE(min_tasks_saved, 0) AS min_tasks_saved, grant_invites, is_active, sort_order FROM invite_tier_rules ORDER BY min_streak_days ASC, id ASC")
+                ).mappings().all()
+            ]
+    except Exception as exc:
+        if db.is_db_outage_error(exc):
+            db.record_db_outage(exc)
+            from llm.provider import DatabaseUnavailableError
+            raise DatabaseUnavailableError("Database temporarily unavailable.") from exc
+        raise
     # Explicit env override if test sets INVITE_ONLY_MODE=false dynamically
     env_override = os.getenv("INVITE_ONLY_MODE")
     iom = bool(cfg["invite_only_mode"]) if cfg else True
@@ -372,13 +379,20 @@ def update_invite_system_config(
 
 
 def _resolve_uid_and_access(chat_id: int) -> Tuple[Optional[int], str, str]:
-    _ensure_invite_tables()
     cid = db.canonical_chat_id(chat_id)
-    with db.engine.connect() as conn:
-        row = conn.execute(
-            text("SELECT id, access_status, cohort_batch FROM users WHERE telegram_chat_id = :c"),
-            {"c": cid},
-        ).first()
+    try:
+        _ensure_invite_tables()
+        with db.engine.connect() as conn:
+            row = conn.execute(
+                text("SELECT id, access_status, cohort_batch FROM users WHERE telegram_chat_id = :c"),
+                {"c": cid},
+            ).first()
+    except Exception as exc:
+        if db.is_db_outage_error(exc):
+            db.record_db_outage(exc)
+            from llm.provider import DatabaseUnavailableError
+            raise DatabaseUnavailableError("Database temporarily unavailable.") from exc
+        raise
     if not row:
         return None, "active", "founder_batch"
     return int(row[0]), str(row[1] or "active").lower(), str(row[2] or "founder_batch")

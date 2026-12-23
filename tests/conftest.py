@@ -60,6 +60,7 @@ def reset_provider_cooldowns_fixture():
     from core import timeutil
     timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
+    db.clear_db_outage()
     db._CONSENTED_CHAT_IDS_CACHE.clear()
     admin_login_limiter.reset()
     otp_start_limiter.reset()
@@ -67,6 +68,7 @@ def reset_provider_cooldowns_fixture():
     yield
     timeutil.set_frozen_clock(None)
     reset_provider_cooldowns()
+    db.clear_db_outage()
     db._CONSENTED_CHAT_IDS_CACHE.clear()
     admin_login_limiter.reset()
     otp_start_limiter.reset()

@@ -17,6 +17,100 @@ logger = logging.getLogger(__name__)
 # Single-writer ContextVar: prevents double chat_logs insertion when caller (main.py) already logs turns
 _EXTERNAL_CHAT_LOG_WRITER: contextvars.ContextVar[bool] = contextvars.ContextVar("_EXTERNAL_CHAT_LOG_WRITER", default=False)
 
+_DB_OUTAGE_UNTIL_TS: float = 0.0
+_DB_OUTAGE_REASON: str = ""
+_REMINDER_MUTATION_SEQ: int = 0
+
+
+def is_db_outage_error(exc: Optional[BaseException]) -> bool:
+    """Detects database connectivity, quota exhaustion, or pool outage errors."""
+    if exc is None:
+        return False
+    seen: set[int] = set()
+    cur: Optional[BaseException] = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        cls_name = type(cur).__name__.lower()
+        msg = str(cur).lower()
+        if any(
+            k in cls_name
+            for k in ("operationalerror", "interfaceerror", "databaseunavailableerror", "timeouterror")
+        ):
+            return True
+        if any(
+            marker in msg
+            for marker in (
+                "exceeded the quota",
+                "quota",
+                "connection failed",
+                "could not connect",
+                "connection refused",
+                "too many connections",
+                "remaining connection slots",
+                "server closed the connection",
+                "terminating connection",
+                "connection timed out",
+                "timeout expired",
+                "network is unreachable",
+                "name or service not known",
+            )
+        ):
+            return True
+        cur = getattr(cur, "__cause__", None) or getattr(cur, "__context__", None)
+    return False
+
+
+def record_db_outage(exc: Optional[BaseException] = None, cooldown_seconds: float = 20.0) -> None:
+    """Activates a brief DB cooldown window after an outage/quota error to prevent retry storms."""
+    global _DB_OUTAGE_UNTIL_TS, _DB_OUTAGE_REASON
+    _DB_OUTAGE_UNTIL_TS = max(_DB_OUTAGE_UNTIL_TS, pytime.time() + max(5.0, float(cooldown_seconds)))
+    if exc is not None:
+        _DB_OUTAGE_REASON = f"{type(exc).__name__}"
+
+
+def is_db_in_cooldown() -> bool:
+    return pytime.time() < _DB_OUTAGE_UNTIL_TS
+
+
+def clear_db_outage() -> None:
+    global _DB_OUTAGE_UNTIL_TS, _DB_OUTAGE_REASON
+    _DB_OUTAGE_UNTIL_TS = 0.0
+    _DB_OUTAGE_REASON = ""
+
+
+def get_reminder_mutation_seq() -> int:
+    return _REMINDER_MUTATION_SEQ
+
+
+def invalidate_reminder_poll_cache() -> None:
+    """Signals background reminder loop that reminders were created/updated/deleted."""
+    global _REMINDER_MUTATION_SEQ
+    _REMINDER_MUTATION_SEQ += 1
+
+
+def get_next_pending_reminder_at(limit_hours: int = 24):
+    """Returns the earliest pending unsent `remind_at` timestamp (or None if nothing pending)."""
+    if is_db_in_cooldown():
+        return None
+    try:
+        unsent = _unsent_reminder_sql()
+        with engine.connect() as conn:
+            row = conn.execute(
+                text(f"""
+                    SELECT MIN(remind_at)
+                    FROM reminders
+                    WHERE {unsent}
+                      AND (status IS NULL OR status NOT IN ('deleted', 'superseded', 'dead_letter'))
+                """)
+            ).first()
+        clear_db_outage()
+        return row[0] if row else None
+    except Exception as exc:
+        if is_db_outage_error(exc):
+            record_db_outage(exc)
+        logger.debug("get_next_pending_reminder_at notice: %s", type(exc).__name__)
+        return None
+
 
 def set_external_chat_log_writer(enabled: bool):
     return _EXTERNAL_CHAT_LOG_WRITER.set(enabled)
@@ -998,6 +1092,7 @@ def add_reminders(item_id, reminders):
                 ),
                 {"i": item_id, "a": remind_at, "l": label},
             )
+    invalidate_reminder_poll_cache()
 
 
 def claim_pending_reminders(worker_id: str = "worker_1", now = None, limit: int = 50, stale_seconds: int = 300, max_attempts: int = 3):
@@ -4288,25 +4383,29 @@ def format_user_corrections(chat_id: int) -> str:
 
 def get_all_active_telegram_users() -> list[dict]:
     """Retrieves all registered and consented users with valid Telegram chat IDs."""
-    try:
-        with engine.connect() as conn:
-            rows = conn.execute(text("""
-                SELECT id, telegram_chat_id, first_name, username
-                FROM users
-                WHERE telegram_chat_id IS NOT NULL AND consented_at IS NOT NULL
-            """)).fetchall()
-            if rows:
-                return [
-                    {
-                        "user_id": r[0],
-                        "chat_id": int(r[1]),
-                        "first_name": r[2] or "",
-                        "username": r[3] or ""
-                    }
-                    for r in rows if r[1]
-                ]
-    except Exception as exc:
-        logger.warning(f"get_all_active_telegram_users error: {repr(exc)}")
+    if not is_db_in_cooldown():
+        try:
+            with engine.connect() as conn:
+                rows = conn.execute(text("""
+                    SELECT id, telegram_chat_id, first_name, username
+                    FROM users
+                    WHERE telegram_chat_id IS NOT NULL AND consented_at IS NOT NULL
+                """)).fetchall()
+                clear_db_outage()
+                if rows:
+                    return [
+                        {
+                            "user_id": r[0],
+                            "chat_id": int(r[1]),
+                            "first_name": r[2] or "",
+                            "username": r[3] or ""
+                        }
+                        for r in rows if r[1]
+                    ]
+        except Exception as exc:
+            if is_db_outage_error(exc):
+                record_db_outage(exc)
+            logger.warning(f"get_all_active_telegram_users error: {repr(exc)}")
 
     # Fail closed by default when DB is unavailable; optionally honor explicit DEFAULT_ALERT_CHAT_IDS env config
     raw_fallback = os.getenv("DEFAULT_ALERT_CHAT_IDS", "").strip()

@@ -5,26 +5,19 @@ Phase 4 Migration: Frontier Memorae Architecture
 - User MCP Servers Registry table
 Idempotent across Neon PostgreSQL and SQLite.
 """
+import logging
 import os
 import sys
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
+
+logger = logging.getLogger("db_migrations.phase4")
 
 if sys.platform == "win32":
     try:
         sys.stdout.reconfigure(encoding="utf-8")
     except Exception:
         pass
-
-load_dotenv()
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///peculiar.db")
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-
-engine = create_engine(DATABASE_URL)
-
-def log(msg):
-    print(msg, flush=True)
 
 DEFAULT_BUBBLES = [
     ("everything", "Everything", "#6366F1", "Inbox"),
@@ -34,13 +27,25 @@ DEFAULT_BUBBLES = [
     ("finance", "Finance & Bills", "#F59E0B", "CreditCard"),
 ]
 
+_PHASE4_APPLIED_ENGINES: set[int] = set()
 
-def run_migration():
-    log(f"Connecting to database: {engine.url.render_as_string(hide_password=True)}")
-    is_postgres = "postgresql" in engine.url.drivername
 
-    with engine.begin() as conn:
-        log("1. Creating memory_bubbles table...")
+def log(msg):
+    logger.debug(msg)
+
+
+def ensure_phase4_frontier_schema(engine_obj) -> None:
+    """
+    Idempotent runtime initializer for Phase 4 Frontier tables (`memory_bubbles`,
+    multimodal `memories` columns, and `user_mcp_servers`). Safe across PostgreSQL
+    (with or without pgvector) and SQLite, using isolated transactions per DDL group.
+    """
+    if engine_obj is None or id(engine_obj) in _PHASE4_APPLIED_ENGINES:
+        return
+    is_postgres = "postgresql" in engine_obj.dialect.name
+
+    # 1. memory_bubbles
+    with engine_obj.begin() as conn:
         if is_postgres:
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS memory_bubbles (
@@ -69,38 +74,42 @@ def run_migration():
                 );
             """))
 
-        log("2. Extending memories table with multimodal asset fields...")
-        columns_to_add = [
-            ("bubble_slug", "VARCHAR(64) DEFAULT 'everything'" if is_postgres else "TEXT DEFAULT 'everything'"),
-            ("title", "TEXT"),
-            ("url", "TEXT"),
-            ("image_url", "TEXT"),
-            ("ocr_extracted_text", "TEXT"),
-            ("ai_summary", "TEXT"),
-            ("tags", "JSONB DEFAULT '[]'::jsonb" if is_postgres else "TEXT DEFAULT '[]'"),
-        ]
+    # 2. Extend memories table cleanly
+    columns_to_add = [
+        ("bubble_slug", "VARCHAR(64) DEFAULT 'everything'" if is_postgres else "TEXT DEFAULT 'everything'"),
+        ("title", "TEXT"),
+        ("url", "TEXT"),
+        ("image_url", "TEXT"),
+        ("ocr_extracted_text", "TEXT"),
+        ("ai_summary", "TEXT"),
+        ("tags", "JSONB DEFAULT '[]'::jsonb" if is_postgres else "TEXT DEFAULT '[]'"),
+    ]
+    for col_name, col_type in columns_to_add:
+        try:
+            with engine_obj.begin() as conn:
+                if is_postgres:
+                    conn.execute(text(f"ALTER TABLE memories ADD COLUMN IF NOT EXISTS {col_name} {col_type};"))
+                else:
+                    existing = {r[1] for r in conn.execute(text("PRAGMA table_info(memories)")).fetchall()}
+                    if existing and col_name not in existing:
+                        conn.execute(text(f"ALTER TABLE memories ADD COLUMN {col_name} {col_type};"))
+        except Exception:
+            pass
 
-        for col_name, col_type in columns_to_add:
-            try:
-                conn.execute(text(f"ALTER TABLE memories ADD COLUMN IF NOT EXISTS {col_name} {col_type};"))
-                log(f"   Added or verified column '{col_name}' in memories")
-            except Exception as e:
-                # SQLite fallback
-                try:
-                    conn.execute(text(f"ALTER TABLE memories ADD COLUMN {col_name} {col_type};"))
-                    log(f"   Added column '{col_name}' in memories (fallback)")
-                except Exception:
-                    pass
-
-        if is_postgres:
-            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_memories_bubble_user ON memories(user_id, bubble_slug);"))
-            try:
-                # Creating HNSW on existing populated table can take time if huge, so let's check
+    if is_postgres:
+        try:
+            with engine_obj.begin() as conn:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS idx_memories_bubble_user ON memories(user_id, bubble_slug);"))
+        except Exception:
+            pass
+        try:
+            with engine_obj.begin() as conn:
                 conn.execute(text("CREATE INDEX IF NOT EXISTS idx_memories_embedding ON memories USING hnsw (embedding vector_cosine_ops);"))
-            except Exception as e:
-                log(f"   HNSW index note: {e}")
+        except Exception:
+            pass
 
-        log("3. Creating user_mcp_servers table...")
+    # 3. user_mcp_servers
+    with engine_obj.begin() as conn:
         if is_postgres:
             conn.execute(text("""
                 CREATE TABLE IF NOT EXISTS user_mcp_servers (
@@ -133,15 +142,16 @@ def run_migration():
                 );
             """))
 
-        log("4. Seeding default memory bubbles for existing users...")
-        try:
+    # 4. Seed default memory bubbles for existing users
+    try:
+        with engine_obj.begin() as conn:
             if is_postgres:
                 conn.execute(text("""
                     INSERT INTO memory_bubbles (user_id, slug, name, color_hex, icon_name)
                     SELECT u.id, d.slug, d.name, d.color_hex, d.icon_name
                     FROM users u
                     CROSS JOIN (
-                        VALUES 
+                        VALUES
                             ('everything', 'Everything', '#6366F1', 'Inbox'),
                             ('work', 'Work & Projects', '#3B82F6', 'Briefcase'),
                             ('travel', 'Travel & Transit', '#EC4899', 'Plane'),
@@ -150,7 +160,6 @@ def run_migration():
                     ) AS d(slug, name, color_hex, icon_name)
                     ON CONFLICT (user_id, slug) DO NOTHING;
                 """))
-                log("   Bulk seeded default bubbles for users in PostgreSQL.")
             else:
                 users = conn.execute(text("SELECT id FROM users")).fetchall()
                 for (u_id,) in users:
@@ -159,12 +168,21 @@ def run_migration():
                             INSERT OR IGNORE INTO memory_bubbles (user_id, slug, name, color_hex, icon_name)
                             VALUES (:u, :s, :n, :c, :i);
                         """), {"u": u_id, "s": slug, "n": name, "c": color, "i": icon})
-                log(f"   Seeded default bubbles for {len(users)} users (SQLite).")
-        except Exception as e:
-            log(f"   Bubble seeding note: {e}")
+    except Exception:
+        pass
 
-    log("Phase 4 Frontier Memorae migration complete!")
+    _PHASE4_APPLIED_ENGINES.add(id(engine_obj))
+
+
+def run_migration():
+    load_dotenv()
+    db_url = os.getenv("DATABASE_URL", "sqlite:///peculiar.db")
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql://", 1)
+    eng = create_engine(db_url)
+    ensure_phase4_frontier_schema(eng)
 
 
 if __name__ == "__main__":
     run_migration()
+    print("Phase 4 Frontier Memorae migration complete!")

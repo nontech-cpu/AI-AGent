@@ -12,7 +12,8 @@ import logging
 from sqlalchemy import create_engine, text
 
 logger = logging.getLogger("db_migrations")
-logging.basicConfig(level=logging.INFO)
+
+_INIT_PG_APPLIED_ENGINES: set[int] = set()
 
 DDL_STATEMENTS = [
     # Extensions
@@ -540,10 +541,22 @@ DDL_STATEMENTS = [
 ]
 
 
+def _probe_extension(engine, ext_name: str) -> bool:
+    """Safely attempts CREATE EXTENSION in its own transaction; returns True if available."""
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(f"CREATE EXTENSION IF NOT EXISTS {ext_name}"))
+        return True
+    except Exception as exc:
+        logger.warning("Optional PostgreSQL extension '%s' unavailable: %s", ext_name, type(exc).__name__)
+        return False
+
+
 def init_postgres_schema(engine=None, schema: str = "public") -> list[str]:
     """
     Executes idempotent DDL statements against the specified PostgreSQL database and schema.
-    Returns list of successfully created/verified tables.
+    Each statement executes in its own transaction so optional extensions (e.g. pgvector / pg_trgm)
+    or optional indexes degrade cleanly on any fresh Postgres provider.
     """
     if engine is None:
         db_url = os.getenv("DATABASE_URL")
@@ -551,17 +564,45 @@ def init_postgres_schema(engine=None, schema: str = "public") -> list[str]:
             raise RuntimeError("DATABASE_URL environment variable is required.")
         engine = create_engine(db_url)
 
-    created = []
-    with engine.begin() as conn:
-        if schema != "public":
+    eng_key = (id(engine), schema)
+    if eng_key in _INIT_PG_APPLIED_ENGINES:
+        return []
+
+    if schema != "public":
+        with engine.begin() as conn:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
-            conn.execute(text(f"SET search_path TO {schema}, public"))
 
-        for stmt in DDL_STATEMENTS:
-            clean_stmt = stmt.strip()
-            conn.execute(text(clean_stmt))
+    has_vector = _probe_extension(engine, "vector")
+    has_trgm = _probe_extension(engine, "pg_trgm")
 
-    logger.info("All 38 tables, extensions, and indexes verified/created successfully.")
+    created = []
+    for stmt in DDL_STATEMENTS:
+        clean_stmt = stmt.strip()
+        if not clean_stmt:
+            continue
+        low = clean_stmt.lower()
+        # Extensions were already probed individually above
+        if low.startswith("create extension "):
+            continue
+        # Adapt vector / trgm definitions gracefully if host Postgres lacks the extension
+        if not has_vector:
+            if "using hnsw" in low and "vector_cosine_ops" in low:
+                continue
+            clean_stmt = clean_stmt.replace("embedding vector(384)", "embedding TEXT")
+        if not has_trgm and "gin_trgm_ops" in low:
+            continue
+
+        try:
+            with engine.begin() as conn:
+                if schema != "public":
+                    conn.execute(text(f"SET search_path TO {schema}, public"))
+                conn.execute(text(clean_stmt))
+            created.append(clean_stmt.splitlines()[0][:80])
+        except Exception as exc:
+            logger.warning("init_postgres_schema stmt notice (%s): %s", clean_stmt.splitlines()[0][:64], exc)
+
+    _INIT_PG_APPLIED_ENGINES.add(eng_key)
+    logger.info("PostgreSQL base schema verified/initialized (%d statements applied).", len(created))
     return created
 
 

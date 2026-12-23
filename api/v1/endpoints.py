@@ -900,6 +900,13 @@ async def chat_message(
             sync_version=sync_ver,
         )
     except Exception as exc:
+        from llm.provider import DatabaseUnavailableError
+        if isinstance(exc, DatabaseUnavailableError) or db.is_db_outage_error(exc):
+            db.record_db_outage(exc)
+            raise HTTPException(
+                status_code=503,
+                detail="Database temporarily unavailable. Your data is safe — please retry shortly.",
+            )
         print("[api_v1] run_agent_turn fallback in chat_message:", repr(exc))
         res = await _execute_user_action(chat_id, body.message, body.history or [])
         _invalidate_all_app_caches(chat_id)

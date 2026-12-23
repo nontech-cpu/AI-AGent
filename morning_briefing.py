@@ -579,16 +579,42 @@ async def process_user_morning_briefing(chat_id: int, user_info: dict, now_ist: 
     return False
 
 
+_BRIEFING_COMPLETED_STATE: Dict[str, Any] = {"date": None, "user_count": 0, "checked_at": 0.0}
+
+
 async def morning_briefing_job():
     """
     Periodic job invoked in background loop.
     Iterates through all registered active users and checks if they need their morning briefing.
-    Uses bounded concurrency to avoid database pool saturation.
+    Uses bounded concurrency + idle-window throttling to conserve DB CU-hours.
     """
+    import time as _pytime
     from core.resource_profile import get_resource_profile, release_memory
+
+    if db.is_db_in_cooldown():
+        return
+
     prof = get_resource_profile()
     now_ist = timeutil.now(IST)
+    today_str = now_ist.strftime("%Y-%m-%d")
+    is_test_run = bool(os.getenv("PYTEST_CURRENT_TEST") or os.getenv("TESTING") == "1")
+
     users = db.get_all_active_telegram_users()
+    if not users:
+        return
+
+    # Outside tests, once all known active users are verified sent/settled in the daytime window,
+    # throttle repeat polls to every 15 minutes unless user count changes.
+    now_mono = _pytime.time()
+    if (
+        not is_test_run
+        and 8 <= now_ist.hour < 14
+        and _BRIEFING_COMPLETED_STATE.get("date") == today_str
+        and _BRIEFING_COMPLETED_STATE.get("user_count") == len(users)
+        and (now_mono - float(_BRIEFING_COMPLETED_STATE.get("checked_at") or 0.0)) < 900.0
+    ):
+        return
+
     sem = asyncio.Semaphore(max(1, prof.max_workers))
 
     async def _safe_process(cid, u):
@@ -610,7 +636,11 @@ async def morning_briefing_job():
             seen_canonical.add(canon_cid)
             tasks.append(_safe_process(cid, u))
     if tasks:
-        await asyncio.gather(*tasks, return_exceptions=True)
+        results = await asyncio.gather(*tasks, return_exceptions=True)
+        if not is_test_run and 8 <= now_ist.hour < 14 and not any(r is True for r in results):
+            _BRIEFING_COMPLETED_STATE["date"] = today_str
+            _BRIEFING_COMPLETED_STATE["user_count"] = len(users)
+            _BRIEFING_COMPLETED_STATE["checked_at"] = now_mono
     release_memory()
 
 
@@ -620,9 +650,17 @@ async def morning_briefing_loop():
     # Delay past initial _warmup catch-up pass so startup never fires duplicate concurrent jobs
     await asyncio.sleep(65)
     while not is_shutting_down():
-        try:
-            await morning_briefing_job()
-        except Exception as exc:
-            print("[morning_briefing_loop] cycle error:", repr(exc))
-        await asyncio.sleep(60)  # Check every 60 seconds
+        now_ist = timeutil.now(IST)
+        # Active window for early flights + daytime catch-up: 04:00 - 14:15 IST
+        in_briefing_window = (4 <= now_ist.hour < 14) or (now_ist.hour == 14 and now_ist.minute <= 15)
+        if in_briefing_window and not db.is_db_in_cooldown():
+            try:
+                await morning_briefing_job()
+            except Exception as exc:
+                print("[morning_briefing_loop] cycle error:", repr(exc))
+            sleep_sec = 60 if (7 <= now_ist.hour <= 8) else 300
+        else:
+            # Outside morning/early-travel hours, sleep 10 min without hitting Postgres every 60s
+            sleep_sec = 600
+        await asyncio.sleep(sleep_sec)
 

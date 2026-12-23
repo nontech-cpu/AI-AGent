@@ -1647,14 +1647,18 @@ async def handle_mail(m):
 
 
 async def mailbox_loop():
-    while True:
+    from schedule.shutdown import is_shutting_down
+    while not is_shutting_down():
+        if not BOT_EMAIL:
+            await asyncio.sleep(360)
+            continue
         try:
             mails = await asyncio.to_thread(fetch_unseen)
             for m in mails:
                 await handle_mail(m)
         except Exception as e:
             print("mailbox error:", e)
-        await asyncio.sleep(60)
+        await asyncio.sleep(int(os.getenv("MAILBOX_POLL_SEC", "180")))
 
 
 def _is_email_alert_suppressed_by_user(chat_id: int, sender: str, subject: str, category: str) -> bool:
@@ -1703,8 +1707,16 @@ async def connected_user_gmail_monitor_loop():
     extracts key details, and instantly notifies the user on Telegram.
     """
     import inspect as _inspect
+    from schedule.shutdown import is_shutting_down
     await asyncio.sleep(10)
-    while True:
+    try:
+        gmail_poll_sec = max(60, int(os.getenv("GMAIL_MONITOR_POLL_SEC", "360").strip()))
+    except Exception:
+        gmail_poll_sec = 360
+    while not is_shutting_down():
+        if db.is_db_in_cooldown():
+            await asyncio.sleep(30)
+            continue
         try:
             connected_users = await asyncio.to_thread(get_all_connected_google_users)
             seen_mailboxes = set()
@@ -1980,9 +1992,11 @@ async def connected_user_gmail_monitor_loop():
                             alert_sent=False,
                         )
         except Exception as loop_err:
+            if db.is_db_outage_error(loop_err):
+                db.record_db_outage(loop_err)
             print("connected_user_gmail_monitor_loop error:", repr(loop_err))
 
-        await asyncio.sleep(120)
+        await asyncio.sleep(gmail_poll_sec)
 
 
 # ---------- Google connection ----------
@@ -4608,16 +4622,68 @@ async def run_startup_catchup_pass():
         logging.getLogger("uvicorn").error(f"Startup catch-up pass error: {exc}")
 
 
+async def _sleep_until_reminder_or_mutation(sleep_seconds: int, initial_seq: int) -> None:
+    """Sleeps without hitting Postgres every 30s; wakes within <=15s if a reminder is created/updated."""
+    remaining = max(15, int(sleep_seconds))
+    while remaining > 0:
+        from schedule.shutdown import is_shutting_down
+        if is_shutting_down() or db.get_reminder_mutation_seq() != initial_seq:
+            return
+        chunk = min(15, remaining)
+        await asyncio.sleep(chunk)
+        remaining -= chunk
+
+
 async def reminder_loop():
     from schedule.shutdown import is_shutting_down
     # Wait past startup catchup pass so boot never runs redundant overlapping queries
     await asyncio.sleep(12)
+    try:
+        idle_poll_sec = max(60, int(os.getenv("REMINDER_IDLE_POLL_SEC", "360").strip()))
+    except Exception:
+        idle_poll_sec = 360
+
     while not is_shutting_down():
+        seq_before = db.get_reminder_mutation_seq()
+        if db.is_db_in_cooldown():
+            await _sleep_until_reminder_or_mutation(30, seq_before)
+            continue
+        sent = 0
         try:
-            await run_reminders(worker_id=f"worker_loop_{os.getpid()}")
+            sent = await run_reminders(worker_id=f"worker_loop_{os.getpid()}")
         except Exception as e:
+            if db.is_db_outage_error(e):
+                db.record_db_outage(e)
             print("reminder error:", e)
-        await asyncio.sleep(30)
+
+        if sent > 0:
+            await _sleep_until_reminder_or_mutation(30, seq_before)
+            continue
+
+        # Check earliest pending reminder to decide fast vs quota-friendly idle sleep
+        sleep_target = idle_poll_sec
+        try:
+            next_at = await asyncio.to_thread(db.get_next_pending_reminder_at)
+            if next_at is not None:
+                now_ist = timeutil.now(IST)
+                if isinstance(next_at, str):
+                    try:
+                        next_at = datetime.fromisoformat(next_at.replace("Z", "+00:00"))
+                    except Exception:
+                        next_at = None
+                if next_at is not None:
+                    if getattr(next_at, "tzinfo", None) is None:
+                        next_at = next_at.replace(tzinfo=IST)
+                    else:
+                        next_at = next_at.astimezone(IST)
+                    delta_sec = (next_at - now_ist).total_seconds()
+                    if delta_sec <= 600:
+                        sleep_target = 30
+                    elif delta_sec < idle_poll_sec:
+                        sleep_target = max(30, int(delta_sec))
+        except Exception:
+            pass
+        await _sleep_until_reminder_or_mutation(sleep_target, seq_before)
 
 
 async def run_commitment_nudges():
@@ -4655,12 +4721,19 @@ async def run_commitment_nudges():
 async def commitment_nudge_loop():
     from schedule.shutdown import is_shutting_down
     await asyncio.sleep(6)
+    try:
+        nudge_poll_sec = max(60, int(os.getenv("COMMITMENT_POLL_SEC", "300").strip()))
+    except Exception:
+        nudge_poll_sec = 300
     while not is_shutting_down():
-        try:
-            await run_commitment_nudges()
-        except Exception as e:
-            print("commitment loop error:", e)
-        await asyncio.sleep(60)
+        if not db.is_db_in_cooldown():
+            try:
+                await run_commitment_nudges()
+            except Exception as e:
+                if db.is_db_outage_error(e):
+                    db.record_db_outage(e)
+                print("commitment loop error:", e)
+        await asyncio.sleep(nudge_poll_sec)
 
 
 @asynccontextmanager
@@ -4687,17 +4760,31 @@ async def lifespan(app):
         try:
             with engine.connect() as conn:
                 conn.execute(text("SELECT 1")).fetchall()
+            db.clear_db_outage()
             try:
+                if engine.dialect.name == "postgresql":
+                    from db_migrations.init_postgres_schema import init_postgres_schema
+                    init_postgres_schema(engine)
                 db._init_memory_items_status_column()
                 db._init_memory_items_recurrence_column()
                 db._init_memory_items_calendar_id_column()
                 db._init_reminders_scheduler_columns()
+                from db_migrations.phase4_frontier_memorae import ensure_phase4_frontier_schema
+                ensure_phase4_frontier_schema(engine)
                 db.reconcile_frontier_schema()
                 from db_migrations.phase5_security_indexes import ensure_phase5_security_and_indexes
                 ensure_phase5_security_and_indexes(engine)
+                from security.rate_limiter import _ensure_rate_limit_table
+                _ensure_rate_limit_table()
+                from security.webhook_guard import ensure_webhook_events_table
+                ensure_webhook_events_table()
+                from security.quota_manager import ensure_quota_tables
+                ensure_quota_tables(engine)
             except Exception as mig_err:
                 logging.getLogger("uvicorn").warning(f"Startup schema migration notice: {mig_err}")
         except Exception as db_ping_err:
+            if db.is_db_outage_error(db_ping_err):
+                db.record_db_outage(db_ping_err)
             logging.getLogger("uvicorn").warning(f"Startup DB ping notice: {db_ping_err}")
 
     async def _warmup():
@@ -6547,9 +6634,12 @@ def health(response: Response):
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+        db.clear_db_outage()
         db_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
         db_ok = True
     except Exception as exc:
+        if db.is_db_outage_error(exc):
+            db.record_db_outage(exc)
         logger.error("Health check DB error: %s", type(exc).__name__)
         db_error = "Database connectivity check failed."
 
@@ -6914,12 +7004,21 @@ async def _safe_handle_user_text(chat_id: int, incoming_text: str):
     except asyncio.CancelledError:
         pass
     except Exception as exc:
-        logger.error("Webhook handle_user_text error for %s: %s", chat_id, type(exc).__name__)
+        from llm.provider import DatabaseUnavailableError
+        is_db_err = isinstance(exc, DatabaseUnavailableError) or db.is_db_outage_error(exc)
+        logger.error("Webhook handle_user_text error for %s: %s (db_outage=%s)", chat_id, type(exc).__name__, is_db_err)
         try:
+            if is_db_err:
+                db.record_db_outage(exc)
+                await say(
+                    chat_id,
+                    "⚠️ Database connection is temporarily unavailable (maintenance or quota limit). Your saved data is safe — please try again shortly.",
+                )
+                return
             recent = db.get_recent_chat_history(chat_id, limit=2)
             has_recent_reply = any(r.get("role") == "assistant" for r in recent[-1:])
             if not has_recent_reply:
-                await say(chat_id, "Kripya ek baar dobara batayein ki aap kya schedule ya update karna chahte hain? 🙂")
+                await say(chat_id, "Sorry, I couldn't process that message right now. Please try sending it again.")
         except Exception:
             pass
 
